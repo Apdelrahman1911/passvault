@@ -40,6 +40,8 @@ internal fun HealthViewModel.HealthState.withAnalysis(
     duplicatePasswords = analysis.duplicatePasswords,
     oldPasswords = analysis.oldPasswords,
     overallScore = analysis.overallScore,
+    actionItems = analysis.actionItems,
+    breachCheckedCount = analysis.breachCheckedCount,
     totalAnalyzed = analysis.totalAnalyzed,
     lastScanAt = scannedAt,
     errorMessage = if (persistenceFailures > 0) uiText(Res.string.error_health_save) else null,

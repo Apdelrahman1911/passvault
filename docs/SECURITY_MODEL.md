@@ -275,3 +275,30 @@ security certification.
   Apple's exact biometric-current-set invalidation semantic.
 - Publisher signing, notarization, update security, disclosure contacts, and external review are outside this
   checkout.
+
+## Advanced security services
+
+The optional desktop/Android breach range adapter sends a five-character SHA-1 prefix to the fixed HTTPS
+range endpoint after explicit opt-in. It disables redirects, requests padded responses and compares complete
+suffixes locally. A locally supplied public SHA-1 range index takes precedence over network lookup. A miss
+describes the selected corpus only. No health scan uses the network by default.
+
+New vault wraps use a minimum of three Argon2id passes and 64 MiB. Historical read bounds are preserved.
+Changing the stored costs verifies the current master password and atomically replaces the wrap. A cost
+reduction requires explicit confirmation. Ordinary password changes preserve the higher cost in each dimension.
+
+The JVM recovery codec prints PV-RK1 followed by fourteen groups of four Base32 characters. The payload
+contains 32 random key bytes and three checksum bytes from SHA-256 over ASCII PV-RK1 followed by the key.
+The wrapping subkey and authenticated context bind the vault ID, epoch and slot ID. A fresh export lease
+authorizes rendering a one-use printable sheet. Copies retained by printers, applications and people remain sensitive.
+
+Emergency access releases a fresh X25519/XChaCha20-Poly1305 envelope from the unlocked owner process.
+Enrollment binds approval to the recipient key fingerprint and waiting period. The caller must authenticate
+contact identity and incoming requests. Grants and waiting periods in this service are process-local.
+A release already delivered to a recipient cannot be revoked. Hardware authentication requires a platform
+adapter that verifies every assertion and returns an authenticator PRF result. Device support depends on that adapter.
+
+The SHA-256 event chain accepts enumerated events. Verification requires an independently trusted count and
+head digest to detect suffix deletion or wholesale replacement. A head stored alongside an attacker-writable
+snapshot provides no independent anchor. The generation and backup coordinators require storage adapters that
+implement the documented transactional publish, authenticated inventory and verified-version semantics.

@@ -27,9 +27,13 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
+        getByName("desktopMain").kotlin.srcDir("src/jvmSharedMain/kotlin")
+        getByName("androidMain").kotlin.srcDir("src/jvmSharedMain/kotlin")
         val commonMain = getByName("commonMain") {
             dependencies {
                 implementation(libs.kotlinx.coroutines.core)
+                api(project(":core:crypto"))
+                api(project(":core:domain"))
             }
         }
 
