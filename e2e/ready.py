@@ -5,8 +5,29 @@ import subprocess
 from pathlib import Path
 
 
+def focus_desktop_window(ui):
+    if os.environ["PV_ROW"] in ("ios", "android"):
+        return
+    try:
+        windows = ui.cmd("windows.list").get("windows") or []
+    except Exception:
+        return
+    for window in windows:
+        title = str(window.get("title") or window.get("name") or "")
+        app = str(window.get("app") or window.get("owner") or "")
+        if "passvault" in title.lower() or "passvault" in app.lower():
+            wid = window.get("id")
+            if wid is not None:
+                try:
+                    ui.cmd("windows.focus", id=wid)
+                except Exception:
+                    pass
+            return
+
+
 def wait_for_welcome(ui):
     # The authenticated driver must see the packaged app on the active display.
+    focus_desktop_window(ui)
     return ui.wait("ui_get_started", "button", enabled=True, timeout=60)
 
 

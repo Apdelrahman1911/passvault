@@ -881,7 +881,7 @@ class CredentialRepositoryImpl(
         require(tagIds.size <= MAX_TAG_COUNT)
         val attachments = attachmentDao
             .getByCredential(entity.id)
-            .map { it.toDomainModel(entity.id, vek) }
+            .map { attachmentToDomainModel(it, entity.id, vek) }
         return CredentialRelations(
             tagIds = tagIds,
             attachments = attachments,
@@ -1135,29 +1135,30 @@ class CredentialRepositoryImpl(
         }
     }
 
-    private suspend fun AttachmentRecordEntity.toDomainModel(
+    private suspend fun attachmentToDomainModel(
+        entity: AttachmentRecordEntity,
         expectedCredentialId: String,
         vek: ByteArray,
     ): AttachmentMetadata {
-        id.requireRecordIdentifier("Attachment ID")
-        credentialId.requireRecordIdentifier("Credential ID")
-        require(credentialId == expectedCredentialId)
-        keyDerivationContext.requireRecordIdentifier("Attachment key context")
-        require(mimeType.isNotBlank() && mimeType.hasAtMostCodePoints(MAX_ATTACHMENT_MIME_TYPE_LENGTH))
-        require(mimeType.hasOnlySafeTextCodePoints())
-        require(sizeBytes in 0..MAX_ATTACHMENT_SIZE_BYTES)
-        val storageKind = requireStableStorageKind()
+        entity.id.requireRecordIdentifier("Attachment ID")
+        entity.credentialId.requireRecordIdentifier("Credential ID")
+        require(entity.credentialId == expectedCredentialId)
+        entity.keyDerivationContext.requireRecordIdentifier("Attachment key context")
+        require(entity.mimeType.isNotBlank() && entity.mimeType.hasAtMostCodePoints(MAX_ATTACHMENT_MIME_TYPE_LENGTH))
+        require(entity.mimeType.hasOnlySafeTextCodePoints())
+        require(entity.sizeBytes in 0..MAX_ATTACHMENT_SIZE_BYTES)
+        val storageKind = entity.requireStableStorageKind()
         if (storageKind == AttachmentStorageKind.MANAGED) {
-            require(sizeBytes <= AttachmentPolicy.MAX_FILE_SIZE_BYTES)
-            require(storagePath.isManagedAttachmentObjectPath())
+            require(entity.sizeBytes <= AttachmentPolicy.MAX_FILE_SIZE_BYTES)
+            require(entity.storagePath.isManagedAttachmentObjectPath())
         }
-        val filename = readAttachmentFilename(expectedCredentialId, vek, cryptoEngine)
+        val filename = readAttachmentFilename(entity, expectedCredentialId, vek, cryptoEngine)
         return AttachmentMetadata(
-            id = AttachmentId(id),
+            id = AttachmentId(entity.id),
             fileName = filename.collisionName,
-            mimeType = mimeType,
-            sizeBytes = sizeBytes,
-            createdAt = Instant.fromEpochMilliseconds(createdAt),
+            mimeType = entity.mimeType,
+            sizeBytes = entity.sizeBytes,
+            createdAt = Instant.fromEpochMilliseconds(entity.createdAt),
             availability = when (filename) {
                 is AttachmentFilenameRead.Corrupted -> AttachmentAvailability.CORRUPTED_FILENAME
                 is AttachmentFilenameRead.Readable -> when {
@@ -1318,21 +1319,22 @@ class CredentialRepositoryImpl(
         password?.clear()
     }
 
-    private suspend fun PasswordHistoryRecordEntity.toDomainModel(
+    private suspend fun passwordHistoryToDomainModel(
+        entity: PasswordHistoryRecordEntity,
         expectedCredentialId: String,
         vek: ByteArray,
     ): PasswordHistoryEntry {
-        id.requireRecordIdentifier("Password history ID")
-        credentialId.requireRecordIdentifier("Credential ID")
-        require(credentialId == expectedCredentialId)
-        val historyKey = deriveRecordKey(vek, "history:$id")
+        entity.id.requireRecordIdentifier("Password history ID")
+        entity.credentialId.requireRecordIdentifier("Credential ID")
+        require(entity.credentialId == expectedCredentialId)
+        val historyKey = deriveRecordKey(vek, "history:${entity.id}")
         var passwordBytes: ByteArray? = null
         return try {
             passwordBytes = decryptPayload(
-                ciphertext = encryptedPassword,
-                nonce = passwordNonce,
+                ciphertext = entity.encryptedPassword,
+                nonce = entity.passwordNonce,
                 key = historyKey,
-                associatedData = historyAssociatedData(id, credentialId),
+                associatedData = historyAssociatedData(entity.id, entity.credentialId),
             )
             require(passwordBytes.size <= MAX_SENSITIVE_UTF8_BYTES) {
                 "Password history value exceeds the supported limit"
@@ -1343,7 +1345,7 @@ class CredentialRepositoryImpl(
             }
             PasswordHistoryEntry(
                 password = SensitiveText.from(password),
-                changedAt = Instant.fromEpochMilliseconds(changedAt),
+                changedAt = Instant.fromEpochMilliseconds(entity.changedAt),
             )
         } finally {
             passwordBytes?.let { cryptoEngine.secureWipe(it) }
@@ -1363,7 +1365,7 @@ class CredentialRepositoryImpl(
         val history = mutableListOf<PasswordHistoryEntry>()
         try {
             entities.forEach { entity ->
-                history += entity.toDomainModel(credentialId, vek)
+                history += passwordHistoryToDomainModel(entity, credentialId, vek)
             }
             return history
         } catch (error: Exception) {

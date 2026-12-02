@@ -32,26 +32,27 @@ internal sealed interface AttachmentFilenameRead {
  * Structural identity/state checks remain fail-closed. Only failures in the independently encrypted filename are
  * converted to [AttachmentFilenameRead.Corrupted], so callers can expose a repair/delete path for the stable row.
  */
-internal suspend fun AttachmentRecordEntity.readAttachmentFilename(
+internal suspend fun readAttachmentFilename(
+    entity: AttachmentRecordEntity,
     expectedCredentialId: String,
     vek: ByteArray,
     cryptoEngine: CryptoEngine,
 ): AttachmentFilenameRead {
-    id.requireRecordIdentifier("Attachment ID")
-    credentialId.requireRecordIdentifier("Credential ID")
-    require(credentialId == expectedCredentialId)
-    keyDerivationContext.requireRecordIdentifier("Attachment key context")
-    requireStableStorageKind()
+    entity.id.requireRecordIdentifier("Attachment ID")
+    entity.credentialId.requireRecordIdentifier("Credential ID")
+    require(entity.credentialId == expectedCredentialId)
+    entity.keyDerivationContext.requireRecordIdentifier("Attachment key context")
+    entity.requireStableStorageKind()
 
     var key: ByteArray? = null
     var plaintext: ByteArray? = null
-    val associatedData = attachmentFilenameAssociatedData(id, credentialId)
+    val associatedData = attachmentFilenameAssociatedData(entity.id, entity.credentialId)
     return try {
-        key = cryptoEngine.deriveSubkey(vek, "attachment:$keyDerivationContext", KEY_BYTES).getOrThrow()
+        key = cryptoEngine.deriveSubkey(vek, "attachment:${entity.keyDerivationContext}", KEY_BYTES).getOrThrow()
         plaintext = PaddedPayload.decrypt(
             cryptoEngine = cryptoEngine,
-            storedCiphertext = encryptedFilename,
-            nonce = filenameNonce,
+            storedCiphertext = entity.encryptedFilename,
+            nonce = entity.filenameNonce,
             key = key,
             associatedData = associatedData,
             maxPlaintextBytes = MAX_FILENAME_UTF8_BYTES,
@@ -66,7 +67,7 @@ internal suspend fun AttachmentRecordEntity.readAttachmentFilename(
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {
-        AttachmentFilenameRead.Corrupted(id)
+        AttachmentFilenameRead.Corrupted(entity.id)
     } finally {
         plaintext?.let(cryptoEngine::secureWipe)
         key?.let(cryptoEngine::secureWipe)

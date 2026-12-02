@@ -72,10 +72,12 @@ def main():
         if row == "linux":
             jar = Path("/usr/share/java/java-atk-wrapper.jar")
             native, = Path("/usr/lib").rglob("libatk-wrapper.so")
-            if not jar.is_file():
-                raise RuntimeError("Java ATK wrapper missing")
-            options += f" -Xbootclasspath/a:{jar} -Djava.library.path={native.parent}"
+            runtime_lib = launcher.parent.parent / "lib/runtime/lib"
+            if not jar.is_file() or not runtime_lib.is_dir():
+                raise RuntimeError("Java ATK wrapper or bundled runtime lib missing")
+            options += f" -Xbootclasspath/a:{jar} -Dsun.boot.library.path={runtime_lib}:{native.parent}"
             options += " -Djavax.accessibility.assistive_technologies=org.GNOME.Accessibility.AtkWrapper"
+            export("GITHUB_ENV", "UI_TEST_LINUX_ATSPI_ACTION_CLICK", "1")
         export("GITHUB_ENV", "JAVA_TOOL_OPTIONS", options)
         export("GITHUB_OUTPUT", "desktop", json.dumps({app: {"argv": [str(launcher)]}}))
     export("GITHUB_ENV", "PV_APP", app)

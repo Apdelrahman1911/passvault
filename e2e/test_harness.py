@@ -54,6 +54,27 @@ class SelectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve([node, {**node, "id": "two"}], "fixture", literal=True)
 
+    def test_redacted_password_textbox_and_role_aliases(self):
+        pwd = {"id": "p1", "role": "password text", "name": "", "properties": {"password": True, "editable": True}}
+        self.assertIs(resolve([pwd], "ui_master_password", "en", "textbox"), pwd)
+        pwd2 = {"id": "p2", "role": "password text", "name": "", "bounds": {"x": 0, "y": 500, "width": 200, "height": 50},
+                "properties": {"password": True, "editable": True}}
+        pwd1 = {**pwd, "bounds": {"x": 0, "y": 200, "width": 200, "height": 50}}
+        self.assertIs(resolve([pwd2, pwd1], "ui_password_optional", "en", "textbox"), pwd1)
+        with self.assertRaises(ValueError):
+            resolve([pwd2, pwd1], "ui_master_password", "en", "textbox")
+
+    def test_merged_comma_semantics_and_navigation_rail(self):
+        row = {"id": "r1", "role": "push button", "name": "Test login 1234, tester@example.invalid"}
+        self.assertIs(resolve([row], "Test login 1234", literal=True), row)
+        home = {"id": "h", "role": "push button", "name": labels("en")["ui_home"],
+                "bounds": {"x": 10, "y": 100, "width": 80, "height": 40}}
+        rail_gen = {"id": "g1", "role": "push button", "name": labels("en")["ui_password_generator"],
+                    "bounds": {"x": 10, "y": 200, "width": 80, "height": 40}}
+        hdr_gen = {"id": "g2", "role": "push button", "name": labels("en")["ui_password_generator"],
+                   "bounds": {"x": 600, "y": 20, "width": 80, "height": 40}}
+        self.assertIs(resolve([home, rail_gen, hdr_gen], "ui_password_generator", "en", "button"), rail_gen)
+
     def test_scenario_strings_exist_in_both_locales(self):
         tree = ast.parse((ROOT / "e2e/scenarios.py").read_text())
         keys = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
