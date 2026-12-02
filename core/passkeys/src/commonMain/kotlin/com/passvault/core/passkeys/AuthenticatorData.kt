@@ -15,11 +15,13 @@ object AuthenticatorData {
             credentialId.size.toByte() + credentialId + key.encode()
     }
 
+    private fun cborText(value: String): Cbor.Text = Cbor.Text(value)
+
     fun attest(authData: ByteArray): ByteArray = DeterministicCbor.encode(
         Cbor.Map(listOf(
-            Cbor.Text("fmt") to Cbor.Text("none"),
-            Cbor.Text("attStmt") to Cbor.Map(emptyList()),
-            Cbor.Text("authData") to Cbor.Bytes(authData),
+            cborText("fmt") to cborText("none"),
+            cborText("attStmt") to Cbor.Map(emptyList()),
+            cborText("authData") to Cbor.Bytes(authData),
         )),
     )
 }

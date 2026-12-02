@@ -1,0 +1,17 @@
+{$SYNC_HOST} {
+	tls {
+		protocols tls1.3
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		-Server
+	}
+	request_body {
+		max_size 4MiB
+	}
+	reverse_proxy 127.0.0.1:8787
+}

@@ -1,0 +1,59 @@
+import { canonicalOrigin } from './originMatcher.ts'
+
+export function validRp(origin: string, rp: string) {
+    const verified = canonicalOrigin(origin)
+    if (!verified || typeof rp !== 'string' || !/^[a-z0-9.-]+$/.test(rp) || !canonicalOrigin('https://' + rp))
+        return false
+    const host = new URL(verified).hostname
+    return host === rp || host.endsWith('.' + rp)
+}
+type ProxyAPI = Partial<
+    Record<'attach' | 'detach' | 'completeCreateRequest' | 'completeGetRequest', unknown>
+> & {
+    onCreateRequest?: { addListener?: unknown }
+    onGetRequest?: { addListener?: unknown }
+    onRequestCanceled?: { addListener?: unknown }
+}
+export function supportsPasskeys(api: ProxyAPI | undefined) {
+    return (
+        !!api &&
+        [
+            api.attach,
+            api.detach,
+            api.completeCreateRequest,
+            api.completeGetRequest,
+            api.onCreateRequest?.addListener,
+            api.onGetRequest?.addListener,
+            api.onRequestCanceled?.addListener,
+        ].every((f) => typeof f === 'function')
+    )
+}
+export interface Ceremony {
+    type: 'create' | 'get'
+    requestId: number
+    rpId: string
+    origin: string
+    requestDetailsJson: string
+}
+// The native caller supplies independently authenticated ceremony origin and UV capability.
+// A browser proxy event carries options and an opaque ID, but by itself cannot bind an active tab to that event.
+export function brokerCeremony(request: Ceremony, enabled: boolean, api: ProxyAPI | undefined) {
+    if (!enabled || !supportsPasskeys(api) || !validRp(request.origin, request.rpId))
+        throw Error('Unsupported ceremony')
+    if (
+        !['create', 'get'].includes(request.type) ||
+        !Number.isSafeInteger(request.requestId) ||
+        typeof request.requestDetailsJson !== 'string' ||
+        request.requestDetailsJson.length > 60000
+    )
+        throw Error('Invalid request')
+    const options = JSON.parse(request.requestDetailsJson)
+    const rp = (request.type === 'create' ? options.rp?.id : options.rpId) ?? new URL(request.origin).hostname
+    if (
+        rp !== request.rpId ||
+        typeof options.challenge !== 'string' ||
+        !/^[A-Za-z0-9_-]+$/.test(options.challenge)
+    )
+        throw Error('Unbound request')
+    return { ...request, origin: canonicalOrigin(request.origin), verb: 'ceremony' }
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=PassVault Sync loopback listener
+
+[Socket]
+ListenStream=127.0.0.1:8787
+Accept=no
+Backlog=512
+
+[Install]
+WantedBy=sockets.target
