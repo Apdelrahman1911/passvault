@@ -159,7 +159,7 @@ class AttachmentRepositoryImpl(
         targetId: CredentialId,
         targetKey: ByteArray,
     ): AttachmentMetadata {
-        val filename = entity.readAttachmentFilename(entity.credentialId, sourceKey, cryptoEngine)
+        val filename = readAttachmentFilename(entity, entity.credentialId, sourceKey, cryptoEngine)
         require(filename is AttachmentFilenameRead.Readable)
         if (entity.requireStableStorageKind() == AttachmentStorageKind.LEGACY) {
             return target.copyLegacyMetadata(entity, filename, targetId, targetKey)
