@@ -1,0 +1,164 @@
+{
+  "challenge": "L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU",
+  "rpId": "example.test",
+  "origin": "https://login.example.test",
+  "positive": [
+    {
+      "algorithm": "ES256",
+      "registration": {
+        "clientDataJSON": "{\"type\":\"webauthn.create\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "coseKey": "a5010203262001215820e619819001f51835023d16fc17f21f779d75339ba640c3613f8df5215da80e262258205fdbde4c18e9d1e5389d7b5e83efbf071f09caa73a51bcbefe965409ea904649",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c45000000000000000000000000000000000000000000201bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191a5010203262001215820e619819001f51835023d16fc17f21f779d75339ba640c3613f8df5215da80e262258205fdbde4c18e9d1e5389d7b5e83efbf071f09caa73a51bcbefe965409ea904649",
+        "attestationObject": "a363666d74646e6f6e656761747453746d74a068617574684461746158a49b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c45000000000000000000000000000000000000000000201bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191a5010203262001215820e619819001f51835023d16fc17f21f779d75339ba640c3613f8df5215da80e262258205fdbde4c18e9d1e5389d7b5e83efbf071f09caa73a51bcbefe965409ea904649"
+      },
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "example.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c0500000001",
+        "signature": "304402206b0d42c1a8c103bfdda47f248280d23dc67c6916ccbcdbce299b7bf5701e082d0220405794bb975f3b149c98ab0faac5cf4af85d87c80d2d6b5a5c552ecf1bb96a9d",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "algorithm": "Ed25519",
+      "registration": {
+        "clientDataJSON": "{\"type\":\"webauthn.create\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "coseKey": "a4010103272006215820fa0a750382ba72063dea71e499e0dc6c0a27b76a35cab398e878d59dcde6cf24",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c4500000000000000000000000000000000000000000020d51dd24ce788c3fcb1fa5f30b03f604f762de069b605c6d2d52c9447bb888196a4010103272006215820fa0a750382ba72063dea71e499e0dc6c0a27b76a35cab398e878d59dcde6cf24",
+        "attestationObject": "a363666d74646e6f6e656761747453746d74a068617574684461746158819b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c4500000000000000000000000000000000000000000020d51dd24ce788c3fcb1fa5f30b03f604f762de069b605c6d2d52c9447bb888196a4010103272006215820fa0a750382ba72063dea71e499e0dc6c0a27b76a35cab398e878d59dcde6cf24"
+      },
+      "assertion": {
+        "algorithm": "Ed25519",
+        "rpId": "example.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c0500000001",
+        "signature": "72cbe1f47ba81996272dee22260e5843216ec444dd05bb99d90a4245d4474605348ba43146b7185b83619a96f4399c9af0a4c28b56929d5ee0f20f8622083c02",
+        "credentialId": "d51dd24ce788c3fcb1fa5f30b03f604f762de069b605c6d2d52c9447bb888196",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    }
+  ],
+  "negative": [
+    {
+      "expectedError": "rpMismatch",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "other.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "authData": "65dc317ec55393f19f8fd7e8464e5f9a7c9272418fbdf62df9995bb6520613770500000001",
+        "signature": "304402203e723f51a2684d2a56fcea51e60fcc359394055c2b56954e35578b6ef092e34402206938970f45edc5bdf6484a8c5ac51ca0c923d96d7d2b865524066a70f5022f7c",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "publicSuffix",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "co.uk",
+        "origin": "https://example.co.uk",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://example.co.uk\",\"crossOrigin\":false}",
+        "authData": "ad4fad2f5e5fb480ff7f9f648c6b20bbd5e44362d86821e29d30e65e626299b00500000001",
+        "signature": "3045022012eb4e9a6f4ffc08c7e7488293493a2789a70319bdc112d5ac05db1261b16a8c022100d023d6f31d546a117fa560c0413e7200ba03d75f996583239875bd4057560988",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "publicSuffix",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "github.io",
+        "origin": "https://fixture.github.io",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://fixture.github.io\",\"crossOrigin\":false}",
+        "authData": "0ee15b6855063a04cbaf79d8793c582b0fcd0650c51f71c400e72c5b9626bd290500000001",
+        "signature": "304502203281c8f4e6f981703041a065a30467dc75e0c2dc93b75edf65be2a7670b3eee7022100a4b887709d6452cc91f3a98503233234c883612bdc85234ef3f496cc81d3b58c",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "ipLiteral",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "192.0.2.1",
+        "origin": "https://192.0.2.1",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://192.0.2.1\",\"crossOrigin\":false}",
+        "authData": "37fcff24bf62035b2b08020afc08b4fecd4fcffce57ab23518e3561ff0fe76b90500000001",
+        "signature": "3044022031f21657e4987c5a3878fc72223a85a1f2723c245e9570281cbd62463777a1030220530a783b016d3c89b6c593dc0ab0c63b2cf095092ff1050f4cb0945fda662f1b",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "crossOrigin",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "example.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":true}",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c0500000001",
+        "signature": "3046022100fac891a5dde8ff61979711e11ee003316a022e1b2c707eb7aa8918f2e424e313022100b9f301dd9d1b0197addcf98c3e9ce52d7525f3ff9e90e485636bc0b0e9ed46dd",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "missingUV",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "example.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c0100000001",
+        "signature": "3045022046eb57a503d7bddaaa272ccd0a0802075b35a4ff572e63336617ccd814c8e4d302210086b366203e71b57c1a4194d9016b5797f2873ef37fb8e23644ce110f02bc635f",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "missingUP",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "example.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c0400000001",
+        "signature": "3045022064aaaf2aa1abaae1f9fdff5514e28ec99c46f1711309b4888fb69b59b252dc37022100bce253f1fbe448ca53c95ace92d9785a74959bc7efe9ad90b3f448f38b4b9377",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "invalidSignature",
+      "assertion": {
+        "algorithm": "ES256",
+        "rpId": "example.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c0500000001",
+        "signature": "00",
+        "credentialId": "1bde315019ade13d26e415433f24baa150dbdf910e1ffd0ed3d1b22e8849c191",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    },
+    {
+      "expectedError": "invalidSignature",
+      "assertion": {
+        "algorithm": "Ed25519",
+        "rpId": "example.test",
+        "origin": "https://login.example.test",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"L0AmZoNjSJKQP1fc4_-1EhuO7sKRpuCUb00Z8KAm8jU\",\"origin\":\"https://login.example.test\",\"crossOrigin\":false}",
+        "authData": "9b263fbcb589853137b33ddcafa5bcc5403464ead4da766d0f819348bf8d472c0500000001",
+        "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "credentialId": "d51dd24ce788c3fcb1fa5f30b03f604f762de069b605c6d2d52c9447bb888196",
+        "userHandle": "0d42d506a8c101ab52b68770512880b48fd50c829d92604d5077c9b714e165e2"
+      }
+    }
+  ]
+}

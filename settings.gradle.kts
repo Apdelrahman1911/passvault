@@ -43,6 +43,7 @@ include(
     ":core:navigation",
     ":core:otp",
     ":core:interchange",
+    ":core:passkeys",
     ":core:testing",
 
     ":feature:onboarding",
