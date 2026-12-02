@@ -1,0 +1,4 @@
+folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp
+Fixture مجلد,0,login,Fixture بريد ✨,"English, ""quoted""
+ملاحظة 日本語",Reference: pv_fixture_ref:1,0,"https://login.example.test/
+https://account.example.test/",fixture-user@example.test,pv_fixture_password,otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture

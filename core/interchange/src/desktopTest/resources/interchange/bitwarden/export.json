@@ -1,0 +1,75 @@
+{
+  "encrypted": false,
+  "folders": [
+    {
+      "id": "7660f2ed-10a3-1abd-5281-8593cec62dfb",
+      "name": "Fixture مجلد"
+    }
+  ],
+  "items": [
+    {
+      "type": 1,
+      "name": "Fixture بريد ✨",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "login": {
+        "username": "fixture-user@example.test",
+        "password": "pv_fixture_password",
+        "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+        "uris": [
+          {
+            "uri": "https://login.example.test/",
+            "match": null
+          },
+          {
+            "uri": "https://account.example.test/",
+            "match": null
+          }
+        ]
+      },
+      "fields": [
+        {
+          "name": "Reference",
+          "value": "pv_fixture_ref:1",
+          "type": 0
+        }
+      ],
+      "folderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb",
+      "id": "b6428b96-6cdb-b076-a4ea-ed1fb6b4e90c"
+    },
+    {
+      "type": 2,
+      "name": "Fixture note",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "secureNote": {
+        "type": 0
+      },
+      "folderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb",
+      "id": "40aaf505-b212-bbe5-137a-afe748a03c2a"
+    },
+    {
+      "type": 3,
+      "name": "Fixture card",
+      "card": {
+        "cardholderName": "Fixture Person",
+        "brand": "Visa",
+        "number": "0000000000000000",
+        "expMonth": "12",
+        "expYear": "2030",
+        "code": "000"
+      },
+      "folderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb",
+      "id": "263d4139-2d48-4305-1684-481da0dc8a93"
+    },
+    {
+      "type": 4,
+      "name": "Fixture identity",
+      "identity": {
+        "firstName": "Fixture",
+        "lastName": "شخص",
+        "email": "fixture-user@example.test"
+      },
+      "folderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb",
+      "id": "ede58ba7-f809-613d-d19d-7c5769caa5b4"
+    }
+  ]
+}
