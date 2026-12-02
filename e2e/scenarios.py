@@ -65,11 +65,31 @@ class UI:
                     if error.code not in {"element_not_found", "target_not_found", "unsupported_command", "condition_timeout",
                                           "scroll_container_not_found"}:
                         raise
+                if os.environ["PV_ROW"] in ("android", "ios"):
+                    node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                    if node and (enabled is None or node.get("enabled") is enabled):
+                        return node
+                    for _ in range(2):
+                        try:
+                            self.cmd("element.scroll", direction="down", distance=0.65)
+                        except ClientError as error:
+                            if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
+                                raise
+                            break
+                        time.sleep(0.2)
+                        node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                        if node and (enabled is None or node.get("enabled") is enabled):
+                            return node
                 scrolled = True
             time.sleep(0.25)
         from collections import Counter
         roles = Counter((n.get("canonical_role") or n.get("role") or "unknown") for n in self.last_nodes)
-        self.diag.append(f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} roles={dict(roles.most_common(8))}")
+        any_match = resolve(self.last_nodes, key, self.language, role, literal, substitution, unique=False)
+        match_state = f"enabled={any_match.get('enabled')}" if any_match else "none"
+        self.diag.append(
+            f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
+            f"match={match_state} roles={dict(roles.most_common(8))}"
+        )
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
     def click(self, key, **options):
@@ -119,7 +139,16 @@ class UI:
                     elif not (field.get("properties") or {}).get("focused"):
                         self.cmd("element.click", **target)
                         time.sleep(0.18)
-                    self.cmd("text.insert", text=value, replace=True)
+                    mod = "meta" if row.startswith("macos") else "ctrl"
+                    self.cmd("keyboard.press", keys=[mod, "a"])
+                    time.sleep(0.05)
+                    self.cmd("keyboard.press", keys=["backspace"])
+                    time.sleep(0.05)
+                    self.cmd("keyboard.press", keys=["end"])
+                    self.cmd("keyboard.press", keys=["shift", "home"])
+                    self.cmd("keyboard.press", keys=["backspace"])
+                    time.sleep(0.05)
+                    self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
                     if (field.get("properties") or {}).get("password"):
                         self.cmd("clipboard.set", text="")
