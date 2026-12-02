@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 
 class GeneratorViewModel(
     private val cryptoEngine: CryptoEngine,
+    private val siteRule: SitePasswordRule? = null,
 ) : ViewModel(), EntrySensitiveStateOwner {
 
     private val passwordGenerator = SecurePasswordGenerator(cryptoEngine)
@@ -126,7 +127,8 @@ class GeneratorViewModel(
             }
 
             try {
-                val password = passwordGenerator.generate(currentState.toGenerationOptions()).getOrThrow()
+                val options = currentState.toGenerationOptions()
+                val password = passwordGenerator.generate(siteRule?.apply(options) ?: options).getOrThrow()
                 currentCoroutineContext().ensureActive()
                 _state.update {
                     it.copy(
@@ -256,7 +258,9 @@ class GeneratorViewModel(
         val isGenerating: Boolean = false,
         val errorMessage: UiText? = null,
         val statusMessage: UiText? = null,
-    )
+    ) {
+        override fun toString() = "GeneratorState([REDACTED])"
+    }
 
     sealed interface GeneratorEvent {
         data class OnLengthChanged(val length: Int) : PasswordOptionEvent
@@ -280,8 +284,12 @@ class GeneratorViewModel(
     sealed interface PassphraseOptionEvent : GeneratorEvent
 
     sealed interface GeneratorEffect {
-        data class CopyToClipboard(val password: String) : GeneratorEffect
-        data class UsePassword(val password: String) : GeneratorEffect
+        data class CopyToClipboard(val password: String) : GeneratorEffect {
+            override fun toString() = "CopyToClipboard([REDACTED])"
+        }
+        data class UsePassword(val password: String) : GeneratorEffect {
+            override fun toString() = "UsePassword([REDACTED])"
+        }
     }
 
     enum class PasswordStrength {

@@ -18,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,7 @@ import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldLazyViewport
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
+import com.passvault.feature.health.presentation.HealthRemediation
 import com.passvault.feature.health.presentation.HealthViewModel
 import com.passvault.feature.health.presentation.HealthViewModel.HealthTab
 import org.jetbrains.compose.resources.stringResource
@@ -191,11 +194,48 @@ private fun LazyListScope.healthSelectedTabItems(
         return
     }
     when (state.selectedTab) {
-        HealthTab.OVERVIEW -> item(key = "health-overview") { OverviewContent(state, onEvent) }
+        HealthTab.OVERVIEW -> overviewItems(state, onEvent)
         HealthTab.WEAK_PASSWORDS -> weakPasswordItems(state, onEvent)
         HealthTab.DUPLICATES -> duplicatePasswordItems(state, onEvent)
         HealthTab.OLD_PASSWORDS -> oldPasswordItems(state, onEvent)
     }
+}
+
+private fun LazyListScope.overviewItems(
+    state: HealthViewModel.HealthState,
+    onEvent: (HealthViewModel.HealthEvent) -> Unit,
+) {
+    item(key = "health-overview") { OverviewContent(state, onEvent) }
+    if (state.lastScanAt != null) {
+        item(key = "health-breach-coverage") {
+            Text(stringResource(Res.string.health_breach_coverage, state.breachCheckedCount))
+        }
+    }
+    if (state.canCheckBreaches) {
+        item(key = "health-breach-action") {
+            TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCheckBreaches) }) {
+                Text(stringResource(Res.string.health_check_breaches))
+            }
+        }
+    }
+    val titles = state.credentials.associate { it.id to it.title }
+    items(state.actionItems, key = { "${it.action.name}:${it.credential.value}" }) { finding ->
+        TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCredentialClick(finding.credential)) }) {
+            Text(stringResource(finding.action.label(), titles[finding.credential].orEmpty()))
+        }
+    }
+}
+
+private fun HealthRemediation.label() = when (this) {
+    HealthRemediation.REPLACE_BREACHED -> Res.string.health_fix_replace_breached
+    HealthRemediation.BREAK_REUSE -> Res.string.health_fix_break_reuse
+    HealthRemediation.RENEW_EXPIRED -> Res.string.health_fix_renew_expired
+    HealthRemediation.STRENGTHEN -> Res.string.health_fix_strengthen
+    HealthRemediation.SWITCH_TO_HTTPS -> Res.string.health_fix_switch_to_https
+    HealthRemediation.ENABLE_TWO_FACTOR -> Res.string.health_fix_enable_two_factor
+    HealthRemediation.RENEW_WITHIN_WEEK -> Res.string.health_fix_renew_within_week
+    HealthRemediation.RENEW_WITHIN_MONTH -> Res.string.health_fix_renew_within_month
+    HealthRemediation.UPDATE_STALE -> Res.string.health_fix_update_stale
 }
 
 private fun LazyListScope.weakPasswordItems(

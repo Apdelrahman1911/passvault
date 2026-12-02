@@ -14,6 +14,21 @@ import kotlin.time.Instant
 class PasswordHealthAnalyzerTest {
 
     @Test
+    fun scoreAggregatesAndPrioritizesObservedIssues() = runTest {
+        val item = healthInput("account", "password").copy(
+            breached = true, insecureHttp = true, sensitiveAccountWithoutTwoFactor = true, expiresAt = TEST_NOW,
+        )
+        try {
+            val analysis = buildHealthAnalysis(listOf(item), TEST_NOW)
+            assertEquals(0, analysis.overallScore)
+            assertEquals(HealthRemediation.REPLACE_BREACHED, analysis.actionItems.first().action)
+            assertEquals(5, analysis.actionItems.size)
+        } finally {
+            item.password?.clear()
+        }
+    }
+
+    @Test
     fun `predictable password is scored through the buffer-native evaluator`() = runTest {
         val credential = healthInput("predictable", "Summer2024!!")
 

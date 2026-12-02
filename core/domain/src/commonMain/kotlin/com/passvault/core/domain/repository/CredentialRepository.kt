@@ -94,7 +94,13 @@ data class CredentialHealthInput(
     val lastUsedAt: Instant?,
     val passwordHealth: PasswordHealth,
     val passwordChangedAt: Instant?,
-)
+    val breached: Boolean? = null,
+    val sensitiveAccountWithoutTwoFactor: Boolean? = null,
+    val insecureHttp: Boolean? = null,
+    val expiresAt: Instant? = null,
+) {
+    override fun toString() = "CredentialHealthInput([REDACTED])"
+}
 
 interface FolderRepository {
     suspend fun getAll(): Result<List<Folder>>

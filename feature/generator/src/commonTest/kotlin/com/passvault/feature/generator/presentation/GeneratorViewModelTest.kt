@@ -37,6 +37,25 @@ class GeneratorViewModelTest {
     }
 
     @Test
+    fun siteOverrideAndAliasUseLocalGenerator() = runTest(dispatcher) {
+        val rule = SitePasswordRule(12, 12, listOf("!"), "#")
+        val rules = SiteRuleRegistry(emptyMap(), mapOf("Example.COM" to rule))
+        val vm = GeneratorViewModel(cryptoEngine, rules.resolve("example.com"))
+        runCurrent()
+        val output = vm.state.value.generatedPassword
+        assertFalse(output in vm.state.value.toString())
+        assertFalse(output in GeneratorViewModel.GeneratorEffect.CopyToClipboard(output).toString())
+        assertFalse(output in GeneratorViewModel.GeneratorEffect.UsePassword(output).toString())
+        assertEquals(12, output.length)
+        assertTrue('!' in output && '#' !in output)
+        assertNull(rules.resolve("sub.example.com"))
+        val generator = UsernameGenerator(cryptoEngine)
+        assertTrue(generator.plusAddress("user", "shop", "example.com").startsWith("user+shop."))
+        assertTrue(generator.catchAll("shop", "example.com").endsWith("@example.com"))
+        assertEquals(16, generator.alphanumeric(16).length)
+    }
+
+    @Test
     fun `use transfers the generated value and copy remains a separate action`() = runTest(dispatcher) {
         val vm = GeneratorViewModel(cryptoEngine)
         runCurrent()

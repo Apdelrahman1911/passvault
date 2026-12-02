@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
+import com.passvault.core.domain.repository.BreachLookup
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -44,9 +45,10 @@ class HealthViewModel(
     private val credentialRepository: CredentialRepository,
     private val clock: Clock = Clock.System,
     private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val breachSource: BreachLookup? = null,
 ) : ViewModel(), EntrySensitiveStateOwner {
 
-    private val _state = MutableStateFlow(HealthState())
+    private val _state = MutableStateFlow(HealthState(canCheckBreaches = breachSource != null))
     val state: StateFlow<HealthState> = _state.asStateFlow()
 
     private val _effect = MutableSharedFlow<HealthEffect>(extraBufferCapacity = 1)
@@ -61,6 +63,7 @@ class HealthViewModel(
 
     fun onEvent(event: HealthEvent) {
         when (event) {
+            HealthEvent.OnCheckBreaches -> loadHealthData(breachSource)
             is HealthEvent.OnTabChanged -> _state.update { it.copy(selectedTab = event.tab) }
             is HealthEvent.OnCredentialClick ->
                 _effect.tryEmit(HealthEffect.NavigateToCredential(event.credentialId))
@@ -76,15 +79,17 @@ class HealthViewModel(
             HealthEvent.OnReviewIssues -> selectFirstIssueTab()
             HealthEvent.OnCopySummary -> copyHealthSummary()
             is HealthEvent.OnCopySummaryResult -> updateCopyResult(event.succeeded)
-            HealthEvent.OnBackClick -> {
-                if (_state.value.showingDuplicateGroup != null) {
-                    _state.update { it.copy(showingDuplicateGroup = null) }
-                } else {
-                    _effect.tryEmit(HealthEffect.NavigateBack)
-                }
-            }
+            HealthEvent.OnBackClick -> navigateBack()
             HealthEvent.OnDismissMessage ->
                 _state.update { it.copy(transientMessage = null) }
+        }
+    }
+
+    private fun navigateBack() {
+        if (_state.value.showingDuplicateGroup != null) {
+            _state.update { it.copy(showingDuplicateGroup = null) }
+        } else {
+            _effect.tryEmit(HealthEffect.NavigateBack)
         }
     }
 
@@ -101,7 +106,7 @@ class HealthViewModel(
     }
 
     @Suppress("TooGenericExceptionCaught") // Map repository failures to localized errors after handling cancellation.
-    private fun loadHealthData() {
+    private fun loadHealthData(breach: BreachLookup? = null) {
         scanJob?.cancel()
         _state.update {
             it.copy(
@@ -116,7 +121,9 @@ class HealthViewModel(
             try {
                 credentials = credentialRepository.getCredentialsForHealthAnalysis().getOrThrow()
                 currentCoroutineContext().ensureActive()
-                val analysis = withContext(analysisDispatcher) { analyzePasswordHealth(credentials) }
+                val analysis = withContext(analysisDispatcher) {
+                    buildHealthAnalysis(credentials, clock.now(), breach = breach)
+                }
                 val summaries = credentials.map { credential ->
                     credential.toHealthSummary(
                         analysis.healthByCredential[credential.id] ?: PasswordHealth.UNKNOWN,
@@ -189,14 +196,17 @@ class HealthViewModel(
     override fun clearForLock() {
         scanJob?.cancel()
         scanJob = null
-        _state.value = HealthState()
+        _state.value = HealthState(canCheckBreaches = breachSource != null)
     }
 
     data class HealthState(
         val selectedTab: HealthTab = HealthTab.OVERVIEW,
         val isLoading: Boolean = false,
         val credentials: List<CredentialSummary.Decrypted> = emptyList(),
+        val canCheckBreaches: Boolean = false,
         val overallScore: Int = 0,
+        val breachCheckedCount: Int = 0,
+        val actionItems: List<HealthActionItem> = emptyList(),
         val totalAnalyzed: Int = 0,
         val lastScanAt: Instant? = null,
         val weakPasswords: List<WeakPasswordItem> = emptyList(),
@@ -226,6 +236,7 @@ class HealthViewModel(
         data class OnFixOldPasswordClick(val credentialId: CredentialId) : HealthEvent
         data class OnCopySummaryResult(val succeeded: Boolean) : HealthEvent
         data object OnDismissDuplicateGroup : HealthEvent
+        data object OnCheckBreaches : HealthEvent
         data object OnRefreshScan : HealthEvent
         data object OnReviewIssues : HealthEvent
         data object OnCopySummary : HealthEvent
@@ -247,6 +258,8 @@ class HealthViewModel(
         val overallScore: Int,
         val totalAnalyzed: Int,
         val healthByCredential: Map<CredentialId, PasswordHealth>,
+        val breachCheckedCount: Int = 0,
+        val actionItems: List<HealthActionItem> = emptyList(),
     )
 
     data class WeakPasswordItem(

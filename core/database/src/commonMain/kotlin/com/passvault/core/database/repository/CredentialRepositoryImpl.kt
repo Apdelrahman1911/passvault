@@ -114,6 +114,7 @@ class CredentialRepositoryImpl(
      */
     @Serializable
     private data class HealthSecretPayload(
+        val urls: List<String> = emptyList(),
         val username: String? = null,
         val email: String? = null,
         val password: String? = null,
@@ -997,7 +998,9 @@ class CredentialRepositoryImpl(
                 password = password,
                 tagIds = tagIds,
                 passwordChangedAtEpochMillis = passwordChangedAt,
-            ).also(::validateHealthInput)
+            ).copy(insecureHttp = secret.urls.any { url ->
+                url.startsWith("http://", ignoreCase = true) && UrlValue(url).host() != null
+            }).also(::validateHealthInput)
         } catch (error: Exception) {
             username?.clear()
             email?.clear()

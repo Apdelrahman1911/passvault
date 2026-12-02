@@ -36,6 +36,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.passvault.core.domain.repository.VaultKdfConfiguration
+import com.passvault.core.domain.repository.VaultKdfSettings
 import kotlin.time.Instant
 import kotlin.time.Clock
 
@@ -54,7 +56,7 @@ class VaultRepositoryImpl(
     private val cryptoEngine: CryptoEngine,
     private val keyHierarchy: VaultKeyHierarchy,
     private val biometricPromptController: BiometricPromptController = NoOpBiometricPromptController,
-) : VaultRepository, VaultSessionManager {
+) : VaultRepository, VaultSessionManager, VaultKdfConfiguration {
 
     private val transitionMutex = Mutex()
     private val sessionMutex = Mutex()
@@ -390,8 +392,21 @@ class VaultRepositoryImpl(
     override suspend fun changeMasterPassword(
         currentPassword: SensitiveText,
         newPassword: SensitiveText,
+    ): Result<Unit> = changeWrapping(currentPassword, newPassword, null, false)
+
+    override suspend fun configureKdf(
+        currentPassword: SensitiveText,
+        settings: VaultKdfSettings,
+        confirmDowngrade: Boolean,
+    ): Result<Unit> = changeWrapping(currentPassword, currentPassword, settings, confirmDowngrade)
+
+    private suspend fun changeWrapping(
+        currentPassword: SensitiveText,
+        newPassword: SensitiveText,
+        requested: VaultKdfSettings?,
+        confirmDowngrade: Boolean,
     ): Result<Unit> = withExclusiveSessionTransition {
-        if (!MasterPasswordPolicy.accepts(newPassword)) {
+        if (requested == null && !MasterPasswordPolicy.accepts(newPassword)) {
             return@withExclusiveSessionTransition Result.failure(
                 IllegalArgumentException("New master password does not meet policy"),
             )
@@ -409,7 +424,7 @@ class VaultRepositoryImpl(
         }
 
         try {
-            replacePasswordWrapping(activeVek, currentPassword, newPassword)
+            replacePasswordWrapping(activeVek, currentPassword, newPassword, requested, confirmDowngrade)
             Result.success(Unit)
         } catch (cancel: CancellationException) {
             throw cancel
@@ -424,6 +439,8 @@ class VaultRepositoryImpl(
         activeVek: ByteArray,
         currentPassword: SensitiveText,
         newPassword: SensitiveText,
+        requested: VaultKdfSettings?,
+        confirmDowngrade: Boolean,
     ) {
         var newPasswordBytes: ByteArray? = null
         var candidateVek: ByteArray? = null
@@ -441,7 +458,7 @@ class VaultRepositoryImpl(
                 throw IllegalArgumentException("Current password incorrect")
             }
 
-            val params = cryptoEngine.benchmarkArgon2().safeForVault()
+            val params = replacementParameters(metadata, requested, confirmDowngrade)
             newSalt = cryptoEngine.generateRandom(ARGON2_SALT_BYTES).getOrThrow()
             newPasswordBytes = newPassword.toUtf8ByteArray()
             newDerived = cryptoEngine.deriveKey(
@@ -777,10 +794,26 @@ class VaultRepositoryImpl(
         require(CryptoEnvelope.normalize(payload).size == FIXED_SECRET_ENVELOPE_BYTES)
     }
 
+    private suspend fun replacementParameters(
+        stored: VaultMetadataEntity,
+        requested: VaultKdfSettings?,
+        confirmDowngrade: Boolean,
+    ): Argon2Parameters {
+        if (requested != null) {
+            val params = Argon2Parameters(requested.iterations, requested.memoryKiB * 1024)
+            require(confirmDowngrade || (params.opsLimit >= stored.argon2OpsLimit &&
+                params.memLimit >= stored.argon2MemLimit))
+            return params
+        }
+        val measured = cryptoEngine.benchmarkArgon2().safeForVault()
+        return Argon2Parameters(maxOf(stored.argon2OpsLimit, measured.opsLimit),
+            maxOf(stored.argon2MemLimit, measured.memLimit))
+    }
+
     private fun Argon2Parameters.safeForVault(): Argon2Parameters =
         copy(
-            opsLimit = opsLimit.coerceIn(MIN_ARGON2_OPS, MAX_ARGON2_OPS),
-            memLimit = memLimit.coerceIn(MIN_ARGON2_MEM, MAX_ARGON2_MEM),
+            opsLimit = opsLimit.coerceIn(3, MAX_ARGON2_OPS),
+            memLimit = memLimit.coerceIn(64 * 1024 * 1024, MAX_ARGON2_MEM),
         )
 
     private fun VaultMetadataEntity.clearCryptoMaterial() {
