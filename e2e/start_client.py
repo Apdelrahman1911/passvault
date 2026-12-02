@@ -18,6 +18,7 @@ def drive():
     completed = set()
     client = None
     status = 1
+    diag = []
     try:
         deadline = time.monotonic() + 480
         while time.monotonic() < deadline:
@@ -36,21 +37,26 @@ def drive():
                 break
             time.sleep(1)
         if client is None:
-            raise TimeoutError()
+            raise TimeoutError("Timed out waiting for local ui-test-actions connection")
         if os.environ["PV_ROW"] == "ios":
             # v4.5.4 can silently continue with AXe after an XCTest startup failure.
             if b"UitaXCTestRunner started inside session on 127.0.0.1:" not in path.with_name("session.log").read_bytes():
                 raise RuntimeError("XCTest runner did not start")
-        exercise(client, completed)
+        exercise(client, completed, diag=diag)
         status = 0
+    except Exception as exc:
+        diag.append(f"error={type(exc).__name__}: {str(exc)[:180]}")
+        raise
     finally:
         try:
             if client:
                 client.close_session()
-        except Exception:
+        except Exception as exc:
+            diag.append(f"close_error={type(exc).__name__}")
             status = 1
             raise
         finally:
+            (work / "diagnostic.txt").write_text("\n".join(diag[-20:]) + "\n", encoding="utf-8")
             (work / "result.xml").write_bytes(report(os.environ["PV_MODE"], completed))
             pending = work / "exit.tmp"
             pending.write_text(str(status))

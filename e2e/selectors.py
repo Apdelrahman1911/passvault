@@ -59,6 +59,18 @@ else:
                         typed[candidate["id"]] = candidate
                         break
                     candidate = by_id.get(candidate.get("parent_id"))
+            if not typed and named and role == "textbox":
+                # Compose Desktop can expose a text field's label as a sibling/descendant
+                # separate from the editable textbox node. Check sibling under parent first,
+                # then fall back to a unique visible textbox when the expected label is shown.
+                parent_ids = {c.get("parent_id") for c in named if c.get("parent_id")}
+                for n in visible:
+                    if n.get("parent_id") in parent_ids and role in (n.get("role"), n.get("canonical_role")):
+                        typed[n["id"]] = n
+                if not typed:
+                    textboxes = [n for n in visible if role in (n.get("role"), n.get("canonical_role"))]
+                    if len(textboxes) == 1:
+                        typed[textboxes[0]["id"]] = textboxes[0]
             if typed or role in ("textbox", "slider"):
                 matches = list(typed.values())
         if len(matches) > 1 and key in {"ui_add_credential", "ui_password_generator", "action_settings"}:

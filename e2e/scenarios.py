@@ -10,20 +10,26 @@ from e2e.selectors import labels, resolve
 
 
 class UI:
-    def __init__(self, client):
+    def __init__(self, client, diag=None):
         self.client = client
         self.language = "en"
+        self.diag = diag if diag is not None else []
+        self.last_nodes = []
 
     def cmd(self, command, **params):
         reply = self.client.command(command, params, uuid.uuid4().hex)
         if not reply["ok"]:
-            raise RuntimeError("UI command failed")
+            err = reply.get("error") or {}
+            code = err.get("code") or "unknown"
+            self.diag.append(f"cmd_fail={command} code={code}")
+            raise RuntimeError(f"UI command {command} failed ({code})")
         return reply["result"]
 
     def nodes(self):
         snapshot = self.cmd("tree.snapshot", limit=2500, force_refresh=True)
         self.snapshot_id = snapshot["snapshot_id"]
-        return snapshot["nodes"]
+        self.last_nodes = snapshot["nodes"]
+        return self.last_nodes
 
     def target(self, node):
         return {"snapshot_id": self.snapshot_id, "id": node["id"]}
@@ -31,6 +37,8 @@ class UI:
     def wait(self, key, role=None, *, literal=False, substitution=None, enabled=None, timeout=18):
         deadline = time.monotonic() + timeout
         scrolled = False
+        safe_key = "<literal>" if literal else key
+        self.diag.append(f"wait={safe_key} role={role} enabled={enabled}")
         while time.monotonic() < deadline:
             node = resolve(self.nodes(), key, self.language, role, literal, substitution)
             if node and (enabled is None or node.get("enabled") is enabled):
@@ -48,7 +56,10 @@ class UI:
                         raise
                 scrolled = True
             time.sleep(0.25)
-        raise TimeoutError("Required UI state missing")
+        from collections import Counter
+        roles = Counter((n.get("canonical_role") or n.get("role") or "unknown") for n in self.last_nodes)
+        self.diag.append(f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} roles={dict(roles.most_common(8))}")
+        raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
     def click(self, key, **options):
         node = self.wait(key, **{"role": "button", **options})
@@ -70,8 +81,8 @@ class UI:
             raise AssertionError("Unexpected visible record")
 
 
-def exercise(client, completed):
-    ui = UI(client)
+def exercise(client, completed, diag=None):
+    ui = UI(client, diag=diag)
     app = os.environ["PV_APP"]
     master = secrets.token_hex(16) + "Z!7"
     password = secrets.token_hex(14) + "X@8"

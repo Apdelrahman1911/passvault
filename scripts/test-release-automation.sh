@@ -933,8 +933,8 @@ grep -Fq 'com.example:unattributed-runtime:1.0.0' "$unattributed_error"
 drifted_inventory="$temporary_root/drifted-dependency.lock"
 ruby -e '
   source = File.read(ARGV.fetch(0), encoding: "UTF-8")
-  old = "desktop\torg.jetbrains.skiko:skiko-awt:0.144.6"
-  replacement = "desktop\torg.jetbrains.skiko:skiko-awt:0.144.7"
+  old = "desktop\torg.jetbrains.skiko:skiko-awt:0.150.2"
+  replacement = "desktop\torg.jetbrains.skiko:skiko-awt:0.150.3"
   abort("missing transitive-version fixture") unless source.sub!(old, replacement)
   File.write(ARGV.fetch(1), source)
 ' legal/third-party-dependencies.lock "$drifted_inventory"
@@ -945,7 +945,7 @@ if ruby scripts/verify-third-party-attribution.rb \
     echo "A drifted transitive dependency version was accepted." >&2
     exit 1
 fi
-grep -Fq 'org.jetbrains.skiko:skiko-awt:0.144.7' "$drifted_error"
+grep -Fq 'org.jetbrains.skiko:skiko-awt:0.150.3' "$drifted_error"
 
 orphaned_license_directory="$temporary_root/orphaned-third-party-licenses"
 cp -R THIRD_PARTY_LICENSES "$orphaned_license_directory"
@@ -1015,7 +1015,7 @@ fi
 tampered_license_archive="$temporary_root/tampered-license-archive.zip"
 cp "$output_directory/THIRD_PARTY_LICENSES.zip" "$tampered_license_archive"
 zip -q -d "$tampered_license_archive" \
-    THIRD_PARTY_LICENSES/skiko-0.144.6-NOTICE.txt
+    THIRD_PARTY_LICENSES/skiko-0.150.2-NOTICE.txt
 if ./scripts/verify-third-party-license-archive.sh \
     "$tampered_license_archive" >/dev/null 2>&1; then
     echo "A third-party license archive with a missing notice was accepted." >&2
@@ -1027,7 +1027,7 @@ symlink_license_fixture="$symlink_license_root/THIRD_PARTY_LICENSES"
 symlink_license_archive="$temporary_root/symlink-license-archive.zip"
 mkdir "$symlink_license_root"
 cp -R THIRD_PARTY_LICENSES "$symlink_license_root/"
-symlink_notice="$symlink_license_fixture/skiko-0.144.6-NOTICE.txt"
+symlink_notice="$symlink_license_fixture/skiko-0.150.2-NOTICE.txt"
 symlink_target="$(cat "$symlink_notice"; printf x)"
 symlink_target="${symlink_target%x}"
 rm "$symlink_notice"

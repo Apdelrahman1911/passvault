@@ -85,6 +85,8 @@ jobs:
           sudo chmod 666 /dev/kvm
           image='system-images;android-35;google_apis;x86_64'
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$image" platform-tools emulator
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n passvault -k "$image"
           nohup "$ANDROID_HOME/emulator/emulator" -avd passvault -no-window -no-audio -no-snapshot -accel on -gpu swiftshader_indirect </dev/null >/dev/null 2>&1 &
           timeout 300 bash -c 'adb wait-for-device && until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'

@@ -44,6 +44,10 @@ def main():
     raw = (work / "result.xml").read_bytes()
     passed = verify(raw, os.environ["PV_MODE"], (work / "exit").read_text())
     (work / "junit.xml").write_bytes(raw)
+    if not passed:
+        diag = work / "diagnostic.txt"
+        if diag.is_file():
+            sys.stderr.write("E2E diagnostics (sanitized):\n" + diag.read_text(encoding="utf-8"))
     return 0 if passed else 1
 
 
