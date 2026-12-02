@@ -721,7 +721,7 @@ check("PVA-025 checklist current Room scope is explicit and unexecuted gate unch
   source = ROOT.join("core/database/src/commonMain/kotlin/com/passvault/core/database/VaultDatabase.kt").read
   version = source[/version\s*=\s*(\d+)/, 1]
   checklist = ROOT.join("RELEASE_CHECKLIST.md").read
-  assert(checklist.include?("- [ ] Every supported prior Room schema (1, 2, 3, and 4) upgrades non-destructively to schema #{version}"))
+  assert(checklist.include?("- [ ] Every supported prior Room schema (1, 2, 3, 4, and 5) upgrades non-destructively to schema #{version}"))
   assert(!checklist.include?("to schema 3, and a"))
   assert(checklist.include?("build `1017001` is already allocated and immutable"))
 end
