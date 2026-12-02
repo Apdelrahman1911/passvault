@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from e2e import check_result, prepare
+from e2e.scenarios import strong_secret
 from e2e.selectors import labels, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +83,16 @@ class SelectorTests(unittest.TestCase):
                     ("ui_", "action_", "nav_", "health_tab_", "error_"))}
         for locale in ("en", "ar"):
             self.assertFalse(keys - labels(locale).keys())
+
+    def test_strong_secret_has_all_classes_and_no_repeats(self):
+        for _ in range(200):
+            s = strong_secret()
+            self.assertEqual(len(s), 20)
+            self.assertEqual(len(set(s)), 20)
+            self.assertTrue(any(c.islower() for c in s))
+            self.assertTrue(any(c.isupper() for c in s))
+            self.assertTrue(any(c.isdigit() for c in s))
+            self.assertTrue(any(not c.isalnum() for c in s))
 
 
 class ResultTests(unittest.TestCase):

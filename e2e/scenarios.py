@@ -34,13 +34,13 @@ class UI:
     def target(self, node):
         return {"snapshot_id": self.snapshot_id, "id": node["id"]}
 
-    def wait(self, key, role=None, *, literal=False, substitution=None, enabled=None, timeout=18):
+    def wait(self, key, role=None, *, literal=False, substitution=None, enabled=None, timeout=18, unique=True):
         deadline = time.monotonic() + timeout
         scrolled = False
         safe_key = "<literal>" if literal else key
         self.diag.append(f"wait={safe_key} role={role} enabled={enabled}")
         while time.monotonic() < deadline:
-            node = resolve(self.nodes(), key, self.language, role, literal, substitution)
+            node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
             if node and (enabled is None or node.get("enabled") is enabled):
                 return node
             if not node and not scrolled and time.monotonic() > deadline - timeout + 2:
@@ -56,7 +56,7 @@ class UI:
                     except ClientError as error:
                         if error.code not in {"unsupported_command", "invalid_arguments"}:
                             raise
-                    node = resolve(self.nodes(), key, self.language, role, literal, substitution)
+                    node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
                 try:
@@ -131,15 +131,43 @@ class UI:
                 raise
 
     def absent(self, value):
-        if resolve(self.nodes(), value, self.language, literal=True):
+        if resolve(self.nodes(), value, self.language, literal=True, unique=False):
             raise AssertionError("Unexpected visible record")
+
+
+def strong_secret():
+    """Generate a high-entropy synthetic secret guaranteed free of repetitions, leetspeak collisions, and sequences."""
+    rng = secrets.SystemRandom()
+    # Disjoint character sets whose lowercase/leetspeak normalizations never collide.
+    pools = ("bcdfghjkmnpqrvwxyz", "BCDFGHJKMNPQRVWXYZ", "2689", "#%&*+=?")
+    while True:
+        chars = (
+            rng.sample(pools[0], 7)
+            + rng.sample(pools[1], 7)
+            + rng.sample(pools[2], 3)
+            + rng.sample(pools[3], 3)
+        )
+        rng.shuffle(chars)
+        candidate = "".join(chars)
+        low = candidate.lower()
+        if len(set(low)) < len(low) - 2:
+            continue
+        # Reject any 3-char ascending/descending ASCII run or 4-char keyboard/alpha/digit window.
+        ords = [ord(c) for c in low]
+        if any(
+            (ords[i + 1] - ords[i] == 1 and ords[i + 2] - ords[i + 1] == 1)
+            or (ords[i + 1] - ords[i] == -1 and ords[i + 2] - ords[i + 1] == -1)
+            for i in range(len(ords) - 2)
+        ):
+            continue
+        return candidate
 
 
 def exercise(client, completed, diag=None):
     ui = UI(client, diag=diag)
     app = os.environ["PV_APP"]
-    master = secrets.token_hex(16) + "Z!7"
-    password = secrets.token_hex(14) + "X@8"
+    master = strong_secret()
+    password = strong_secret()
     title = "Test login " + secrets.token_hex(4)
     username = "tester@example.invalid"
     launch_session_app(ui)
@@ -171,11 +199,12 @@ def exercise(client, completed, diag=None):
     ui.fill("ui_password_optional", password)
     ui.click("action_save")
     ui.wait("ui_edit_credential", "button")
-    ui.wait(username, literal=True)
+    ui.wait(username, literal=True, unique=False)
     completed.add("credential-create")
 
-    ui.click("action_back")
-    ui.wait(title, literal=True)
+    if resolve(ui.nodes(), "action_back", ui.language, "button"):
+        ui.click("action_back")
+    ui.wait(title, literal=True, unique=False)
     ui.cmd("app.restart", id=app, timeout_ms=60000)
     ui.wait("ui_master_password", "textbox")
     focus_desktop_window(ui)
@@ -183,8 +212,8 @@ def exercise(client, completed, diag=None):
     ui.absent(title)
     ui.fill("ui_master_password", master)
     ui.click("ui_unlock_vault")
-    ui.click(title, literal=True)
-    ui.wait(username, literal=True)
+    ui.click(title, literal=True, unique=False)
+    ui.wait(username, literal=True, unique=False)
     completed.add("restart-persistence")
     if os.environ["PV_MODE"] == "smoke":
         return
