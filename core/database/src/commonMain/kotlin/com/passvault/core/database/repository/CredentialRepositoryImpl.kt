@@ -232,6 +232,7 @@ class CredentialRepositoryImpl(
                     id.value.requireRecordIdentifier("Credential ID")
                     val entity = credentialDao.getById(id.value)
                         ?: return@withUnlockedSession null
+                    if (entity.type == "pv6:item") return@withUnlockedSession null
                     sessionData().observe(id.value)
                     decryptCredential(entity, vek).also { produced = it }
                 }
@@ -287,6 +288,7 @@ class CredentialRepositoryImpl(
             id.value.requireRecordIdentifier("Credential ID")
             attachmentLifecycleManager.deleteCredentialAndAttachments(id.value, sessionManager) {
                 if (credentialDao.exists(id.value)) {
+                    require(credentialDao.legacyExists(id.value))
                     val data = sessionData()
                     data.observe(id.value)
                     data.invalidate(id.value)
@@ -300,7 +302,7 @@ class CredentialRepositoryImpl(
         return repositoryResult {
             sessionManager.withUnlockedSession {
                 id.value.requireRecordIdentifier("Credential ID")
-                require(credentialDao.exists(id.value)) { "Credential not found" }
+                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
                 sessionData().invalidate(id.value)
                 credentialDao.updateFavorite(id.value, isFavorite)
             }
@@ -312,7 +314,7 @@ class CredentialRepositoryImpl(
             sessionManager.withUnlockedSession {
                 id.value.requireRecordIdentifier("Credential ID")
                 folderId?.value?.requireRecordIdentifier("Folder ID")
-                require(credentialDao.exists(id.value)) { "Credential not found" }
+                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
                 if (folderId != null) {
                     require(folderDao.exists(folderId.value)) {
                         "Credential folder does not exist"
@@ -329,7 +331,7 @@ class CredentialRepositoryImpl(
             sessionManager.withUnlockedSession {
                 id.value.requireRecordIdentifier("Credential ID")
                 tagId.value.requireRecordIdentifier("Tag ID")
-                require(credentialDao.exists(id.value)) { "Credential not found" }
+                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
                 require(tagDao.exists(tagId.value)) { "Credential tag does not exist" }
                 val existingTags = credentialDao.getTagCrossRefsForCredential(id.value)
                 require(
@@ -348,7 +350,7 @@ class CredentialRepositoryImpl(
             sessionManager.withUnlockedSession {
                 id.value.requireRecordIdentifier("Credential ID")
                 tagId.value.requireRecordIdentifier("Tag ID")
-                require(credentialDao.exists(id.value)) { "Credential not found" }
+                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
                 sessionData().invalidate(id.value)
                 credentialDao.removeTagCrossRef(id.value, tagId.value)
             }
@@ -359,7 +361,7 @@ class CredentialRepositoryImpl(
         return repositoryResult {
             sessionManager.withUnlockedSession {
                 id.value.requireRecordIdentifier("Credential ID")
-                require(credentialDao.exists(id.value)) { "Credential not found" }
+                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
                 sessionData().invalidate(id.value)
                 credentialDao.updateLastUsed(id.value, timestamp.toEpochMilliseconds())
             }
@@ -602,6 +604,7 @@ class CredentialRepositoryImpl(
         validateCredential(credential)
         validateCredentialRelations(credential)
         val previousEntity = credentialDao.getById(credential.id.value)
+        require(previousEntity?.type != "pv6:item")
         // save() also creates explicit IDs with caller-supplied timestamps. Only a previously
         // observed ID proves that the missing row belonged to an existing editor in this session.
         check(previousEntity != null || !sessionData().wasObserved(credential.id.value)) {
@@ -710,7 +713,7 @@ class CredentialRepositoryImpl(
         }
     }
 
-    private suspend fun encryptCredential(
+    internal suspend fun encryptCredential(
         credential: Credential,
         vek: ByteArray,
         now: Instant,
@@ -818,7 +821,7 @@ class CredentialRepositoryImpl(
     )
 
     @Suppress("TooGenericExceptionCaught") // Cleanup applies to crypto, decoding, and validation failures alike.
-    private suspend fun decryptCredential(
+    internal suspend fun decryptCredential(
         entity: CredentialRecordEntity,
         vek: ByteArray,
     ): Credential {

@@ -58,6 +58,8 @@ class VaultDatabaseBootstrap internal constructor(
     private var ready = false
     private var recoveryCanPreserveAndReset = false
 
+    internal fun slotStorage(): LocalVaultDatabaseStorage = storage as LocalVaultDatabaseStorage
+
     /** Returns the stable, lazily-built Room instance used by dependency injection. */
     fun database(): VaultDatabase {
         // Claim the lifetime before invoking a factory that may itself fail after opening
@@ -308,11 +310,13 @@ internal class LocalVaultDatabaseStorage(
     private val clock: Clock = Clock.System,
     private val protectPath: (String) -> Unit = {},
 ) : VaultDatabaseStorage {
-    private val database = databasePath.toPath(normalize = true)
-    private val attachmentRoot = attachmentRootPath.toPath(normalize = true)
+    internal val database = databasePath.toPath(normalize = true)
+    internal val attachmentRoot = attachmentRootPath.toPath(normalize = true)
     private val databaseRecoveryRoot = databaseRecoveryRootPath.toPath(normalize = true)
     private val attachmentRecoveryRoot = attachmentRecoveryRootPath.toPath(normalize = true)
     private val diagnosticFile = diagnosticPath.toPath(normalize = true)
+
+    internal val recoveryPaths: Set<Path> get() = setOf(databaseRecoveryRoot, attachmentRecoveryRoot, diagnosticFile)
 
     override fun prepareForOpen() {
         restoreInterruptedPreservations()

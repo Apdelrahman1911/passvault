@@ -25,7 +25,15 @@ internal object BackupRecordType {
     const val ATTACHMENT_END = 13
     const val FINAL = 14
 
-    fun isValid(type: Int): Boolean = type in MANIFEST..FINAL
+    const val ITEM_COUNTS = 15
+    const val STATE = 16
+    const val HISTORY = 17
+    const val TEMPLATE = 18
+
+    const val PASSKEY_COUNTS = 19
+    const val PORTABLE_PASSKEY = 20
+
+    fun isValid(type: Int): Boolean = type in MANIFEST..PORTABLE_PASSKEY
 }
 
 internal data class BackupRecord(
@@ -39,6 +47,7 @@ internal class BackupV2Writer private constructor(
     private val cryptoEngine: CryptoEngine,
     private val derivedKey: DerivedKey,
     private val authenticatedHeader: ByteArray,
+    val version: Int,
 ) {
     private var recordIndex = 0L
     private var writtenBytes = authenticatedHeader.size.toLong()
@@ -89,7 +98,7 @@ internal class BackupV2Writer private constructor(
 
     private fun recordAssociatedData(type: Int, index: Long, plaintextSize: Int): ByteArray = Buffer()
         .write(authenticatedHeader)
-        .writeUtf8(RECORD_AAD_DOMAIN)
+        .writeUtf8(if (version == 3) "passvault:backup-record:v3" else RECORD_AAD_DOMAIN)
         .writeByte(type)
         .writeLong(index)
         .writeInt(plaintextSize)
@@ -100,7 +109,9 @@ internal class BackupV2Writer private constructor(
             sink: BackupContentSink,
             password: SensitiveText,
             cryptoEngine: CryptoEngine,
+            version: Int = 2,
         ): BackupV2Writer {
+            require(version in 2..3)
             require(BackupPasswordPolicy.acceptsNew(password))
             var passwordBytes: ByteArray? = null
             var salt: ByteArray? = null
@@ -117,8 +128,8 @@ internal class BackupV2Writer private constructor(
                     memLimit = parameters.memLimit,
                 ).getOrThrow()
                 header = Buffer()
-                    .write(MAGIC)
-                    .writeInt(BackupLimits.FORMAT_VERSION)
+                    .write(if (version == 3) BACKUP_V3_MAGIC else MAGIC)
+                    .writeInt(version)
                     .writeInt(parameters.opsLimit)
                     .writeInt(parameters.memLimit)
                     .writeInt(PARALLELISM)
@@ -130,6 +141,7 @@ internal class BackupV2Writer private constructor(
                     sink = sink,
                     cryptoEngine = cryptoEngine,
                     derivedKey = derivedKey,
+                    version = version,
                     authenticatedHeader = header,
                 ).also {
                     derivedKey = null
@@ -150,6 +162,7 @@ internal class BackupV2Reader private constructor(
     private val cryptoEngine: CryptoEngine,
     private val derivedKey: DerivedKey,
     private val authenticatedHeader: ByteArray,
+    val version: Int,
     private val declaredSizeBytes: Long?,
     private var consumedBytes: Long,
 ) {
@@ -367,7 +380,7 @@ internal class BackupV2Reader private constructor(
 
     private fun recordAssociatedData(type: Int, index: Long, plaintextSize: Int): ByteArray = Buffer()
         .write(authenticatedHeader)
-        .writeUtf8(RECORD_AAD_DOMAIN)
+        .writeUtf8(if (version == 3) "passvault:backup-record:v3" else RECORD_AAD_DOMAIN)
         .writeByte(type)
         .writeLong(index)
         .writeInt(plaintextSize)
@@ -381,7 +394,7 @@ internal class BackupV2Reader private constructor(
             magic: ByteArray,
         ): BackupV2Reader {
             require(BackupPasswordPolicy.acceptsExisting(password))
-            require(magic.contentEquals(MAGIC))
+            require(magic.contentEquals(MAGIC) || magic.contentEquals(BACKUP_V3_MAGIC))
             val declaredSizeBytes = source.declaredSizeBytes
             declaredSizeBytes?.let { require(it in HEADER_BYTES.toLong()..BackupLimits.MAX_BACKUP_BYTES) }
             var passwordBytes: ByteArray? = null
@@ -398,7 +411,7 @@ internal class BackupV2Reader private constructor(
                 val chunkBytes = headerReader.readInt()
                 salt = headerReader.readByteArray(SALT_BYTES.toLong())
                 require(headerReader.exhausted())
-                require(version == BackupLimits.FORMAT_VERSION)
+                require(version == if (magic.contentEquals(MAGIC)) 2 else 3)
                 require(isSupportedV2KdfProfile(opsLimit, memLimit))
                 require(parallelism == PARALLELISM)
                 require(chunkBytes == BackupLimits.RECORD_PLAINTEXT_BYTES)
@@ -409,6 +422,7 @@ internal class BackupV2Reader private constructor(
                     source = source,
                     cryptoEngine = cryptoEngine,
                     derivedKey = derivedKey,
+                    version = version,
                     authenticatedHeader = authenticatedHeader,
                     declaredSizeBytes = declaredSizeBytes,
                     consumedBytes = authenticatedHeader.size.toLong(),
@@ -466,6 +480,9 @@ internal fun maximumBackupRecordPlaintextBytes(type: Int): Int = when (type) {
     BackupRecordType.ATTACHMENT_END,
     -> BackupLimits.ATTACHMENT_CONTROL_PLAINTEXT_BYTES
     BackupRecordType.ATTACHMENT_CONTENT -> BackupLimits.RECORD_PLAINTEXT_BYTES
+    BackupRecordType.PORTABLE_PASSKEY -> PasskeyBackupRecords.MAX_RECORD_BYTES
+    BackupRecordType.PASSKEY_COUNTS, BackupRecordType.ITEM_COUNTS -> 3 * Int.SIZE_BYTES
+    BackupRecordType.STATE, BackupRecordType.HISTORY, BackupRecordType.TEMPLATE -> MAX_ITEM_BACKUP_RECORD_BYTES
     BackupRecordType.FINAL -> BackupLimits.FINAL_RECORD_PLAINTEXT_BYTES
     else -> error("Unsupported backup record type")
 }
@@ -474,6 +491,10 @@ internal fun requireValidBackupRecordPlaintextSize(type: Int, plaintextSize: Int
     require(BackupRecordType.isValid(type))
     require(plaintextSize in 0..maximumBackupRecordPlaintextBytes(type))
 }
+
+internal const val MAX_ITEM_BACKUP_RECORD_BYTES = 2 * 1024 * 1024 + 4096
+internal val BACKUP_V3_MAGIC: ByteArray
+    get() = byteArrayOf(0x50, 0x56, 0x42, 0x41, 0x43, 0x4b, 0x03, 0x00)
 
 internal val BACKUP_V2_MAGIC: ByteArray
     get() = MAGIC.copyOf()

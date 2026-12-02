@@ -25,8 +25,8 @@ import kotlin.test.assertTrue
 
 class CredentialFolderForeignKeyMigrationTest {
     @Test
-    fun `every shipped schema migrates to version five without losing the credential graph`() = runTest {
-        for (version in 1..4) {
+    fun `every shipped schema migrates to version six without losing the credential graph`() = runTest {
+        for (version in 1..5) {
             val directory = Files.createTempDirectory("passvault-room-migration-v$version-")
             val path = directory.resolve("vault.db")
             try {
@@ -69,7 +69,7 @@ class CredentialFolderForeignKeyMigrationTest {
                     database.close()
                 }
 
-                assertEquals(5L, queryLong(path, "PRAGMA user_version"), "source version $version")
+                assertEquals(6L, queryLong(path, "PRAGMA user_version"), "source version $version")
                 assertEquals(
                     exportedForeignKeys(version = 5, tableName = "credential_records"),
                     foreignKeys(path, "credential_records"),
@@ -95,7 +95,7 @@ class CredentialFolderForeignKeyMigrationTest {
                 }
             }
             val database = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(failingMigration)
+                .addMigrations(failingMigration, MIGRATION_5_6)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -146,7 +146,7 @@ class CredentialFolderForeignKeyMigrationTest {
                 }
             }
             val failedDatabase = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, invalidFinalMigration)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, invalidFinalMigration, MIGRATION_5_6)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -171,7 +171,7 @@ class CredentialFolderForeignKeyMigrationTest {
                 assertNull(orphan.folderId)
             }
             val committed = databaseSnapshot(path)
-            assertEquals(5L, committed.version)
+            assertEquals(6L, committed.version)
             assertEquals(0L, queryLong(path, "SELECT COUNT(*) FROM pragma_foreign_key_check"))
 
             val reopenedDatabase = openMigratedDatabase(path)
@@ -193,7 +193,7 @@ class CredentialFolderForeignKeyMigrationTest {
 
     @Suppress("LongMethod") // The fixture documents all encrypted/dependent rows that must survive.
     private fun createDatabaseWithCredentialGraph(path: Path, version: Int) {
-        require(version in 1..4)
+        require(version in 1..5)
         createDatabaseFromSchema(path, version)
         BundledSQLiteDriver().open(path.toString()).use { connection ->
             connection.execSQL("PRAGMA foreign_keys = ON")
@@ -218,11 +218,11 @@ class CredentialFolderForeignKeyMigrationTest {
                 """.trimIndent(),
             )
             insertCredentials(connection, version)
+            val extraCrossRef = if (version < 5) ", ('credential-orphan', 'folder-existing')" else ""
             connection.execSQL(
                 """
                 INSERT INTO credential_folder_cross_ref VALUES
-                    ('credential-existing', 'folder-existing'),
-                    ('credential-orphan', 'folder-existing')
+                    ('credential-existing', 'folder-existing')$extraCrossRef
                 """.trimIndent(),
             )
             connection.execSQL(
@@ -242,6 +242,7 @@ class CredentialFolderForeignKeyMigrationTest {
     }
 
     private fun insertCredentials(connection: SQLiteConnection, version: Int) {
+        val orphanFolder = if (version < 5) "'missing-folder'" else "NULL"
         val titleHashColumn = if (version < 4) "title_hash," else ""
         val titleHashValue = if (version < 4) "zeroblob(32)," else ""
         connection.execSQL(
@@ -256,7 +257,7 @@ class CredentialFolderForeignKeyMigrationTest {
                 ),
                 (
                     'credential-orphan', 'SecureNote', $titleHashValue x'0708', zeroblob(24),
-                    x'090A', zeroblob(24), 'missing-folder', 0, 101, 201, NULL
+                    x'090A', zeroblob(24), $orphanFolder, 0, 101, 201, NULL
                 )
             """.trimIndent(),
         )

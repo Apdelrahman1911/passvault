@@ -30,6 +30,8 @@ import kotlin.uuid.Uuid
 /** Authenticated, row-streaming backup implementation for format version 2. */
 @Suppress("LargeClass") // The class owns one ordered wire protocol and its symmetric two-pass state machine.
 internal class VaultBackupV2Service(
+    private val formatVersion: Int = 2,
+    private val passkeyAdapter: PortablePasskeyBackupAdapter? = null,
     private val backupDao: VaultBackupDao,
     private val database: VaultDatabase,
     private val cryptoEngine: CryptoEngine,
@@ -42,6 +44,7 @@ internal class VaultBackupV2Service(
         replaceVault: suspend () -> Unit,
     ) -> Boolean,
 ) {
+    private val v3 = VaultBackupV3Service(database.itemEnvelopeDao(), passkeyAdapter)
     private val attachmentCodec = AttachmentContainerCodec(blobStore, cryptoEngine)
 
     suspend fun create(
@@ -57,7 +60,8 @@ internal class VaultBackupV2Service(
         val result = try {
             val inspection = attachmentLifecycleManager.withStableAttachments {
                 sessionManager.withUnlockedSession { vek ->
-                    writer = BackupV2Writer.create(sink, password, cryptoEngine)
+                    if (formatVersion == 2) check(!backupDao.hasItemEnvelopes())
+                    writer = BackupV2Writer.create(sink, password, cryptoEngine, formatVersion)
                     val activeWriter = requireNotNull(writer)
                     val (validated, keyOrder) = writeSnapshotMetadata(activeWriter, onProgress)
                     var totalObjectBytes = 0L
@@ -84,7 +88,7 @@ internal class VaultBackupV2Service(
                     } finally {
                         cryptoEngine.secureWipe(finalPayload)
                     }
-                    validated.manifest.toInspection()
+                    validated.manifest.toInspection(passkeys = validated.passkeys)
                 }
             }
             sink.commit()
@@ -118,7 +122,7 @@ internal class VaultBackupV2Service(
                 )
             }
             cryptoEngine.secureWipe(firstPass.metadataTranscript)
-            Result.success(firstPass.validated.manifest.toInspection())
+            Result.success(firstPass.validated.manifest.toInspection(passkeys = firstPass.validated.passkeys))
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -170,7 +174,9 @@ internal class VaultBackupV2Service(
                     expectedTranscript = requireNotNull(firstTranscript),
                     stagedPaths = stagedPaths,
                 ) { committed = true }
-                Result.success(firstPass.validated.manifest.toRestoreInspection(attachmentCleanupSucceeded))
+                Result.success(firstPass.validated.manifest.toRestoreInspection(
+                    attachmentCleanupSucceeded, firstPass.validated.passkeys,
+                ))
             }
         } catch (cancel: CancellationException) {
             throw cancel
@@ -310,10 +316,20 @@ internal class VaultBackupV2Service(
             secondKey = { it.id },
         ) { writeMetadataValue(writer, validator, BackupMetadataValue.PasswordHistory(it)) }
 
-        val validated = validator.finish()
+        val passkeys = writeExtensions(writer, keyOrder, validator)
+        val validated = validator.finish().copy(passkeys = passkeys)
         writer.writeRecord(BackupRecordType.METADATA_END, EMPTY_RECORD)
         onProgress(20)
         return validated
+    }
+
+    private suspend fun writeExtensions(
+        writer: BackupV2Writer, order: BackupDatabaseTextOrder, validator: BackupStreamValidator,
+    ): PasskeyBackupCounts {
+        if (writer.version == 3) return v3.write(writer, order, validator.typedAnchorIds)
+        check(!backupDao.hasItemEnvelopes())
+        check((passkeyAdapter?.counts() ?: PasskeyBackupCounts()) == PasskeyBackupCounts())
+        return PasskeyBackupCounts()
     }
 
     private suspend fun writeMetadataValue(
@@ -341,8 +357,12 @@ internal class VaultBackupV2Service(
         val manifest = readManifest(reader)
         val validator = newValidator(manifest)
         readMetadataRows(reader, manifest, validator, consumer = null)
+        val passkeys = if (reader.version == 3) {
+            v3.read(reader, validator.typedAnchorIds, insert = false)
+        } else PasskeyBackupCounts()
+        if (stageObjects && passkeys.eligibleSoftware > 0) requireNotNull(passkeyAdapter)
         readMetadataEnd(reader)
-        val validated = validator.finish()
+        val validated = validator.finish().copy(passkeys = passkeys)
         val transcript = reader.metadataTranscript()
         var completed = false
         try {
@@ -397,6 +417,7 @@ internal class VaultBackupV2Service(
         readMetadataRows(reader, manifest, validator) { value ->
             insertMetadataValue(value, stagedPaths)
         }
+        if (reader.version == 3) v3.read(reader, validator.typedAnchorIds, insert = true)
         readMetadataEnd(reader)
         validator.finish()
         val replayTranscript = reader.metadataTranscript()
@@ -528,6 +549,8 @@ internal class VaultBackupV2Service(
         backupDao.deleteVaultMetadata()
         backupDao.deleteMigrationState()
         backupDao.deleteCurrentVersionInfo()
+        passkeyAdapter?.clearPortableRecords()
+        backupDao.deleteItemTemplates()
         backupDao.deleteCorruptionLogs()
     }
 
@@ -773,7 +796,7 @@ internal class VaultBackupV2Service(
                     cryptoEngine.secureWipe(temporary)
                 }
             }
-            require(result.contentEquals(BACKUP_V2_MAGIC))
+            require(result.contentEquals(if (formatVersion == 3) BACKUP_V3_MAGIC else BACKUP_V2_MAGIC))
             completed = true
             return result
         } finally {
@@ -840,17 +863,21 @@ internal fun minimumRestoreAvailableBytes(remainingObjectBytes: Long): Long {
 
 private fun BackupStreamManifest.toInspection(
     warnings: List<VaultBackupService.BackupWarning> = emptyList(),
+    passkeys: PasskeyBackupCounts = PasskeyBackupCounts(),
 ) = VaultBackupService.BackupInspection(
     credentialCount = credentialCount,
     folderCount = folderCount,
     tagCount = tagCount,
     attachmentCount = attachmentCount,
     warnings = warnings,
+    passkeys = passkeys,
 )
 
 private fun BackupStreamManifest.toRestoreInspection(
     attachmentCleanupSucceeded: Boolean,
+    passkeys: PasskeyBackupCounts,
 ) = toInspection(
+    passkeys = passkeys,
     warnings = if (attachmentCleanupSucceeded) {
         emptyList()
     } else {

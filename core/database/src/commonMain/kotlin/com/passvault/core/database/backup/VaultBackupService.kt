@@ -3,6 +3,8 @@
 package com.passvault.core.database.backup
 
 import com.passvault.core.crypto.CryptoEnvelope
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.DerivedKey
 import com.passvault.core.crypto.Argon2Parameters
@@ -152,6 +154,7 @@ class VaultBackupService(
     private val attachmentLifecycleManager: AttachmentLifecycleManager =
         DatabaseOnlyAttachmentLifecycleManager,
     private val database: VaultDatabase? = null,
+    private val passkeyAdapter: PortablePasskeyBackupAdapter? = null,
 ) {
     private val operationMutex = Mutex()
 
@@ -161,7 +164,10 @@ class VaultBackupService(
         explicitNulls = true
     }
 
-    private val v2Service by lazy {
+    private val v2Service by lazy { streamingService(2) }
+    private val v3Service by lazy { streamingService(3) }
+
+    private fun streamingService(version: Int) =
         VaultBackupV2Service(
             backupDao = backupDao,
             database = requireNotNull(database) {
@@ -173,11 +179,13 @@ class VaultBackupService(
                 "Attachment storage is required for streaming backups"
             },
             attachmentLifecycleManager = attachmentLifecycleManager,
-            newValidator = ::newStreamValidator,
+            formatVersion = version,
+            passkeyAdapter = passkeyAdapter,
+            newValidator = { newStreamValidator(it, typed = version == 3) },
             activateRestore = ::activateStreamingRestore,
         )
-    }
 
+    @Suppress("TooGenericExceptionCaught") // Abort caller-owned output on Room and storage errors during dispatch.
     suspend fun createBackup(
         password: SensitiveText,
         sink: BackupContentSink,
@@ -193,7 +201,17 @@ class VaultBackupService(
             withContext(kotlinx.coroutines.NonCancellable) { runCatching { sink.abort() } }
             return@withLock Result.failure(validationError)
         }
-        v2Service.create(password, sink, onProgress)
+        val service = try {
+            val passkeys = passkeyAdapter?.counts() ?: PasskeyBackupCounts()
+            if (backupDao.hasItemEnvelopes() || passkeys != PasskeyBackupCounts()) v3Service else v2Service
+        } catch (cancel: CancellationException) {
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { sink.abort() } }
+            throw cancel
+        } catch (failure: Exception) {
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { sink.abort() } }
+            return@withLock Result.failure(failure)
+        }
+        service.create(password, sink, onProgress)
     }
 
     suspend fun inspectBackup(
@@ -229,6 +247,7 @@ class VaultBackupService(
 
         return try {
             sessionManager.withUnlockedSession {
+                check((passkeyAdapter?.counts() ?: PasskeyBackupCounts()) == PasskeyBackupCounts())
                 val rawSnapshot = backupDao.readSnapshot()
                 val snapshotWithDerivedCount = rawSnapshot.copy(
                     metadata = rawSnapshot.metadata.copy(entryCount = rawSnapshot.credentials.size),
@@ -394,8 +413,9 @@ class VaultBackupService(
         var prefix: ByteArray? = null
         return try {
             prefix = source.readPrefix(BACKUP_V2_MAGIC.size)
-            if (prefix.contentEquals(BACKUP_V2_MAGIC)) {
-                v2Service.inspectAfterMagic(source, password, prefix).also { prefix = null }
+            if (prefix.contentEquals(BACKUP_V2_MAGIC) || prefix.contentEquals(BACKUP_V3_MAGIC)) {
+                val service = if (prefix.contentEquals(BACKUP_V3_MAGIC)) v3Service else v2Service
+                service.inspectAfterMagic(source, password, prefix).also { prefix = null }
             } else {
                 val legacy = LegacyBackupEnvelopeReader(source, prefix).read()
                 prefix = null
@@ -418,8 +438,9 @@ class VaultBackupService(
         var prefix: ByteArray? = null
         return try {
             prefix = source.readPrefix(BACKUP_V2_MAGIC.size)
-            if (prefix.contentEquals(BACKUP_V2_MAGIC)) {
-                v2Service.restoreAfterMagic(source, password, prefix, onProgress).also { prefix = null }
+            if (prefix.contentEquals(BACKUP_V2_MAGIC) || prefix.contentEquals(BACKUP_V3_MAGIC)) {
+                val service = if (prefix.contentEquals(BACKUP_V3_MAGIC)) v3Service else v2Service
+                service.restoreAfterMagic(source, password, prefix, onProgress).also { prefix = null }
             } else {
                 val legacy = LegacyBackupEnvelopeReader(source, prefix).read()
                 prefix = null
@@ -728,9 +749,11 @@ class VaultBackupService(
     internal fun newStreamValidator(
         manifest: BackupStreamManifest,
         retainedIdentifierBytes: Long = BackupLimits.MAX_RETAINED_IDENTIFIER_BYTES,
+        typed: Boolean = false,
     ): BackupStreamValidator = StreamingValidator(
         manifest = manifest,
         identifierBudget = RetainedIdentifierBudget(retainedIdentifierBytes),
+        typed = typed,
     )
 
     /**
@@ -741,6 +764,7 @@ class VaultBackupService(
     private inner class StreamingValidator(
         override val manifest: BackupStreamManifest,
         private val identifierBudget: RetainedIdentifierBudget,
+        private val typed: Boolean,
     ) : BackupStreamValidator {
         private var metadataCount = 0
         private var credentialCount = 0
@@ -753,6 +777,7 @@ class VaultBackupService(
         private val folderIds = mutableSetOf<String>()
         private val folderParents = mutableMapOf<String, String?>()
         private val tagIds = mutableSetOf<String>()
+        override val typedAnchorIds = mutableSetOf<String>()
         private val credentialIds = mutableSetOf<String>()
         private val credentialFolders = mutableMapOf<String, String>()
         private val folderReferenceCredentialIds = mutableSetOf<String>()
@@ -862,7 +887,11 @@ class VaultBackupService(
             require(value.id.isValidIdentifier())
             identifierBudget.retain(value.id, value.folderId)
             require(credentialIds.add(value.id))
-            require(value.type.isSupportedCredentialType())
+            if (typed && value.type == "pv6:item") {
+                typedAnchorIds.add(value.id)
+            } else {
+                require(value.type.isSupportedCredentialType())
+            }
             requirePayload(
                 value.summaryPayload,
                 value.summaryNonce,
@@ -971,7 +1000,18 @@ class VaultBackupService(
         return attachmentLifecycleManager.withStableAttachments {
             activateStreamingRestore(
                 referencedAttachmentPaths = emptySet(),
-                replaceVault = { backupDao.replaceVault(entities) },
+                replaceVault = {
+                    if (passkeyAdapter == null) {
+                        backupDao.replaceVault(entities)
+                    } else {
+                        requireNotNull(database).useWriterConnection { writer ->
+                            writer.immediateTransaction {
+                                passkeyAdapter.clearPortableRecords()
+                                backupDao.replaceVault(entities)
+                            }
+                        }
+                    }
+                },
             )
         }
     }
@@ -1099,6 +1139,7 @@ class VaultBackupService(
         val tagCount: Int,
         val attachmentCount: Int,
         val warnings: List<BackupWarning>,
+        val passkeys: PasskeyBackupCounts = PasskeyBackupCounts(),
     )
 
     enum class BackupWarning {
