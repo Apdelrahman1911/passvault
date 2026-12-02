@@ -64,7 +64,7 @@ else:
         base = Path(__file__).resolve().parents[1] / "core/designsystem/src/commonMain/composeResources"
         return {item.attrib["name"]: item.text for item in ET.parse(base / values / "strings.xml").findall("string")}
 
-    def resolve(nodes, key, language="en", role=None, literal=False, substitution=None):
+    def resolve(nodes, key, language="en", role=None, literal=False, substitution=None, unique=True):
         strings = labels(language)
         label = key if literal else strings[key]
         if substitution:
@@ -157,6 +157,6 @@ else:
                         (n.get("bounds") or {}).get("y", 10**9),
                         (n.get("bounds") or {}).get("x", 10**9),
                     ))]
-        if len(matches) > 1:
+        if len(matches) > 1 and unique:
             raise ValueError("Ambiguous UI selector")
         return matches[0] if matches else None
