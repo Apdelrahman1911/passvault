@@ -1565,7 +1565,7 @@ class VaultBackupStreamingTest {
         Files.list(path).use { assertEquals(0, it.count()) }
     }
 
-    private class ByteArrayAttachmentSource(
+    internal class ByteArrayAttachmentSource(
         override val displayName: String,
         private val content: ByteArray,
     ) : AttachmentContentSource {
@@ -1604,7 +1604,7 @@ class VaultBackupStreamingTest {
         override suspend fun close() = Unit
     }
 
-    private class RecordingAttachmentSink : AttachmentContentSink {
+    internal class RecordingAttachmentSink : AttachmentContentSink {
         private val output = java.io.ByteArrayOutputStream()
         var committed = false
 
@@ -1623,7 +1623,7 @@ class VaultBackupStreamingTest {
         fun bytes(): ByteArray = output.toByteArray()
     }
 
-    private class PathBackupSink(private val path: Path) : BackupContentSink {
+    internal class PathBackupSink(private val path: Path) : BackupContentSink {
         private var output: OutputStream? = Files.newOutputStream(path)
         var committed = false
         var aborted = false
@@ -1648,7 +1648,7 @@ class VaultBackupStreamingTest {
         }
     }
 
-    private open class PathBackupSource(
+    internal open class PathBackupSource(
         private val path: Path,
         private val maximumChunkBytes: Int = Int.MAX_VALUE,
     ) : BackupContentSource {

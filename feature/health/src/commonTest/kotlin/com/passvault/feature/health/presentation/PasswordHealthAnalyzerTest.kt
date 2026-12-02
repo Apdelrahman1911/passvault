@@ -53,7 +53,7 @@ class PasswordHealthAnalyzerTest {
     }
 }
 
-private fun healthInput(id: String, password: String): CredentialHealthInput = CredentialHealthInput(
+internal fun healthInput(id: String, password: String): CredentialHealthInput = CredentialHealthInput(
     id = CredentialId(id),
     type = CredentialType.Login,
     title = id,
@@ -70,4 +70,4 @@ private fun healthInput(id: String, password: String): CredentialHealthInput = C
     passwordChangedAt = TEST_NOW,
 )
 
-private val TEST_NOW = Instant.fromEpochSeconds(1_800_000_000L)
+internal val TEST_NOW = Instant.fromEpochSeconds(1_800_000_000L)
