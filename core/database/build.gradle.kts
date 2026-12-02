@@ -52,6 +52,9 @@ kotlin {
             resources.srcDir("schemas")
             dependencies {
                 implementation(project(":core:testing"))
+                implementation(project(":feature:vault"))
+                implementation(project(":core:otp"))
+                implementation(libs.lifecycle.viewmodel)
             }
         }
 
