@@ -27,6 +27,36 @@ else:
         "ui_language_arabic": ("settings.lang.ar",), "ui_language_english": ("settings.lang.en",),
     }
 
+    PASSWORD_KEYS = frozenset({
+        "ui_master_password",
+        "ui_confirm_password",
+        "ui_password_optional",
+    })
+
+    ROLE_ALIASES = {
+        "button": frozenset({"button", "push button", "axbutton", "xcuielementtypebutton"}),
+        "textbox": frozenset({
+            "textbox", "text", "entry", "password text", "edit", "editbar",
+            "textfield", "securetextfield", "textarea", "searchfield",
+            "axtextfield", "axsecuretextfield", "axtextarea", "axsearchfield",
+            "xcuielementtypetextfield", "xcuielementtypesecuretextfield", "xcuielementtypesearchfield",
+        }),
+        "slider": frozenset({"slider", "axslider", "xcuielementtypeslider"}),
+        "tab": frozenset({"tab", "page tab", "axtab", "xcuielementtypetab"}),
+        "radio": frozenset({"radio", "radio button", "radiobutton", "axradiobutton", "xcuielementtyperadiobutton"}),
+    }
+
+    def role_matches(node, role):
+        if not role:
+            return True
+        aliases = ROLE_ALIASES.get(role, frozenset({role}))
+        for raw in (node.get("canonical_role"), node.get("role")):
+            if isinstance(raw, str) and raw.strip().lower() in aliases:
+                return True
+        if role == "textbox" and (node.get("properties") or {}).get("editable") is True:
+            return True
+        return False
+
     @lru_cache
     def labels(language):
         values = {"en": "values", "ar": "values-ar"}[language]
@@ -45,8 +75,17 @@ else:
             tags.add("vault.query" if role == "textbox" else "vault.searchOpen")
         tagged = [n for n in visible if not literal and
                   tags.intersection(((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id")))]
-        named = [n for n in visible if any(isinstance(value, str) and
-                 (label == value or label in value.splitlines()) for value in
+        def value_matches(value):
+            if not isinstance(value, str):
+                return False
+            if label == value:
+                return True
+            for line in value.splitlines():
+                if label == line or label in (part.strip() for part in line.split(",")):
+                    return True
+            return False
+
+        named = [n for n in visible if any(value_matches(value) for value in
                  (n.get("name"), n.get("label"), n.get("text"), n.get("value")))]
         matches = tagged or named
         if role and not tagged:
@@ -55,7 +94,7 @@ else:
                 seen = set()
                 while candidate and candidate["id"] not in seen:
                     seen.add(candidate["id"])
-                    if role in (candidate.get("role"), candidate.get("canonical_role")):
+                    if role_matches(candidate, role):
                         typed[candidate["id"]] = candidate
                         break
                     candidate = by_id.get(candidate.get("parent_id"))
@@ -65,27 +104,58 @@ else:
                 # then fall back to a unique visible textbox when the expected label is shown.
                 parent_ids = {c.get("parent_id") for c in named if c.get("parent_id")}
                 for n in visible:
-                    if n.get("parent_id") in parent_ids and role in (n.get("role"), n.get("canonical_role")):
+                    if n.get("parent_id") in parent_ids and role_matches(n, role):
                         typed[n["id"]] = n
                 if not typed:
-                    textboxes = [n for n in visible if role in (n.get("role"), n.get("canonical_role"))]
+                    textboxes = [n for n in visible if role_matches(n, role)]
                     if len(textboxes) == 1:
                         typed[textboxes[0]["id"]] = textboxes[0]
             if typed or role in ("textbox", "slider"):
                 matches = list(typed.values())
+        if not matches and role == "textbox" and not literal and key in PASSWORD_KEYS:
+            # ui-test-actions intentionally redacts name/label/text and children on password
+            # inputs across Windows JAB, Linux AT-SPI, and macOS AX.
+            matches = [
+                n for n in visible
+                if role_matches(n, role)
+                and (n.get("properties") or {}).get("password") is True
+            ]
+            if len(matches) > 1 and key == "ui_password_optional":
+                # CredentialEditScreen renders Password (optional) above any secondary masked TOTP field.
+                matches = [min(matches, key=lambda n: (
+                    (n.get("bounds") or {}).get("y", 10**9),
+                    (n.get("bounds") or {}).get("x", 10**9),
+                ))]
         if len(matches) > 1 and key in {"ui_add_credential", "ui_password_generator", "action_settings"}:
-            # Expanded layouts expose the same actions in both header and navigation dock.
-            # Scope to the dock row containing Home, using its measured vertical bounds.
+            # Expanded layouts expose the same actions in header, empty state, and navigation dock/rail.
+            # Scope to the navigation dock row (horizontal) or rail column (vertical) containing Home.
             homes = [n["bounds"] for n in visible if n.get("bounds") and
                      strings["ui_home"] in (n.get("label"), n.get("name"), n.get("text"))]
-            dock = []
-            for node in matches:
-                box = node.get("bounds") or {}
-                if "y" in box and any(home["y"] <= box["y"] + box["height"] / 2 <=
-                                      home["y"] + home["height"] for home in homes):
-                    dock.append(node)
-            if dock:
+            dock = [
+                node for node in matches
+                if "y" in (node.get("bounds") or {}) and any(
+                    home["y"] <= node["bounds"]["y"] + node["bounds"]["height"] / 2 <= home["y"] + home["height"]
+                    for home in homes
+                )
+            ]
+            if len(dock) == 1:
                 matches = dock
+            else:
+                rail = [
+                    node for node in matches
+                    if "x" in (node.get("bounds") or {}) and any(
+                        home["x"] <= node["bounds"]["x"] + node["bounds"]["width"] / 2 <= home["x"] + home["width"]
+                        for home in homes
+                    )
+                ]
+                if len(rail) == 1:
+                    matches = rail
+                elif key == "ui_add_credential":
+                    # Header button and empty-state CTA both open CredentialCreate; pick the top-most button.
+                    matches = [min(matches, key=lambda n: (
+                        (n.get("bounds") or {}).get("y", 10**9),
+                        (n.get("bounds") or {}).get("x", 10**9),
+                    ))]
         if len(matches) > 1:
             raise ValueError("Ambiguous UI selector")
         return matches[0] if matches else None

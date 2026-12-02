@@ -5,7 +5,7 @@ import time
 import uuid
 
 from e2e.launch import launch_session_app
-from e2e.ready import wait_for_welcome
+from e2e.ready import focus_desktop_window, wait_for_welcome
 from e2e.selectors import labels, resolve
 
 
@@ -44,6 +44,7 @@ class UI:
             if node and (enabled is None or node.get("enabled") is enabled):
                 return node
             if not node and not scrolled and time.monotonic() > deadline - timeout + 2:
+                focus_desktop_window(self)
                 label = key if literal else labels(self.language)[key]
                 if substitution:
                     label = label.replace("%1$s", labels(self.language)[substitution])
@@ -62,19 +63,57 @@ class UI:
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
     def click(self, key, **options):
-        node = self.wait(key, **{"role": "button", **options})
-        self.cmd("element.click", **self.target(node))
+        from agent import ClientError
+        opts = {"role": "button", "enabled": True, **options}
+        for attempt in range(3):
+            node = self.wait(key, **opts)
+            try:
+                self.cmd("element.click", **self.target(node))
+                return
+            except ClientError as error:
+                if error.code == "stale_snapshot" and attempt < 2:
+                    time.sleep(0.15)
+                    continue
+                raise
 
     def fill(self, key, value):
-        field = self.wait(key, "textbox")
-        target = self.target(field)
-        if os.environ["PV_ROW"] == "ios":
-            # Native AXe typing appends. text.clear handles Compose refusing Select All.
-            self.cmd("text.clear", **target)
-            field = self.wait(key, "textbox")
-            self.cmd("text.insert", **self.target(field), text=value, method="native")
-        else:
-            self.cmd("text.insert", **target, text=value, replace=True)
+        from agent import ClientError
+        row = os.environ["PV_ROW"]
+        for attempt in range(3):
+            field = self.wait(key, "textbox", enabled=True)
+            target = self.target(field)
+            try:
+                if row == "ios":
+                    # Native AXe typing appends. text.clear handles Compose refusing Select All.
+                    self.cmd("text.clear", **target)
+                    field = self.wait(key, "textbox", enabled=True)
+                    self.cmd("text.insert", **self.target(field), text=value, method="native")
+                elif row == "linux":
+                    # Java ATK Wrapper shifts reported bounds on Linux; focus semantically instead
+                    # of relying on scoped text.insert coordinate clicks.
+                    if not (field.get("properties") or {}).get("focused"):
+                        if (field.get("properties") or {}).get("clickable"):
+                            self.cmd("element.click", **target)
+                            time.sleep(0.15)
+                        else:
+                            focus_desktop_window(self)
+                            for _ in range(6):
+                                refreshed = resolve(self.nodes(), key, self.language, "textbox")
+                                if refreshed and (refreshed.get("properties") or {}).get("focused"):
+                                    break
+                                self.cmd("keyboard.press", keys=["tab"])
+                                time.sleep(0.15)
+                    self.cmd("text.insert", text=value, replace=True)
+                    if (field.get("properties") or {}).get("password"):
+                        self.cmd("clipboard.set", text="")
+                else:
+                    self.cmd("text.insert", **target, text=value, replace=True)
+                return
+            except ClientError as error:
+                if error.code == "stale_snapshot" and attempt < 2:
+                    time.sleep(0.15)
+                    continue
+                raise
 
     def absent(self, value):
         if resolve(self.nodes(), value, self.language, literal=True):
@@ -99,8 +138,15 @@ def exercise(client, completed, diag=None):
     ui.wait("ui_create_encrypted_vault", "button", enabled=False)
     ui.fill("ui_confirm_password", master)
     ui.click("ui_create_encrypted_vault")
-    ui.wait("ui_security_overview")
-    ui.click("ui_continue")
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        nodes = ui.nodes()
+        if resolve(nodes, "ui_add_credential", ui.language, "button"):
+            break
+        if resolve(nodes, "ui_security_overview", ui.language):
+            ui.click("ui_continue")
+            break
+        time.sleep(0.25)
     ui.wait("ui_add_credential", "button")
     completed.add("onboarding")
 
@@ -117,6 +163,7 @@ def exercise(client, completed, diag=None):
     ui.wait(title, literal=True)
     ui.cmd("app.restart", id=app, timeout_ms=60000)
     ui.wait("ui_master_password", "textbox")
+    focus_desktop_window(ui)
     ui.absent(title)
     ui.fill("ui_master_password", master)
     ui.click("ui_unlock_vault")

@@ -101,7 +101,7 @@ class AttachmentRepositoryImpl(
         require(credentialDao.exists(credentialId.value)) { "The credential does not exist" }
         val managedBytes = validateImportBounds(credentialId, source.declaredSizeBytes)
         val existingNames = attachmentDao.getByCredential(credentialId.value).map { entity ->
-            entity.readAttachmentFilename(credentialId.value, vek, cryptoEngine)
+            readAttachmentFilename(entity, credentialId.value, vek, cryptoEngine)
         }
         val fileName = uniqueFileName(AttachmentPolicy.validateFileName(source.displayName), existingNames)
         val attachmentId = Uuid.random().toString()
@@ -275,7 +275,7 @@ class AttachmentRepositoryImpl(
                 entity.requireStableStorageKind()
                 val existingNames = attachmentDao.getByCredential(credentialId.value)
                     .filterNot { it.id == attachmentId.value }
-                    .map { sibling -> sibling.readAttachmentFilename(credentialId.value, vek, cryptoEngine) }
+                    .map { sibling -> readAttachmentFilename(sibling, credentialId.value, vek, cryptoEngine) }
                 val fileName = uniqueFileName(AttachmentPolicy.validateFileName(newFileName), existingNames)
                 val key = deriveAttachmentKey(vek, entity.keyDerivationContext)
                 var encrypted: com.passvault.core.crypto.EncryptedData? = null
