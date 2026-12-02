@@ -1,5 +1,6 @@
 package com.passvault.feature.settings.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,6 +111,7 @@ private fun DataSettingsContent(
             actionLabel = stringResource(Res.string.action_export),
             actionIcon = Icons.Default.FileDownload,
             onClick = onExport,
+            actionModifier = Modifier.testTag("backup.export"),
         )
         DataActionCard(
             icon = Icons.Default.Download,
@@ -118,6 +120,7 @@ private fun DataSettingsContent(
             actionLabel = stringResource(Res.string.action_import),
             actionIcon = Icons.Default.FileUpload,
             onClick = onImport,
+            actionModifier = Modifier.testTag("backup.import"),
             outlined = true,
         )
         DataActionCard(
@@ -128,6 +131,7 @@ private fun DataSettingsContent(
             ),
             actionLabel = stringResource(Res.string.ui_open_backup_center),
             onClick = onBackup,
+            actionModifier = Modifier.testTag("backup.center"),
             outlined = true,
         )
         VaultInfoCard(state)
@@ -137,6 +141,7 @@ private fun DataSettingsContent(
 
 @Composable
 private fun DataActionCard(
+    actionModifier: Modifier,
     icon: ImageVector,
     title: String,
     description: String,
@@ -185,13 +190,13 @@ private fun DataActionCard(
                 }
             }
             if (outlined) {
-                OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onClick, modifier = actionModifier.fillMaxWidth()) {
                     actionIcon?.let { Icon(it, contentDescription = null) }
                     if (actionIcon != null) Spacer(modifier = Modifier.width(Spacing.sm))
                     Text(actionLabel)
                 }
             } else {
-                Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onClick, modifier = actionModifier.fillMaxWidth()) {
                     actionIcon?.let { Icon(it, contentDescription = null) }
                     if (actionIcon != null) Spacer(modifier = Modifier.width(Spacing.sm))
                     Text(actionLabel)

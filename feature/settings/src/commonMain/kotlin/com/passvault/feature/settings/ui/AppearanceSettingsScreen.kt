@@ -1,5 +1,6 @@
 package com.passvault.feature.settings.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -154,6 +155,7 @@ private fun LanguageSelectionPanel(
             modifier = Modifier.padding(bottom = 16.dp),
         )
         ThemeOption(
+            modifier = Modifier.testTag("settings.lang.system"),
             icon = Icons.Default.BrightnessAuto,
             title = stringResource(Res.string.ui_system_default),
             description = stringResource(Res.string.ui_follow_system_language),
@@ -162,6 +164,7 @@ private fun LanguageSelectionPanel(
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         ThemeOption(
+            modifier = Modifier.testTag("settings.lang.en"),
             icon = Icons.Default.Language,
             title = stringResource(Res.string.ui_language_english),
             description = stringResource(Res.string.ui_use_english),
@@ -170,6 +173,7 @@ private fun LanguageSelectionPanel(
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         ThemeOption(
+            modifier = Modifier.testTag("settings.lang.ar"),
             icon = Icons.Default.Language,
             title = stringResource(Res.string.ui_language_arabic),
             description = stringResource(Res.string.ui_use_arabic),
@@ -196,6 +200,7 @@ private fun ThemeSelectionPanel(
             modifier = Modifier.padding(bottom = 16.dp),
         )
         ThemeOption(
+            modifier = Modifier.testTag("settings.theme.light"),
             icon = Icons.Default.LightMode,
             title = stringResource(Res.string.ui_light),
             description = stringResource(Res.string.ui_always_use_light_theme),
@@ -204,6 +209,7 @@ private fun ThemeSelectionPanel(
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         ThemeOption(
+            modifier = Modifier.testTag("settings.theme.dark"),
             icon = Icons.Default.DarkMode,
             title = stringResource(Res.string.ui_dark),
             description = stringResource(Res.string.ui_always_use_dark_theme),
@@ -212,6 +218,7 @@ private fun ThemeSelectionPanel(
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         ThemeOption(
+            modifier = Modifier.testTag("settings.theme.system"),
             icon = Icons.Default.BrightnessAuto,
             title = stringResource(Res.string.ui_system_default),
             description = stringResource(Res.string.ui_follow_system_theme_setting),
@@ -258,7 +265,7 @@ private fun AccentSelectionPanel(
                                 darkTheme = darkTheme,
                                 selected = selectedAccent == accent,
                                 onClick = { onAccentChanged(accent) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.testTag("settings.accent.${accent.name.lowercase()}").weight(1f),
                             )
                         }
                         repeat(columnCount - accents.size) {

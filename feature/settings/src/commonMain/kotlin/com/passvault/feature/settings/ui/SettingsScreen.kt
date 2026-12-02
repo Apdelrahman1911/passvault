@@ -1,5 +1,7 @@
 package com.passvault.feature.settings.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -144,7 +146,10 @@ private fun SettingsTopBar(onEvent: (SettingsViewModel.SettingsEvent) -> Unit) {
 
 @Composable
 private fun LockButton(onEvent: (SettingsViewModel.SettingsEvent) -> Unit) {
-    IconButton(onClick = { onEvent(SettingsViewModel.SettingsEvent.OnLockVaultClick) }) {
+    IconButton(
+        modifier = Modifier.testTag("nav.lock"),
+        onClick = { onEvent(SettingsViewModel.SettingsEvent.OnLockVaultClick) },
+    ) {
         Icon(Icons.Default.Lock, contentDescription = stringResource(Res.string.ui_lock_vault))
     }
 }
@@ -160,6 +165,7 @@ private fun SecuritySection(
             title = stringResource(Res.string.ui_security_settings),
             subtitle = stringResource(Res.string.ui_master_password_auto_lock_clipboard),
             onClick = { onEvent(SettingsViewModel.SettingsEvent.OnSecurityClick) },
+            modifier = Modifier.testTag("settings.security"),
         )
         SettingsItem(
             icon = Icons.Default.Timer,
@@ -195,6 +201,7 @@ private fun AppearanceSection(
             stringResource(Res.string.ui_appearance),
             stringResource(Res.string.ui_theme_colors_display),
             { onEvent(SettingsViewModel.SettingsEvent.OnAppearanceClick) },
+            modifier = Modifier.testTag("settings.appearance"),
         )
         SettingsItem(
             Icons.Default.DarkMode,
@@ -219,18 +226,21 @@ private fun DataSection(onEvent: (SettingsViewModel.SettingsEvent) -> Unit) {
             stringResource(Res.string.ui_data_management),
             stringResource(Res.string.ui_export_import_backup),
             { onEvent(SettingsViewModel.SettingsEvent.OnDataClick) },
+            modifier = Modifier.testTag("settings.data"),
         )
         SettingsItem(
             Icons.Default.Upload,
             stringResource(Res.string.ui_export_vault),
             stringResource(Res.string.ui_save_your_passwords_to_a_file),
             { onEvent(SettingsViewModel.SettingsEvent.OnExportClick) },
+            modifier = Modifier.testTag("backup.export"),
         )
         SettingsItem(
             Icons.Default.Download,
             stringResource(Res.string.ui_import_vault),
             stringResource(Res.string.ui_import_passwords_from_a_file),
             { onEvent(SettingsViewModel.SettingsEvent.OnImportClick) },
+            modifier = Modifier.testTag("backup.import"),
         )
         SettingsItem(
             Icons.Default.Cloud,
@@ -292,11 +302,15 @@ private fun SettingsInfoDialog(
     val title = state.infoDialogTitle ?: return
     val message = state.infoDialogMessage ?: return
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("settings.dataInfo"),
         onDismissRequest = { onEvent(SettingsViewModel.SettingsEvent.OnDismissInfo) },
         title = { Text(title.resolve()) },
         text = { Text(message.resolve()) },
         confirmButton = {
-            TextButton(onClick = { onEvent(SettingsViewModel.SettingsEvent.OnDismissInfo) }) {
+            TextButton(
+                modifier = Modifier.testTag("dialog.close"),
+                onClick = { onEvent(SettingsViewModel.SettingsEvent.OnDismissInfo) },
+            ) {
                 Text(stringResource(Res.string.ui_ok))
             }
         },

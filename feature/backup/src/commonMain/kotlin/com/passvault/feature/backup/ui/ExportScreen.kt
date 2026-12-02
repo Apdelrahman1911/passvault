@@ -2,6 +2,7 @@
 
 package com.passvault.feature.backup.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -34,6 +35,7 @@ fun ExportScreen(
                 title = {},
                 navigationIcon = {
                     IconButton(
+                        modifier = Modifier.testTag("nav.back"),
                         onClick = onNavigateBack,
                         enabled = !state.hasActiveOperation,
                     ) {

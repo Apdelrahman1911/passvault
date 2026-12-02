@@ -5,6 +5,7 @@
 
 package com.passvault.feature.credential.ui.components
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -216,7 +217,7 @@ private fun CameraPermissionRecovery(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(stringResource(Res.string.ui_totp_camera_permission))
-        Button(onClick = { openAppSettings(onError) }) {
+        Button(modifier = Modifier.testTag("totp.openSettings"), onClick = { openAppSettings(onError) }) {
             Text(stringResource(Res.string.action_open_settings))
         }
     }

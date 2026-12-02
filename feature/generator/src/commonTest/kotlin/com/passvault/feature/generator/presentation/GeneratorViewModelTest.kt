@@ -37,6 +37,20 @@ class GeneratorViewModelTest {
     }
 
     @Test
+    fun `use transfers the generated value and copy remains a separate action`() = runTest(dispatcher) {
+        val vm = GeneratorViewModel(cryptoEngine)
+        runCurrent()
+        val value = vm.state.value.generatedPassword
+        vm.effect.test {
+            vm.onEvent(GeneratorViewModel.GeneratorEvent.OnUseClick)
+            assertEquals(GeneratorViewModel.GeneratorEffect.UsePassword(value), awaitItem())
+            expectNoEvents()
+            vm.onEvent(GeneratorViewModel.GeneratorEvent.OnCopyClick)
+            assertEquals(GeneratorViewModel.GeneratorEffect.CopyToClipboard(value), awaitItem())
+        }
+    }
+
+    @Test
     fun `default passphrase has at least eighty bits of generator entropy`() = runTest(dispatcher) {
         val viewModel = GeneratorViewModel(cryptoEngine)
         runCurrent()

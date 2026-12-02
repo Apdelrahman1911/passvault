@@ -52,16 +52,16 @@ jobs:
       candidate_tag: ${{ steps.release.outputs.candidate_tag }}
       resume_existing_internal_uploads: ${{ steps.release.outputs.resume_existing_internal_uploads }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
 
@@ -138,7 +138,7 @@ jobs:
 
       - name: Retain compact release resource evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-resource-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}
           path: .release-evidence/
@@ -176,10 +176,10 @@ jobs:
       attestations: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
         with:
           ruby-version: '3.3'
       - name: Resume attested internal receipts for this exact candidate
@@ -197,19 +197,19 @@ jobs:
             --source-tree "$source_tree" \
             --confirmation "$RESUME_CONFIRMATION" \
             --output-dir "$RUNNER_TEMP/resumed-mobile-receipts"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-receipt-android-${{ needs.prepare.outputs.build_number }}
           if-no-files-found: error
           retention-days: 90
           path: ${{ runner.temp }}/resumed-mobile-receipts/android-artifact-receipt.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-receipt-ios-${{ needs.prepare.outputs.build_number }}
           if-no-files-found: error
           retention-days: 90
           path: ${{ runner.temp }}/resumed-mobile-receipts/ios-artifact-receipt.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-receipt-resume-${{ needs.prepare.outputs.build_number }}
           if-no-files-found: error
@@ -257,12 +257,12 @@ jobs:
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
       - name: Build unsigned Linux candidate
@@ -275,7 +275,7 @@ jobs:
         shell: bash --noprofile --norc {0}
         run: bash scripts/ci-python.sh scripts/release-build.py smoke
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-desktop-linux
           include-hidden-files: true
@@ -294,7 +294,7 @@ jobs:
 
       - name: Retain compact release resource evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-resource-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}
           path: .release-evidence/
@@ -310,12 +310,12 @@ jobs:
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
       - name: Build unsigned Windows candidate
@@ -354,7 +354,7 @@ jobs:
         shell: bash --noprofile --norc {0}
         run: bash scripts/ci-python.sh scripts/release-build.py smoke
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-desktop-windows-x64
           include-hidden-files: true
@@ -374,7 +374,7 @@ jobs:
 
       - name: Retain compact release resource evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-resource-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}
           path: .release-evidence/
@@ -398,12 +398,12 @@ jobs:
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
       - name: Build unsigned macOS candidate
@@ -446,7 +446,7 @@ jobs:
         shell: bash --noprofile --norc {0}
         run: bash scripts/ci-python.sh scripts/release-build.py smoke
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-desktop-macos-${{ matrix.architecture }}
           include-hidden-files: true
@@ -465,7 +465,7 @@ jobs:
 
       - name: Retain compact release resource evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-resource-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}
           path: .release-evidence/
@@ -500,17 +500,17 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Resumed receipts retain their original ancestor commit. History
           # fetched by prepare/resume belongs to those jobs, not this checkout.
           fetch-depth: 0
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: candidate-desktop-*
           path: downloaded-artifacts
       - name: Download exact mobile artifact receipts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mobile-receipt-*-${{ needs.prepare.outputs.build_number }}
           path: mobile-receipts

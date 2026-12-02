@@ -1,5 +1,7 @@
 package com.passvault.feature.health.presentation
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.passvault.core.domain.model.PasswordHealth
 import com.passvault.core.domain.model.PasswordScore
 import com.passvault.core.domain.model.PasswordStrengthEvaluator
@@ -16,17 +18,22 @@ private data class CredentialHealthEvaluation(
     val oldItem: HealthViewModel.OldPasswordItem?,
 )
 
-internal fun buildHealthAnalysis(
+internal suspend fun buildHealthAnalysis(
     credentials: List<CredentialHealthInput>,
     now: Instant,
 ): HealthViewModel.HealthAnalysis {
-    val passwordCredentials = credentials.filter { it.password?.isNotEmpty() == true }
+    val context = currentCoroutineContext()
+    val passwordCredentials = credentials.filter {
+        context.ensureActive()
+        it.password?.isNotEmpty() == true
+    }
     val passwordGroups = groupCredentialsByPassword(passwordCredentials)
     val duplicateIds = passwordGroups
         .filter { it.size > 1 }
         .flatten()
         .mapTo(mutableSetOf(), CredentialHealthInput::id)
     val evaluations = credentials.associate { credential ->
+        context.ensureActive()
         credential.id to evaluateHealth(credential, credential.id in duplicateIds, now)
     }
     val healthByCredential = evaluations.mapValues { it.value.health }
@@ -48,10 +55,12 @@ internal fun buildHealthAnalysis(
  * with short-lived, wipeable character copies rather than retaining one extra
  * plaintext buffer for every credential throughout the operation.
  */
-private fun groupCredentialsByPassword(
+private suspend fun groupCredentialsByPassword(
     credentials: List<CredentialHealthInput>,
 ): List<List<CredentialHealthInput>> {
+    val context = currentCoroutineContext()
     val sorted = credentials.sortedWith { left, right ->
+        context.ensureActive()
         requireNotNull(left.password).withExposed { leftCharacters ->
             requireNotNull(right.password).withExposed { rightCharacters ->
                 comparePasswordCharacters(leftCharacters, rightCharacters)
@@ -61,6 +70,7 @@ private fun groupCredentialsByPassword(
     val groups = mutableListOf<MutableList<CredentialHealthInput>>()
     var previousPassword: SensitiveText? = null
     sorted.forEach { credential ->
+        context.ensureActive()
         val password = requireNotNull(credential.password)
         if (previousPassword != password) {
             groups += mutableListOf(credential)

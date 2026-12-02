@@ -44,7 +44,7 @@ class FakeCredentialRepository : CredentialRepository, CredentialTotpRepository 
      * Pre-populate with test credentials.
      */
     fun setupCredentials(vararg creds: Credential) {
-        clearLastHealthInputs()
+        lastHealthInputs = emptyList()
         clearLastTotpInputs()
         creds.forEach { credential ->
             credentials.put(credential.id, credential.deepCopy())?.clearSensitiveValues()
@@ -85,7 +85,7 @@ class FakeCredentialRepository : CredentialRepository, CredentialTotpRepository 
         credentials.values.forEach(Credential::clearSensitiveValues)
         credentials.clear()
         passwordChangedAtByCredential.clear()
-        clearLastHealthInputs()
+        lastHealthInputs = emptyList()
         clearLastTotpInputs()
         shouldFailNext = false
         failWith = null
@@ -191,7 +191,6 @@ class FakeCredentialRepository : CredentialRepository, CredentialTotpRepository 
     override suspend fun getCredentialsForHealthAnalysis(): Result<List<CredentialHealthInput>> {
         return checkFailure {
             delayIfNeeded()
-            clearLastHealthInputs()
             val inputs = credentials.values
                 .filter { it.type == CredentialType.Login }
                 .sortedBy(Credential::updatedAt)
@@ -200,9 +199,9 @@ class FakeCredentialRepository : CredentialRepository, CredentialTotpRepository 
                         id = credential.id,
                         type = credential.type,
                         title = credential.title,
-                        username = credential.username?.let { SensitiveText.from(it.toStringUnsafe()) },
-                        email = credential.email?.let { SensitiveText.from(it.toStringUnsafe()) },
-                        password = credential.password?.let { SensitiveText.from(it.toStringUnsafe()) },
+                        username = credential.username?.withExposed { SensitiveText.from(it) },
+                        email = credential.email?.withExposed { SensitiveText.from(it) },
+                        password = credential.password?.withExposed { SensitiveText.from(it) },
                         isFavorite = credential.isFavorite,
                         folderId = credential.folderId,
                         tagIds = credential.tagIds.toSet(),
@@ -299,15 +298,6 @@ class FakeCredentialRepository : CredentialRepository, CredentialTotpRepository 
     fun getLastHealthInputsForTest(): List<CredentialHealthInput> = lastHealthInputs
 
     fun getLastTotpInputsForTest(): List<CredentialTotpInput> = lastTotpInputs
-
-    private fun clearLastHealthInputs() {
-        lastHealthInputs.forEach { input ->
-            input.username?.clear()
-            input.email?.clear()
-            input.password?.clear()
-        }
-        lastHealthInputs = emptyList()
-    }
 
     private fun clearLastTotpInputs() {
         lastTotpInputs.forEach(CredentialTotpInput::clear)

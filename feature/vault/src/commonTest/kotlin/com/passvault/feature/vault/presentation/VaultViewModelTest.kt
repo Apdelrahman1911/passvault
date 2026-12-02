@@ -88,6 +88,7 @@ class VaultViewModelTest {
 
         runCurrent()
 
+        viewModel.onEvent(VaultViewModel.VaultEvent.OnSearchQueryChanged("search"))
         assertEquals(
             Res.string.error_vault_load,
             (viewModel.state.value.errorMessage as UiText.Resource).resource,

@@ -2692,10 +2692,28 @@ grep -Fq 'runs-on: macos-26' .github/workflows/mobile-store-release.yml
 grep -Fq 'Require Xcode 26 or newer' .github/workflows/mobile-store-release.yml
 grep -Fq 'gem "multi_json", ">= 1.15", "< 2.0"' Gemfile
 test "$(tr -d '\r\n' < .ruby-version)" = "3.3"
-grep -Fq '  fastlane (2.238.0)' Gemfile.lock
-grep -Fq '  multi_json (1.21.1)' Gemfile.lock
-grep -Fq '  arm64-darwin' Gemfile.lock
-grep -Fq '  x86_64-linux' Gemfile.lock
+ruby -rrubygems <<'RUBY'
+lock = File.read('Gemfile.lock')
+specs = lock[/^GEM\n.*?(?=^\S)/m] || abort('Missing GEM section')
+checksums = lock[/^CHECKSUMS\n.*?(?=^\S|\z)/m] || abort('Missing CHECKSUMS section')
+platforms = lock[/^PLATFORMS\n(.*?)\n\n/m, 1].to_s.split
+%w[arm64-darwin x86_64-linux].each do |platform|
+  abort "Missing locked platform #{platform}" unless platforms.include?(platform)
+end
+{
+  'fastlane' => ['>= 2.242.0'],
+  'rubyzip' => ['>= 3.4.0', '< 4'],
+  'addressable' => ['>= 2.9.1'],
+  'multi_json' => ['>= 1.21.2', '< 2'],
+}.each do |name, constraints|
+  version = specs[/^    #{name} \(([^)]+)\)$/, 1]
+  unless version && Gem::Requirement.new(*constraints).satisfied_by?(Gem::Version.new(version))
+    abort "Locked #{name} must satisfy #{constraints.join(', ')}"
+  end
+  entry = Regexp.escape("#{name} (#{version})")
+  abort "Missing checksum for #{name}" unless checksums.match?(/^  #{entry} sha256=[0-9a-f]{64}$/)
+end
+RUBY
 grep -Fq 'Validate Fastlane runtime' .github/workflows/mobile-store-release.yml
 grep -Fq 'BETA_REVIEW_STATE=' scripts/manage-testflight-public-link.rb
 grep -Fq 'configured external TestFlight group name is ambiguous' \
@@ -2828,11 +2846,11 @@ if grep -Eq '^set_text_secret MACOS_NOTARIZATION_(APPLE_ID|PASSWORD)' \
     exit 1
 fi
 grep -Fq 'WINDOWS_SIGNING_CERTIFICATE_SHA256' .github/workflows/release.yml
-grep -Fq 'azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2' \
+grep -Fq 'azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0' \
     .github/workflows/release.yml
 grep -Fq 'azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0' \
     .github/workflows/release.yml
-grep -Fq 'signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2.3' \
+grep -Fq 'signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2' \
     .github/workflows/release.yml
 grep -Fq 'create-windows-signing-catalog.ps1' .github/workflows/release.yml
 grep -Fq 'prepare-windows-runtime-signing.ps1' .github/workflows/release.yml

@@ -192,6 +192,7 @@ class BackupViewModel(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught") // File providers may throw platform-specific errors.
     private fun launchExport(password: String) {
         exportJob?.cancel()
         _state.update {
@@ -227,24 +228,9 @@ class BackupViewModel(
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel
-                } catch (reuse: BackupPasswordReusesMasterPasswordException) {
+                } catch (failure: Exception) {
                     currentCoroutineContext().ensureActive()
-                    _state.update {
-                        it.copy(
-                            isExporting = false,
-                            exportProgress = 0,
-                            errorMessage = backupCreateError(reuse),
-                        )
-                    }
-                } catch (_: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    _state.update {
-                        it.copy(
-                            isExporting = false,
-                            exportProgress = 0,
-                            errorMessage = uiText(Res.string.error_backup_save),
-                        )
-                    }
+                    _state.update { it.withExportFailure(failure) }
                 } finally {
                     _state.update { it.copy(isExporting = false) }
                 }
@@ -496,6 +482,8 @@ class BackupViewModel(
         val errorMessage: UiText? = null,
         val successMessage: UiText? = null,
     ) {
+        override fun toString(): String = "BackupState([REDACTED])"
+
         val hasActiveOperation: Boolean
             get() = isExporting || isImporting || isAnalyzingFile || isSelectingImportFile
 
@@ -522,11 +510,15 @@ class BackupViewModel(
 
     sealed interface BackupEvent {
         data class OnTabChanged(val tab: BackupTab) : BackupEvent
-        data class OnPasswordChanged(val password: String) : BackupEvent
+        data class OnPasswordChanged(val password: String) : BackupEvent {
+            override fun toString(): String = "OnPasswordChanged([REDACTED])"
+        }
         data object OnExportClick : BackupEvent
         data object OnImportFilePickerClick : BackupEvent
         data class OnImportFileSelected(val filePath: String) : BackupEvent
-        data class OnImportPasswordChanged(val password: String) : BackupEvent
+        data class OnImportPasswordChanged(val password: String) : BackupEvent {
+            override fun toString(): String = "OnImportPasswordChanged([REDACTED])"
+        }
         data object OnImportClick : BackupEvent
         data object OnRestoreConfirmClick : BackupEvent
         data object OnRestoreCancelClick : BackupEvent
@@ -648,6 +640,15 @@ internal fun backupRestoreError(error: Exception): UiText =
     } else {
         uiText(Res.string.error_backup_invalid)
     }
+
+internal fun BackupViewModel.BackupState.withExportFailure(error: Exception): BackupViewModel.BackupState {
+    val pickerCancelled = generateSequence<Throwable>(error) { it.cause }.any { it is BackupFileSelectionCancelled }
+    return copy(
+        isExporting = false,
+        exportProgress = 0,
+        errorMessage = if (pickerCancelled) null else backupCreateError(error),
+    )
+}
 
 internal fun backupCreateError(error: Exception): UiText =
     if (error is BackupPasswordReusesMasterPasswordException) {

@@ -56,6 +56,16 @@ class UnlockViewModelTest {
     }
 
     @Test
+    fun `passwords are redacted from state and event descriptions`() {
+        val secret = "redaction-sentinel"
+        val values = listOf(
+            UnlockViewModel.UnlockState(password = secret),
+            UnlockViewModel.UnlockEvent.OnPasswordChanged(secret),
+        )
+        values.forEach { assertFalse(secret in it.toString()) }
+    }
+
+    @Test
     fun `missing vault navigates to onboarding`() = runTest(dispatcher) {
         val viewModel = UnlockViewModel(repository, biometricService)
 

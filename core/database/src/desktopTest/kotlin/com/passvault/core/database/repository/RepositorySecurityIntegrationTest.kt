@@ -782,6 +782,46 @@ class VaultMasterPasswordMatcherIntegrationTest : RepositorySecurityIntegrationF
 }
 
 class RepositoryMutationIntegrityIntegrationTest : RepositorySecurityIntegrationFixture() {
+    @Test
+    fun `stale editor cannot recreate a deleted explicit ID`() = runTest {
+        createAndUnlockVault()
+        val credential = sampleCredential().copy(updatedAt = Instant.fromEpochMilliseconds(500))
+        try {
+            credentialRepository.save(credential).getOrThrow()
+            val loaded = assertNotNull(credentialRepository.getById(credential.id).getOrThrow())
+            try {
+                credentialRepository.delete(credential.id).getOrThrow()
+                assertTrue(credentialRepository.save(loaded.copy(title = "Edited")).isFailure)
+                assertFalse(database.credentialDao().exists(loaded.id.value))
+            } finally {
+                loaded.clearSensitiveValuesForTest()
+            }
+        } finally {
+            credential.clearSensitiveValuesForTest()
+        }
+    }
+
+    @Test
+    fun `stale health scan cannot overwrite edited password health`() = runTest {
+        createAndUnlockVault()
+        val credential = sampleCredential()
+        val replacement = SensitiveText.from("replacement")
+        try {
+            credentialRepository.save(credential).getOrThrow()
+            val input = credentialRepository.getCredentialsForHealthAnalysis().getOrThrow().single()
+            input.username?.clear()
+            input.email?.clear()
+            input.password?.clear()
+            credentialRepository.save(credential.copy(password = replacement)).getOrThrow()
+            credentialRepository.updateHealth(credential.id, input.passwordHealth).getOrThrow()
+            val summary = credentialRepository.getAllSummaries().getOrThrow().single()
+            assertEquals(PasswordHealth.UNKNOWN, summary.passwordHealth)
+        } finally {
+            credential.clearSensitiveValuesForTest()
+            replacement.clear()
+        }
+    }
+
 
     @Test
     fun `credential mutations reject a missing credential instead of silently succeeding`() = runTest {
@@ -1044,6 +1084,58 @@ class RepositoryUnicodeSecurityIntegrationTest : RepositorySecurityIntegrationFi
 }
 
 class RepositoryTotpSecurityIntegrationTest : RepositorySecurityIntegrationFixture() {
+    @Test
+    fun `session index decrypts only enrolled IDs until mutation or lock`() = runTest {
+        createAndUnlockVault()
+        val reads = mutableListOf<String>()
+        val counting = object : CryptoEngine by cryptoEngine {
+            override suspend fun deriveSubkey(masterKey: ByteArray, context: String, size: Int): Result<ByteArray> {
+                reads += context
+                return cryptoEngine.deriveSubkey(masterKey, context, size)
+            }
+        }
+        val reader = CredentialRepositoryImpl(
+            database.credentialDao(), database.folderDao(), database.tagDao(), database.attachmentDao(),
+            database.passwordHistoryDao(), counting, vaultRepository,
+        )
+        val enrolled = sampleCredential().copy(totp = TotpConfiguration(SensitiveText.from(TEST_TOTP_SECRET)))
+        val other = sampleCredential().copy(id = CredentialId("no-totp"))
+        suspend fun visit(vararg expectedReads: CredentialId): Set<CredentialId> {
+            reads.clear()
+            val inputs = assertNotNull(reader.getCredentialsForTotpDisplay().getOrThrow().take())
+            return try {
+                assertEquals(expectedReads.map { "record:${it.value}" }.sorted(), reads.sorted())
+                inputs.map { it.id }.toSet()
+            } finally {
+                inputs.forEach { it.clear() }
+            }
+        }
+        try {
+            credentialRepository.save(enrolled).getOrThrow()
+            credentialRepository.save(other).getOrThrow()
+            assertEquals(setOf(enrolled.id), visit(enrolled.id, other.id))
+            assertEquals(setOf(enrolled.id), visit(enrolled.id))
+            credentialRepository.save(other.copy(totp = enrolled.totp)).getOrThrow()
+            assertEquals(setOf(enrolled.id, other.id), visit(enrolled.id, other.id))
+            credentialRepository.save(other).getOrThrow()
+            assertEquals(setOf(enrolled.id), visit(enrolled.id, other.id))
+            vaultRepository.lock()
+            val password = SensitiveText.from(TEST_MASTER_PASSWORD)
+            try {
+                vaultRepository.unlock(password).getOrThrow()
+            } finally {
+                password.clear()
+            }
+            assertEquals(setOf(enrolled.id), visit(enrolled.id, other.id))
+            credentialRepository.delete(enrolled.id).getOrThrow()
+            assertTrue(visit(other.id).isEmpty())
+            assertTrue(visit().isEmpty())
+        } finally {
+            enrolled.clearSensitiveValuesForTest()
+            other.clearSensitiveValuesForTest()
+        }
+    }
+
     @Test
     fun `TOTP display read returns only authenticator accounts and transfers clearable seed ownership`() = runTest {
         createAndUnlockVault()

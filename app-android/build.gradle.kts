@@ -811,6 +811,7 @@ dependencies {
     implementation(project(":shared"))
 
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.biometric)

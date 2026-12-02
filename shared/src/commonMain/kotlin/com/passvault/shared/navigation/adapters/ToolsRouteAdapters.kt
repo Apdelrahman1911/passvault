@@ -1,5 +1,11 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import com.passvault.core.navigation.NavigationMutation
+import com.passvault.core.navigation.TopLevelDestination
+import org.koin.compose.koinInject
+import com.passvault.shared.navigation.GeneratedPasswordHandoff
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,6 +44,7 @@ internal fun EntryProviderScope<PassVaultRoute>.toolsRouteAdapters(context: Rout
 
 @androidx.compose.runtime.Composable
 private fun GeneratorEntry(context: RouteAdapterContext, route: GeneratorRoute.Generator) {
+    val handoff = koinInject<GeneratedPasswordHandoff>()
     val viewModel: GeneratorViewModel = koinViewModel()
     val state by viewModel.state.collectAsState()
     val token = entryNavigationToken(context.navigator, route)
@@ -53,16 +60,23 @@ private fun GeneratorEntry(context: RouteAdapterContext, route: GeneratorRoute.G
     LaunchedEffect(viewModel, token) {
         viewModel.effect.collect { effect ->
             if (!context.navigator.isCurrent(token)) return@collect
-            val value = when (effect) {
-                is GeneratorViewModel.GeneratorEffect.CopyToClipboard -> effect.password
-                is GeneratorViewModel.GeneratorEffect.UsePassword -> effect.password
+            when (effect) {
+                is GeneratorViewModel.GeneratorEffect.CopyToClipboard -> viewModel.onEvent(
+                    GeneratorViewModel.GeneratorEvent.OnCopyResult(context.copySensitive(effect.password)),
+                )
+                is GeneratorViewModel.GeneratorEffect.UsePassword -> {
+                    if (!context.backCoordinator.canLeaveForForwardNavigation()) return@collect
+                    val result = context.navigator.openInTab(
+                        TopLevelDestination.HOME, VaultRoute.CredentialCreate(), false, token,
+                    )
+                    if (result == NavigationMutation.Applied) handoff.store(effect.password)
+                    result.checkExpected()
+                }
             }
-            viewModel.onEvent(
-                GeneratorViewModel.GeneratorEvent.OnCopyResult(context.copySensitive(value)),
-            )
         }
     }
     GeneratorScreen(
+        modifier = Modifier.testTag("screen.generator.root"),
         state = state,
         onEvent = viewModel::onEvent,
         onNavigateBack = { context.backCoordinator.requestBack() },
@@ -105,7 +119,11 @@ private fun HealthEntry(context: RouteAdapterContext, route: HealthRoute.Health)
             }
         }
     }
-    HealthScreen(state = state, onEvent = viewModel::onEvent)
+    HealthScreen(
+        modifier = Modifier.testTag("screen.health.root"),
+        state = state,
+        onEvent = viewModel::onEvent,
+    )
 }
 
 @androidx.compose.runtime.Composable
@@ -137,6 +155,7 @@ private fun TwoFactorCodesEntry(context: RouteAdapterContext, route: TwoFactorRo
         }
     }
     TwoFactorCodesScreen(
+        modifier = Modifier.testTag("screen.two-factor.root"),
         state = state,
         onEvent = viewModel::onEvent,
         showBackButton = false,

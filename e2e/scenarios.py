@@ -1,0 +1,228 @@
+"""Drive only the packaged UI. All observations and synthetic values stay in memory."""
+import os
+import secrets
+import time
+import uuid
+
+from e2e.launch import launch_session_app
+from e2e.ready import wait_for_welcome
+from e2e.selectors import labels, resolve
+
+
+class UI:
+    def __init__(self, client):
+        self.client = client
+        self.language = "en"
+
+    def cmd(self, command, **params):
+        reply = self.client.command(command, params, uuid.uuid4().hex)
+        if not reply["ok"]:
+            raise RuntimeError("UI command failed")
+        return reply["result"]
+
+    def nodes(self):
+        snapshot = self.cmd("tree.snapshot", limit=2500, force_refresh=True)
+        self.snapshot_id = snapshot["snapshot_id"]
+        return snapshot["nodes"]
+
+    def target(self, node):
+        return {"snapshot_id": self.snapshot_id, "id": node["id"]}
+
+    def wait(self, key, role=None, *, literal=False, substitution=None, enabled=None, timeout=18):
+        deadline = time.monotonic() + timeout
+        scrolled = False
+        while time.monotonic() < deadline:
+            node = resolve(self.nodes(), key, self.language, role, literal, substitution)
+            if node and (enabled is None or node.get("enabled") is enabled):
+                return node
+            if not node and not scrolled and time.monotonic() > deadline - timeout + 2:
+                label = key if literal else labels(self.language)[key]
+                if substitution:
+                    label = label.replace("%1$s", labels(self.language)[substitution])
+                from agent import ClientError
+                try:
+                    self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
+                except ClientError as error:
+                    if error.code not in {"element_not_found", "target_not_found", "unsupported_command", "condition_timeout",
+                                          "scroll_container_not_found"}:
+                        raise
+                scrolled = True
+            time.sleep(0.25)
+        raise TimeoutError("Required UI state missing")
+
+    def click(self, key, **options):
+        node = self.wait(key, **{"role": "button", **options})
+        self.cmd("element.click", **self.target(node))
+
+    def fill(self, key, value):
+        field = self.wait(key, "textbox")
+        target = self.target(field)
+        if os.environ["PV_ROW"] == "ios":
+            # Native AXe typing appends. text.clear handles Compose refusing Select All.
+            self.cmd("text.clear", **target)
+            field = self.wait(key, "textbox")
+            self.cmd("text.insert", **self.target(field), text=value, method="native")
+        else:
+            self.cmd("text.insert", **target, text=value, replace=True)
+
+    def absent(self, value):
+        if resolve(self.nodes(), value, self.language, literal=True):
+            raise AssertionError("Unexpected visible record")
+
+
+def exercise(client, completed):
+    ui = UI(client)
+    app = os.environ["PV_APP"]
+    master = secrets.token_hex(16) + "Z!7"
+    password = secrets.token_hex(14) + "X@8"
+    title = "Test login " + secrets.token_hex(4)
+    username = "tester@example.invalid"
+    launch_session_app(ui)
+    wait_for_welcome(ui)
+    ui.click("ui_get_started")
+    ui.fill("ui_master_password", "x")
+    ui.wait("ui_continue", "button", enabled=False)
+    ui.fill("ui_master_password", master)
+    ui.click("ui_continue")
+    ui.fill("ui_confirm_password", master + "x")
+    ui.wait("ui_create_encrypted_vault", "button", enabled=False)
+    ui.fill("ui_confirm_password", master)
+    ui.click("ui_create_encrypted_vault")
+    ui.wait("ui_security_overview")
+    ui.click("ui_continue")
+    ui.wait("ui_add_credential", "button")
+    completed.add("onboarding")
+
+    ui.click("ui_add_credential")
+    ui.fill("ui_title", title)
+    ui.fill("ui_username", username)
+    ui.fill("ui_password_optional", password)
+    ui.click("action_save")
+    ui.wait("ui_edit_credential", "button")
+    ui.wait(username, literal=True)
+    completed.add("credential-create")
+
+    ui.click("action_back")
+    ui.wait(title, literal=True)
+    ui.cmd("app.restart", id=app, timeout_ms=60000)
+    ui.wait("ui_master_password", "textbox")
+    ui.absent(title)
+    ui.fill("ui_master_password", master)
+    ui.click("ui_unlock_vault")
+    ui.click(title, literal=True)
+    ui.wait(username, literal=True)
+    completed.add("restart-persistence")
+    if os.environ["PV_MODE"] == "smoke":
+        return
+
+    ui.click("ui_show_value", substitution="ui_password")
+    ui.wait(password, literal=True)
+    ui.click("ui_hide_value", substitution="ui_password")
+    ui.absent(password)
+    ui.cmd("clipboard.set", text="")
+    ui.click("ui_copy_value", substitution="ui_password")
+    if ui.cmd("clipboard.get")["text"] != password:
+        raise AssertionError("Copied password mismatch")
+    ui.click("ui_edit_credential")
+    title += " edited"
+    ui.fill("ui_title", title)
+    ui.click("action_save")
+    ui.wait("ui_edit_credential", "button")
+    ui.click("action_back")
+    ui.wait(title, literal=True)
+    completed.add("detail-edit")
+    ui.click("action_favorite")
+    ui.wait("action_unfavorite")
+    ui.click("nav_favorites")
+    ui.wait(title, literal=True)
+    ui.click("ui_search_credentials")
+    ui.fill("ui_search_credentials", "nonexistent-" + secrets.token_hex(4))
+    ui.wait("ui_no_matching_credentials")
+    ui.absent(title)
+    ui.fill("ui_search_credentials", title)
+    ui.wait(title, literal=True)
+    ui.click("ui_close_search")
+    completed.add("favorites-search")
+
+    ui.click("ui_new_folder")
+    folder = "Folder " + secrets.token_hex(4)
+    ui.fill("ui_folder_name", folder)
+    ui.click("action_create")
+    ui.click(folder, literal=True)
+    ui.wait("ui_delete_folder")
+    ui.absent(title)
+    for key in ("ui_all_folders", "ui_all_items"):
+        if resolve(ui.nodes(), key):
+            ui.click(key)
+            break
+    ui.wait(title, literal=True)
+    completed.add("folders")
+
+    ui.click("ui_password_generator")
+    ui.click("ui_password", role="tab")
+    ui.click("ui_new")
+    ui.wait("ui_uppercase_a_z")
+    ui.click("action_copy")
+    if len(ui.cmd("clipboard.get")["text"]) != 16:
+        raise AssertionError("Unexpected generated password length")
+    ui.click("ui_passphrase", role="tab")
+    ui.click("ui_new")
+    ui.wait("ui_word_separator")
+    ui.click("action_copy")
+    words = ui.cmd("clipboard.get")["text"].split("-")
+    if len(words) != 8 or not all(words):
+        raise AssertionError("Unexpected generated passphrase format")
+    ui.click("ui_open_password_health")
+    for key in ("health_tab_weak", "health_tab_duplicates", "health_tab_old", "health_tab_overview"):
+        ui.click(key, role="tab")
+    ui.click("action_back")
+    completed.add("generator-health")
+
+    ui.click("action_settings")
+    ui.click("ui_app_language")
+    ui.click("ui_dark", role="radio")
+    before = ui.wait("ui_go_back", "button")["bounds"]["x"]
+    ui.click("ui_language_arabic", role="radio")
+    ui.language = "ar"
+    after = ui.wait("ui_go_back", "button")["bounds"]["x"]
+    if after <= before:
+        raise AssertionError("Back control did not mirror")
+    ui.click("ui_language_english", role="radio")
+    ui.language = "en"
+    ui.wait("ui_app_language")
+    ui.click("ui_go_back")
+    ui.wait("ui_theme_dark")
+    ui.click("ui_security_settings")
+    slider = ui.wait("ui_auto_lock", "slider")
+    ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
+    ui.wait("Lock after 6 minutes of inactivity", literal=True)
+    ui.click("ui_go_back")
+    completed.add("settings-rtl")
+
+    ui.click("ui_lock_vault")
+    for i in range(5):
+        ui.fill("ui_master_password", master + str(i))
+        ui.click("ui_unlock_vault")
+        if i < 4:
+            ui.wait("error_unlock_failed")
+            ui.click("ui_dismiss")
+    ui.wait("error_unlock_cooldown")
+    ui.wait("ui_unlock_vault", "button", enabled=False)
+    ui.absent(title)
+    ui.wait("ui_master_password", "textbox", enabled=True, timeout=45)
+    ui.fill("ui_master_password", master)
+    ui.click("ui_unlock_vault")
+    ui.click("ui_home")
+    ui.wait(title, literal=True)
+    completed.add("lock-cooldown")
+
+    ui.click(title, literal=True)
+    ui.click("ui_delete_credential")
+    ui.wait("ui_delete_credential_permanently")
+    ui.click("action_cancel")
+    ui.wait(username, literal=True)
+    ui.click("ui_delete_credential")
+    ui.click("action_delete")
+    ui.wait("empty_state_vault_title")
+    ui.absent(title)
+    completed.add("delete")

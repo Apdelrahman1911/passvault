@@ -1,5 +1,6 @@
 package com.passvault.feature.settings.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,7 @@ internal fun SettingsScrollableTopBar(
         modifier = modifier,
         windowInsets = passVaultScrollableTopAppBarInsets(),
         navigationIcon = {
-            IconButton(onClick = onBack) {
+            IconButton(modifier = Modifier.testTag("nav.back"), onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(Res.string.ui_go_back),

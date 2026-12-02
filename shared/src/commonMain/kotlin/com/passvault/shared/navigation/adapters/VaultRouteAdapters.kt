@@ -1,5 +1,10 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import org.koin.compose.koinInject
+import com.passvault.shared.navigation.GeneratedPasswordHandoff
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,6 +68,7 @@ private fun VaultRootEntry(context: RouteAdapterContext, route: VaultRoute.Vault
     )
     ObserveVaultEffects(context, token)
     VaultScreen(
+        modifier = Modifier.testTag("screen.vault.root"),
         state = state,
         onEvent = context.vaultViewModel::onEvent,
         showActionDock = false,
@@ -87,7 +93,9 @@ private fun CredentialDetailEntry(context: RouteAdapterContext, route: VaultRout
     LaunchedEffect(viewModel, route.credentialId) {
         viewModel.loadCredential(CredentialId(route.credentialId))
     }
+    DisposableEffect(viewModel) { onDispose { viewModel.clearForLock() } }
     CredentialDetailScreen(
+        modifier = Modifier.testTag("screen.vault.credential-detail"),
         state = state,
         credentialId = CredentialId(route.credentialId),
         onEvent = viewModel::onEvent,
@@ -114,13 +122,16 @@ private fun CredentialCreateEntry(context: RouteAdapterContext, route: VaultRout
             }
         },
     )
+    val handoff = koinInject<GeneratedPasswordHandoff>()
     LaunchedEffect(viewModel, route.folderId) {
         viewModel.createNewCredential(CredentialType.Login)
+        handoff.consume()?.let { viewModel.onEvent(CredentialViewModel.CredentialEvent.OnPasswordChanged(it)) }
         route.folderId?.let { folderId ->
             viewModel.onEvent(CredentialViewModel.CredentialEvent.OnFolderChanged(folderId))
         }
     }
     CredentialEditScreen(
+        modifier = Modifier.testTag("screen.vault.credential-create"),
         state = state,
         onEvent = viewModel::onEvent,
     )
@@ -142,9 +153,10 @@ private fun CredentialEditEntry(context: RouteAdapterContext, route: VaultRoute.
         },
     )
     LaunchedEffect(viewModel, route.credentialId) {
-        viewModel.loadCredential(CredentialId(route.credentialId))
+        viewModel.loadCredential(CredentialId(route.credentialId), includeHistory = false)
     }
     CredentialEditScreen(
+        modifier = Modifier.testTag("screen.vault.credential-edit"),
         state = state,
         onEvent = viewModel::onEvent,
     )

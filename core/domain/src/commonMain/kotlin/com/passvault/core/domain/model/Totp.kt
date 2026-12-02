@@ -36,4 +36,6 @@ enum class TotpAlgorithm {
 data class TotpCode(
     val value: String,
     val expiresAt: Instant,
-)
+) {
+    override fun toString(): String = "TotpCode([REDACTED])"
+}

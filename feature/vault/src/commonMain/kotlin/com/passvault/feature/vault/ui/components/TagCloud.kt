@@ -1,5 +1,6 @@
 package com.passvault.feature.vault.ui.components
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -34,12 +35,13 @@ fun TagCloud(
     modifier: Modifier = Modifier,
 ) {
     LazyRow(
-        modifier = modifier,
+        modifier = modifier.testTag("vault.tag.row"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 4.dp)
     ) {
         item {
             FilterChip(
+                modifier = Modifier.testTag("vault.tag.all"),
                 selected = selectedTagId == null,
                 onClick = { onTagSelected(null) },
                 label = { Text(stringResource(Res.string.ui_all)) },
@@ -67,6 +69,7 @@ fun TagCloud(
             )
 
             FilterChip(
+                modifier = Modifier.testTag("vault.tag.row.${tag.id.value}"),
                 selected = isSelected,
                 onClick = {
                     onTagSelected(if (isSelected) null else tag.id)

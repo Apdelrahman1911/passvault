@@ -1,5 +1,7 @@
 package com.passvault.feature.vault.presentation
 
+import com.passvault.core.domain.model.TotpCode
+import com.passvault.core.otp.TotpService
 import app.cash.turbine.test
 import com.passvault.core.domain.model.Credential
 import com.passvault.core.domain.model.CredentialId
@@ -45,6 +47,43 @@ class TwoFactorCodesViewModelTest {
         backingRepository.reset()
         dispatcher.scheduler.runCurrent()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `ticks generate once per step and copy catches rollover before next tick`() = runTest(dispatcher) {
+        val credential = credential("rolling", withTotp = true)
+        backingRepository.setupCredentials(credential)
+        val standard = StandardTotpService()
+        var calls = 0
+        val service = object : TotpService by standard {
+            override fun generate(configuration: TotpConfiguration, at: Instant): Result<TotpCode> {
+                calls++
+                return standard.generate(configuration, at)
+            }
+        }
+        val clock = MutableClock(Instant.fromEpochSeconds(0))
+        val viewModel = TwoFactorCodesViewModel(backingRepository, service, clock)
+        viewModel.onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnScreenVisible)
+        runCurrent()
+        for (second in 1L..30L) {
+            clock.instant = Instant.fromEpochSeconds(second)
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        assertEquals(2, calls)
+        val row = viewModel.state.value.items.single()
+        assertFalse(row.code in row.toString())
+        clock.instant = Instant.fromEpochSeconds(60)
+        val expected = standard.generate(requireNotNull(credential.totp), clock.instant).getOrThrow()
+        assertFalse(expected.value in expected.toString())
+        viewModel.effect.test {
+            viewModel.onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnCopyCodeClick(row.credentialId))
+            val effect = awaitItem()
+            assertEquals(TwoFactorCodesViewModel.TwoFactorCodesEffect.CopyCode(expected.value), effect)
+            assertFalse(expected.value in effect.toString())
+        }
+        assertEquals(3, calls)
+        viewModel.clearForLock()
     }
 
     @Test

@@ -73,6 +73,10 @@ kotlin {
             }
         }
 
+        getByName("desktopTest").dependencies {
+            implementation("org.jetbrains.compose.ui:ui-test-desktop:${libs.versions.compose.multiplatform.get()}")
+        }
+
         val commonTest = getByName("commonTest") {
             dependencies {
                 implementation(libs.kotlin.test)

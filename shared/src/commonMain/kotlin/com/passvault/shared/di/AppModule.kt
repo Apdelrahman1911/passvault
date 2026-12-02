@@ -1,5 +1,6 @@
 package com.passvault.shared.di
 
+import com.passvault.shared.navigation.GeneratedPasswordHandoff
 import androidx.lifecycle.ViewModel
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.LibsodiumCryptoEngine
@@ -206,6 +207,7 @@ object AppModule {
         lockSensitiveViewModel {
             CredentialViewModel(
                 credentialRepository = get(),
+                tagRepository = get(),
                 folderRepository = get(),
                 passwordGenerator = get(),
                 totpService = get(),
@@ -214,6 +216,9 @@ object AppModule {
             )
         }
 
+        single {
+            GeneratedPasswordHandoff().also { get<VaultUiSecurityCoordinator>().registerEntrySensitiveState(it) }
+        }
         // Generator
         lockSensitiveViewModel { GeneratorViewModel(get()) }
         lockSensitiveViewModel { HealthViewModel(get()) }

@@ -10,7 +10,6 @@ import com.ionspin.kotlin.crypto.aead.crypto_aead_xchacha20poly1305_ietf_NPUBBYT
 import com.ionspin.kotlin.crypto.generichash.GenericHash
 import com.ionspin.kotlin.crypto.generichash.crypto_generichash_blake2b_BYTES_MAX
 import com.ionspin.kotlin.crypto.generichash.crypto_generichash_blake2b_BYTES_MIN
-import com.ionspin.kotlin.crypto.pwhash.crypto_pwhash_ALG_DEFAULT
 import com.ionspin.kotlin.crypto.pwhash.crypto_pwhash_MEMLIMIT_INTERACTIVE
 import com.ionspin.kotlin.crypto.pwhash.crypto_pwhash_OPSLIMIT_INTERACTIVE
 import com.ionspin.kotlin.crypto.util.LibsodiumRandom
@@ -63,7 +62,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
                     salt = nativeSalt,
                     opsLimit = opsLimit,
                     memLimit = memLimit,
-                    algorithm = crypto_pwhash_ALG_DEFAULT,
+                    algorithm = ARGON2ID_13_ALGORITHM_ID,
                 )
             }
             val keyCopy = try {
@@ -263,7 +262,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
                 salt = testSalt,
                 opsLimit = crypto_pwhash_OPSLIMIT_INTERACTIVE,
                 memLimit = crypto_pwhash_MEMLIMIT_INTERACTIVE,
-                algorithm = crypto_pwhash_ALG_DEFAULT,
+                algorithm = ARGON2ID_13_ALGORITHM_ID,
             )
             val duration = start.elapsedNow().inWholeMilliseconds
             selectArgon2Parameters(duration)
@@ -320,6 +319,9 @@ internal fun selectArgon2Parameters(durationMilliseconds: Long): Argon2Parameter
 
 private const val KEY_BYTES = 32
 private const val ARGON2_SALT_BYTES = 16
+// Explicit libsodium crypto_pwhash_ALG_ARGON2ID13 ABI constant (2), avoiding
+// crypto_pwhash_ALG_DEFAULT which upstream libsodium reserves the right to change.
+private const val ARGON2ID_13_ALGORITHM_ID = 2
 private const val ARGON2_MIN_OPS = 1
 private const val ARGON2_MAX_OPS = 10
 private const val ARGON2_MIN_MEMORY_BYTES = 8 * 1024

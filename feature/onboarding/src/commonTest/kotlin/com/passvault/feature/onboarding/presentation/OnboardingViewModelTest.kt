@@ -48,6 +48,17 @@ class OnboardingViewModelTest {
     }
 
     @Test
+    fun `passwords are redacted from state and event descriptions`() {
+        val secret = "redaction-sentinel"
+        val values = listOf(
+            OnboardingViewModel.OnboardingState(masterPassword = secret, confirmPassword = secret),
+            OnboardingViewModel.OnboardingEvent.OnPasswordChanged(secret),
+            OnboardingViewModel.OnboardingEvent.OnConfirmPasswordChanged(secret),
+        )
+        values.forEach { assertFalse(secret in it.toString()) }
+    }
+
+    @Test
     fun `master password and confirmation are bounded`() = runTest(dispatcher) {
         val viewModel = OnboardingViewModel(repository)
         val oversized = "🔐".repeat(MasterPasswordPolicy.MAX_LENGTH + 50)

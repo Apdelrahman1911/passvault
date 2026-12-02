@@ -84,6 +84,7 @@ class VaultViewModel(
                                 current = current.credentials,
                                 favoriteRevisionAtStart = favoriteRevisionAtStart,
                             ),
+                            searchKeys = credentials.searchKeys(),
                             folders = folders,
                             tags = tags,
                             selectedFolderId = current.selectedFolderId?.takeIf { selectedId ->
@@ -124,8 +125,7 @@ class VaultViewModel(
                 updateFilters {
                     it.copy(
                         searchQuery = event.query.takeCodePoints(MAX_SEARCH_QUERY_LENGTH),
-                        errorMessage = null,
-                        canRetryLoad = false,
+                        errorMessage = if (it.canRetryLoad) it.errorMessage else null,
                     )
                 }
             }
@@ -497,6 +497,7 @@ class VaultViewModel(
         val folderError: UiText? = null,
         val folderPendingDeletion: Folder? = null,
         val isDeletingFolder: Boolean = false,
+        internal val searchKeys: Map<CredentialId, List<String>> = credentials.searchKeys(),
     ) {
         val hasCredentials: Boolean get() = credentials.isNotEmpty()
         val isEmpty: Boolean get() = filteredCredentials.isEmpty() && !isLoading
@@ -569,7 +570,9 @@ private fun filterCredentials(
     state: VaultViewModel.VaultState,
 ): List<CredentialSummary.Decrypted> {
     val query = state.searchQuery.takeIf(String::isNotBlank)?.lowercase()
-    val matchingText = state.credentials.filter { it.matchesQuery(query) }
+    val matchingText = state.credentials.filter { credential ->
+        query == null || state.searchKeys[credential.id].orEmpty().any { query in it }
+    }
     val matchingFolder = state.selectedFolderId?.let { folderId ->
         matchingText.filter { it.folderId == folderId }
     } ?: matchingText
@@ -578,13 +581,8 @@ private fun filterCredentials(
     } ?: matchingFolder
     return matchingTag
         .matching(state.activeFilter)
-        .sorted(state.sortOrder)
+        .sorted(state.sortOrder, state.searchKeys)
 }
-
-private fun CredentialSummary.Decrypted.matchesQuery(query: String?): Boolean =
-    query == null ||
-        title.lowercase().contains(query) ||
-        displayUsername?.lowercase()?.contains(query) == true
 
 private fun List<CredentialSummary.Decrypted>.matching(
     filter: VaultViewModel.CredentialFilter,
@@ -598,12 +596,16 @@ private fun List<CredentialSummary.Decrypted>.matching(
 
 private fun List<CredentialSummary.Decrypted>.sorted(
     order: VaultViewModel.SortOrder,
+    searchKeys: Map<CredentialId, List<String>>,
 ): List<CredentialSummary.Decrypted> = when (order) {
-    VaultViewModel.SortOrder.NAME_ASC -> sortedBy { it.title.lowercase() }
-    VaultViewModel.SortOrder.NAME_DESC -> sortedByDescending { it.title.lowercase() }
+    VaultViewModel.SortOrder.NAME_ASC -> sortedBy { searchKeys.getValue(it.id).first() }
+    VaultViewModel.SortOrder.NAME_DESC -> sortedByDescending { searchKeys.getValue(it.id).first() }
     VaultViewModel.SortOrder.LAST_USED -> sortedByDescending { it.lastUsedAt }
     VaultViewModel.SortOrder.CREATED -> sortedByDescending { it.createdAt }
 }
 
 private fun VaultViewModel.VaultState.withFilteredCredentials(): VaultViewModel.VaultState =
     copy(filteredCredentials = filterCredentials(this))
+
+private fun List<CredentialSummary.Decrypted>.searchKeys(): Map<CredentialId, List<String>> =
+    associate { it.id to listOfNotNull(it.title, it.displayUsername).map(String::lowercase) }

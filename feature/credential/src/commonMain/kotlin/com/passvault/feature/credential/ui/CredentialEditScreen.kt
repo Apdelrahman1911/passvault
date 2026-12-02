@@ -2,6 +2,10 @@
 
 package com.passvault.feature.credential.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.FlowRow
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.UiText
@@ -151,7 +155,10 @@ private fun CredentialEditTopBar(
         title = {},
         windowInsets = WindowInsets(0, 0, 0, 0),
         navigationIcon = {
-            IconButton(onClick = { onEvent(CredentialViewModel.CredentialEvent.OnCancelClick) }) {
+            IconButton(
+                modifier = Modifier.testTag("nav.back"),
+                onClick = { onEvent(CredentialViewModel.CredentialEvent.OnCancelClick) },
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(Res.string.action_back),
@@ -160,6 +167,7 @@ private fun CredentialEditTopBar(
         },
         actions = {
             TextButton(
+                modifier = Modifier.testTag("credential.save"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnSaveClick) },
                 enabled = state.canSave,
             ) {
@@ -196,6 +204,7 @@ private fun CredentialFormPanel(
         contentPadding = PaddingValues(Spacing.lg),
     ) {
         CredentialTitleAndFolder(state, onEvent)
+        TagSelector(state, onEvent)
         CredentialAccountFields(state, onEvent)
         CredentialPasswordEditor(state, onEvent)
         if (state.credentialType == CredentialType.Login) {
@@ -220,7 +229,7 @@ private fun CredentialTitleAndFolder(
         label = { Text(stringResource(Res.string.ui_title)) },
         supportingText = state.titleError?.let { error -> { Text(error.resolve()) } },
         isError = state.titleError != null,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("credential.title").fillMaxWidth(),
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
     )
@@ -237,6 +246,29 @@ private fun CredentialTitleAndFolder(
 }
 
 @Composable
+private fun TagSelector(
+    state: CredentialViewModel.CredentialState,
+    onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
+) {
+    if (state.availableTags.isEmpty()) return
+    Text(stringResource(Res.string.credential_tag_selector))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        state.availableTags.forEach { tag ->
+            val selected = tag.id in state.tagIds
+            FilterChip(
+                modifier = Modifier.testTag("credential.tag.${tag.id.value}"),
+                selected = selected,
+                onClick = {
+                    val ids = if (selected) state.tagIds - tag.id else state.tagIds + tag.id
+                    onEvent(CredentialViewModel.CredentialEvent.OnTagsChanged(ids.map { it.value }))
+                },
+                label = { Text(tag.name) },
+            )
+        }
+    }
+}
+
+@Composable
 private fun CredentialAccountFields(
     state: CredentialViewModel.CredentialState,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
@@ -245,7 +277,7 @@ private fun CredentialAccountFields(
         value = state.username,
         onValueChange = { onEvent(CredentialViewModel.CredentialEvent.OnUsernameChanged(it)) },
         label = { Text(stringResource(Res.string.ui_username)) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("credential.username").fillMaxWidth(),
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
     )
@@ -253,7 +285,7 @@ private fun CredentialAccountFields(
         value = state.email,
         onValueChange = { onEvent(CredentialViewModel.CredentialEvent.OnEmailChanged(it)) },
         label = { Text(stringResource(Res.string.ui_email_optional)) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("credential.email").fillMaxWidth(),
         singleLine = true,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Email,
@@ -268,10 +300,12 @@ private fun CredentialPasswordEditor(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     SecureTextField(
+        revealModifier = Modifier.testTag("credential.reveal"),
         value = state.password,
         onValueChange = { onEvent(CredentialViewModel.CredentialEvent.OnPasswordChanged(it)) },
         label = stringResource(Res.string.ui_password_optional),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("credential.password").fillMaxWidth(),
+        generateModifier = Modifier.testTag("credential.generate"),
         onGenerateClick = {
             onEvent(CredentialViewModel.CredentialEvent.OnGeneratePasswordClick)
         },
@@ -315,7 +349,7 @@ private fun CredentialNotesEditor(
         value = state.notes,
         onValueChange = { onEvent(CredentialViewModel.CredentialEvent.OnNotesChanged(it)) },
         label = { Text(stringResource(Res.string.ui_notes_optional)) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("credential.notes").fillMaxWidth(),
         minLines = 4,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
     )
@@ -357,6 +391,7 @@ private fun FavoriteToggle(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("credential.favorite")
             .toggleable(
                 value = isFavorite,
                 role = Role.Switch,
@@ -389,6 +424,7 @@ private fun CredentialEditError(
 ) {
     val message = state.errorMessage ?: return
     EditorialStatusBanner(
+        modifier = Modifier.testTag("credential.error"),
         icon = Icons.Default.Error,
         title = if (state.isNewCredential) {
             stringResource(Res.string.ui_new_credential)
@@ -416,11 +452,13 @@ private fun DiscardChangesDialog(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.discard"),
         onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardCancel) },
         title = { Text(stringResource(Res.string.ui_discard_changes)) },
         text = { Text(stringResource(Res.string.ui_your_unsaved_changes_will_be_removed)) },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardConfirm) },
             ) {
                 Text(
@@ -431,6 +469,7 @@ private fun DiscardChangesDialog(
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardCancel) },
             ) {
                 Text(stringResource(Res.string.ui_keep_editing))
@@ -472,7 +511,7 @@ private fun UrlEditor(
                     },
                     supportingText = urlErrors[index]?.let { error -> { Text(error.resolve()) } },
                     isError = urlErrors[index] != null,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.testTag("credential.url").weight(1f),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
@@ -480,7 +519,10 @@ private fun UrlEditor(
                     ),
                 )
                 if (visibleUrls.size > 1) {
-                    IconButton(onClick = { onUrlRemoved(index) }) {
+                    IconButton(
+                        modifier = Modifier.testTag("credential.removeUrl"),
+                        onClick = { onUrlRemoved(index) },
+                    ) {
                         Icon(
                             Icons.Default.Delete,
                             contentDescription = stringResource(Res.string.ui_remove_url),
@@ -489,7 +531,7 @@ private fun UrlEditor(
                 }
             }
         }
-        TextButton(onClick = onUrlAdded) {
+        TextButton(modifier = Modifier.testTag("credential.addUrl"), onClick = onUrlAdded) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(modifier = Modifier.width(4.dp))
             Text(stringResource(Res.string.ui_add_another_website))

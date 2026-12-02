@@ -1,5 +1,7 @@
 package com.passvault.feature.credential.ui.components
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,7 +48,7 @@ fun CredentialAttachmentSection(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.testTag("attachment.row").fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -90,7 +92,10 @@ private fun AttachmentItem(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     val displayName = attachment.displayName()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        modifier = Modifier.testTag("attachment.row.${attachment.id.value}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -117,6 +122,7 @@ private fun AttachmentItem(
         if (warning != null) {
             Text(
                 text = stringResource(warning),
+                modifier = Modifier.testTag("attachment.error"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -138,6 +144,7 @@ private fun AttachmentAddControl(
         )
     } else {
         Button(
+            modifier = Modifier.testTag("attachment.add"),
             onClick = { onEvent(CredentialViewModel.CredentialEvent.OnAttachmentAddClick) },
             enabled = state.isCredentialLoaded && !state.isBusy,
         ) {
@@ -154,7 +161,7 @@ private fun AttachmentBusyIndicator(visible: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        CircularProgressIndicator(modifier = Modifier.testTag("attachment.progress").size(20.dp), strokeWidth = 2.dp)
         Text(
             text = stringResource(Res.string.ui_attachment_working),
             style = MaterialTheme.typography.bodySmall,
@@ -175,6 +182,7 @@ private fun AttachmentActions(
     ) {
         if (attachment.availability == AttachmentAvailability.AVAILABLE) {
             AttachmentAction(
+                modifier = Modifier.testTag("attachment.open"),
                 label = stringResource(Res.string.ui_open_attachment),
                 icon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
                 enabled = enabled,
@@ -183,6 +191,7 @@ private fun AttachmentActions(
                 },
             )
             AttachmentAction(
+                modifier = Modifier.testTag("attachment.saveAs"),
                 label = stringResource(Res.string.ui_export_attachment),
                 icon = { Icon(Icons.Default.Download, contentDescription = null) },
                 enabled = enabled,
@@ -192,6 +201,7 @@ private fun AttachmentActions(
             )
         }
         AttachmentAction(
+            modifier = Modifier.testTag("attachment.rename"),
             label = stringResource(Res.string.ui_rename_attachment),
             icon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
             enabled = enabled,
@@ -200,6 +210,7 @@ private fun AttachmentActions(
             },
         )
         AttachmentAction(
+            modifier = Modifier.testTag("attachment.delete"),
             label = stringResource(Res.string.action_delete),
             icon = { Icon(Icons.Default.Delete, contentDescription = null) },
             enabled = enabled,
@@ -212,12 +223,13 @@ private fun AttachmentActions(
 
 @Composable
 private fun AttachmentAction(
+    modifier: Modifier,
     label: String,
     icon: @Composable () -> Unit,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick, enabled = enabled) {
+    TextButton(modifier = modifier, onClick = onClick, enabled = enabled) {
         icon()
         Text(label)
     }
@@ -230,12 +242,14 @@ private fun AttachmentRenameDialog(
 ) {
     if (state.attachmentRenameTarget == null) return
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.renameAttachment"),
         onDismissRequest = {
             onEvent(CredentialViewModel.CredentialEvent.OnAttachmentRenameCancel)
         },
         title = { Text(stringResource(Res.string.ui_attachment_rename_title)) },
         text = {
             OutlinedTextField(
+                modifier = Modifier.testTag("attachment.name"),
                 value = state.attachmentRenameInput,
                 onValueChange = {
                     onEvent(CredentialViewModel.CredentialEvent.OnAttachmentRenameChanged(it))
@@ -247,6 +261,7 @@ private fun AttachmentRenameDialog(
         },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
                 onClick = {
                     onEvent(CredentialViewModel.CredentialEvent.OnAttachmentRenameConfirm)
                 },
@@ -257,6 +272,7 @@ private fun AttachmentRenameDialog(
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 onClick = {
                     onEvent(CredentialViewModel.CredentialEvent.OnAttachmentRenameCancel)
                 },
@@ -275,6 +291,7 @@ private fun AttachmentDeleteDialog(
 ) {
     val attachment = state.attachmentDeleteTarget?.let(state::attachmentFor) ?: return
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteAttachment"),
         onDismissRequest = {
             onEvent(CredentialViewModel.CredentialEvent.OnAttachmentDeleteCancel)
         },
@@ -284,6 +301,7 @@ private fun AttachmentDeleteDialog(
         text = { Text(stringResource(Res.string.ui_attachment_delete_message)) },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
                 onClick = {
                     onEvent(CredentialViewModel.CredentialEvent.OnAttachmentDeleteConfirm)
                 },
@@ -297,6 +315,7 @@ private fun AttachmentDeleteDialog(
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 onClick = {
                     onEvent(CredentialViewModel.CredentialEvent.OnAttachmentDeleteCancel)
                 },

@@ -2,6 +2,16 @@
 
 package com.passvault.feature.credential.ui.components
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -35,6 +45,10 @@ internal fun FolderSelector(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var anchorWidth by remember { mutableIntStateOf(0) }
+    val menuWidth = with(LocalDensity.current) { anchorWidth.toDp() }
+    // Material menus query intrinsic height. Give the lazy viewport an explicit size.
+    val menuHeight = (48.dp * (folders.size.coerceAtMost(6) + 1)).coerceAtMost(320.dp)
     val selectedFolder = folders.firstOrNull { it.id == selectedFolderId }
     val selectedLabel = selectedFolderLabel(
         selectedFolder = selectedFolder,
@@ -59,13 +73,15 @@ internal fun FolderSelector(
                     type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
                     enabled = !isLoading && !loadFailed,
                 )
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .onSizeChanged { anchorWidth = it.width },
         )
         ExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
             FolderSelectorOptions(
+                modifier = Modifier.width(menuWidth).height(menuHeight),
                 folders = folders,
                 selectedFolderId = selectedFolderId,
                 onFolderSelected = { folderId ->
@@ -100,7 +116,7 @@ private fun FolderSelectorField(
     OutlinedTextField(
         value = selectedLabel,
         onValueChange = {},
-        modifier = modifier,
+        modifier = modifier.testTag("credential.folder"),
         readOnly = true,
         enabled = enabled,
         isError = loadFailed,
@@ -117,31 +133,40 @@ private fun FolderSelectorField(
 
 @Composable
 private fun FolderSelectorOptions(
+    modifier: Modifier,
     folders: List<Folder>,
     selectedFolderId: FolderId?,
     onFolderSelected: (FolderId?) -> Unit,
 ) {
-    FolderOption(
-        label = stringResource(Res.string.ui_no_folder),
-        selected = selectedFolderId == null,
-        onClick = { onFolderSelected(null) },
-    )
-    folders.forEach { folder ->
-        FolderOption(
-            label = folder.name,
-            selected = selectedFolderId == folder.id,
-            onClick = { onFolderSelected(folder.id) },
-        )
+    LazyColumn(modifier = modifier.projectDialogTestTags().testTag("credential.folderOption")) {
+        item {
+            FolderOption(
+                optionId = "none",
+                label = stringResource(Res.string.ui_no_folder),
+                selected = selectedFolderId == null,
+                onClick = { onFolderSelected(null) },
+            )
+        }
+        items(folders, key = { it.id.value }) { folder ->
+            FolderOption(
+                optionId = "id.${folder.id.value}",
+                label = folder.name,
+                selected = selectedFolderId == folder.id,
+                onClick = { onFolderSelected(folder.id) },
+            )
+        }
     }
 }
 
 @Composable
 private fun FolderOption(
+    optionId: String,
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
+        modifier = Modifier.testTag("credential.folderOption.$optionId"),
         text = { Text(label) },
         onClick = onClick,
         trailingIcon = if (selected) {

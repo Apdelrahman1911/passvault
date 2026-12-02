@@ -1,5 +1,6 @@
 package com.passvault.feature.vault.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,6 +102,7 @@ fun TwoFactorCodesScreen(
                     windowInsets = passVaultScrollableTopAppBarInsets(),
                     navigationIcon = {
                         IconButton(
+                            modifier = Modifier.testTag("nav.back"),
                             onClick = { onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnBackClick) },
                         ) {
                             Icon(
@@ -132,7 +134,7 @@ private fun TwoFactorCodesContent(
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier
+            modifier = Modifier.testTag("totp.row")
                 .widthIn(max = ComponentSpacing.contentMaxWidth)
                 .fillMaxSize(),
             contentPadding = PaddingValues(
@@ -177,6 +179,7 @@ private fun TwoFactorCodesHeader(
         title = stringResource(Res.string.ui_two_factor_codes),
         actions = {
             IconButton(
+                modifier = Modifier.testTag("totp.retry"),
                 onClick = { onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnRefresh) },
                 enabled = !isLoading,
             ) {
@@ -225,6 +228,7 @@ private fun FailedTwoFactorCodesPanel(
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
         action = {
             TextButton(
+                modifier = Modifier.testTag("totp.retry"),
                 onClick = { onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnRefresh) },
             ) {
                 Text(stringResource(Res.string.action_retry))
@@ -236,7 +240,7 @@ private fun FailedTwoFactorCodesPanel(
 @Composable
 private fun EmptyTwoFactorCodesPanel() {
     EditorialPanel(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("totp.empty").fillMaxWidth(),
         contentPadding = PaddingValues(Spacing.xl),
     ) {
         Column(
@@ -272,7 +276,7 @@ private fun TwoFactorCodeCard(
         onClick = {
             onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnCredentialClick(item.credentialId))
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("totp.row.${item.credentialId.value}").fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(
@@ -330,11 +334,12 @@ private fun TwoFactorCodeValue(
                 text = formatTotpCode(item.code),
                 style = MaterialTheme.typography.headlineMedium,
                 fontFamily = FontFamily.Monospace,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.testTag("totp.code").weight(1f),
             )
         }
         Spacer(modifier = Modifier.width(Spacing.sm))
         IconButton(
+            modifier = Modifier.testTag("totp.copy"),
             onClick = {
                 onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnCopyCodeClick(item.credentialId))
             },
@@ -347,7 +352,7 @@ private fun TwoFactorCodeValue(
     }
     LinearProgressIndicator(
         progress = { item.progress },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("totp.remaining").fillMaxWidth(),
     )
     Text(
         text = pluralStringResource(

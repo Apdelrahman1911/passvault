@@ -1,5 +1,8 @@
 package com.passvault.feature.credential.presentation
 
+import com.passvault.core.domain.repository.TagRepository
+import com.passvault.core.domain.model.PasswordHistoryEntry
+import com.passvault.core.domain.model.Tag
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.passvault.core.crypto.PasswordGenerationOptions
@@ -63,6 +66,7 @@ class CredentialViewModel(
     private val clock: Clock = Clock.System,
     attachmentRepository: AttachmentRepository = defaultAttachmentRepository,
     attachmentFileStore: AttachmentFileStore = UnavailableAttachmentFileStore,
+    private val tagRepository: TagRepository,
 ) : ViewModel(), EntrySensitiveStateOwner {
 
     private val _state = MutableStateFlow(CredentialState())
@@ -76,6 +80,7 @@ class CredentialViewModel(
     private var loadJob: Job? = null
     private var saveJob: Job? = null
     private var deleteJob: Job? = null
+    private var tagJob: Job? = null
     private var folderJob: Job? = null
     private var usageJob: Job? = null
     private var passwordGenerationJob: Job? = null
@@ -108,7 +113,7 @@ class CredentialViewModel(
         ),
     )
 
-    fun loadCredential(credentialId: CredentialId) {
+    fun loadCredential(credentialId: CredentialId, includeHistory: Boolean = true) {
         cancelPendingOperations()
         clearStateSensitiveValues()
         editingRevision++
@@ -118,10 +123,11 @@ class CredentialViewModel(
             isNewCredential = false,
         )
         loadFolders()
-        loadJob = viewModelScope.launch { performCredentialLoad(credentialId) }
+        loadTags()
+        loadJob = viewModelScope.launch { performCredentialLoad(credentialId, includeHistory) }
     }
 
-    private suspend fun performCredentialLoad(credentialId: CredentialId) {
+    private suspend fun performCredentialLoad(credentialId: CredentialId, includeHistory: Boolean) {
         var credential: Credential? = null
         try {
             val result = credentialRepository.getById(credentialId)
@@ -141,7 +147,7 @@ class CredentialViewModel(
                 return
             }
             currentCoroutineContext().ensureActive()
-            _state.value = loadedCredential.toEditableState(_state.value)
+            _state.value = loadedCredential.toEditableState(_state.value, includeHistory)
             totpController.start()
         } catch (cancel: CancellationException) {
             throw cancel
@@ -165,6 +171,15 @@ class CredentialViewModel(
             isDirty = false,
         )
         loadFolders()
+        loadTags()
+    }
+
+    private fun loadTags() {
+        tagJob = viewModelScope.launch {
+            val tags = tagRepository.getAll().getOrDefault(emptyList())
+            currentCoroutineContext().ensureActive()
+            _state.update { it.copy(availableTags = tags) }
+        }
     }
 
     private fun loadFolders() {
@@ -330,6 +345,8 @@ class CredentialViewModel(
         loadJob = null
         saveJob = null
         deleteJob = null
+        tagJob?.cancel()
+        tagJob = null
         folderJob = null
         usageJob = null
         passwordGenerationJob = null
@@ -388,6 +405,7 @@ class CredentialViewModel(
 
     private fun clearStateSensitiveValues() {
         val current = _state.value
+        current.passwordHistory.forEach { it.password.clear() }
         current.customFields.forEach { it.value.clear() }
         current.recoveryCodes.forEach(SensitiveText::clear)
         current.apiKeys.forEach(SensitiveText::clear)
@@ -438,6 +456,8 @@ class CredentialViewModel(
         val folders: List<Folder> = emptyList(),
         val isLoadingFolders: Boolean = false,
         val folderLoadFailed: Boolean = false,
+        val availableTags: List<Tag> = emptyList(),
+        val passwordHistory: List<PasswordHistoryEntry> = emptyList(),
         val tagIds: Set<TagId> = emptySet(),
         val isFavorite: Boolean = false,
         val passwordHealth: PasswordHealth = PasswordHealth.UNKNOWN,
@@ -512,6 +532,7 @@ class CredentialViewModel(
             val isSecret: Boolean,
         ) : CredentialEvent
         data class OnCopyCustomFieldClick(val fieldId: CustomFieldId) : CredentialEvent
+        data class OnCopyHistory(val index: Int) : CredentialEvent
         data class OnCopyRecoveryCodeClick(val index: Int) : CredentialEvent
         data class OnCopyApiKeyClick(val index: Int) : CredentialEvent
         data class OnCopyLicenseKeyClick(val index: Int) : CredentialEvent

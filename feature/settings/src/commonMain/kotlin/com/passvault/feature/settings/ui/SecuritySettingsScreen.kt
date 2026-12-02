@@ -1,5 +1,8 @@
 package com.passvault.feature.settings.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -135,7 +138,7 @@ private fun MasterPasswordCard(onEvent: (SettingsViewModel.SettingsEvent) -> Uni
     ) {
         Button(
             onClick = { onEvent(SettingsViewModel.SettingsEvent.OnChangePasswordClick) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("settings.changePassword").fillMaxWidth(),
         ) {
             Icon(Icons.Default.Edit, contentDescription = null)
             Spacer(modifier = Modifier.width(Spacing.sm))
@@ -185,7 +188,7 @@ private fun BiometricCard(
                     },
                     enabled = state.isBiometricEnabled ||
                         state.biometricAvailability == BiometricAvailability.AVAILABLE,
-                    modifier = Modifier.semantics { stateDescription = status },
+                    modifier = Modifier.testTag("settings.biometric").semantics { stateDescription = status },
                 )
             }
         }
@@ -231,9 +234,10 @@ private fun AutoLockCard(
         timeoutMinutes,
         timeoutMinutes,
     )
+    val label = stringResource(Res.string.ui_auto_lock)
     SecurityCard(
         icon = Icons.Default.Timer,
-        title = stringResource(Res.string.ui_auto_lock),
+        title = label,
         description = stringResource(Res.string.ui_auto_lock_description),
     ) {
         Text(description, style = MaterialTheme.typography.bodyMedium)
@@ -246,7 +250,10 @@ private fun AutoLockCard(
                 AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES.toFloat(),
             steps = AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES -
                 AppSettings.MIN_AUTO_LOCK_TIMEOUT_MINUTES - 1,
-            modifier = Modifier.semantics { stateDescription = description },
+            modifier = Modifier.testTag("settings.autoLock").semantics {
+                contentDescription = label
+                stateDescription = description
+            },
         )
         RangeLabels(
             minimum = pluralStringResource(
@@ -274,9 +281,10 @@ private fun ClipboardCard(
         clearSeconds,
         clearSeconds,
     )
+    val label = stringResource(Res.string.ui_clipboard_security)
     SecurityCard(
         icon = Icons.Default.ContentPaste,
-        title = stringResource(Res.string.ui_clipboard_security),
+        title = label,
         description = stringResource(Res.string.ui_clipboard_security_description),
     ) {
         Text(description, style = MaterialTheme.typography.bodyMedium)
@@ -290,7 +298,10 @@ private fun ClipboardCard(
             steps = AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS -
                 AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS -
                 1,
-            modifier = Modifier.semantics { stateDescription = description },
+            modifier = Modifier.testTag("settings.clipboard").semantics {
+                contentDescription = label
+                stateDescription = description
+            },
         )
         RangeLabels(
             minimum = stringResource(
@@ -426,6 +437,7 @@ private fun SecurityDialogs(
     }
     state.errorMessage?.let { message ->
         AlertDialog(
+            modifier = Modifier.projectDialogTestTags().testTag("dialog.securityError"),
             onDismissRequest = { onEvent(SettingsViewModel.SettingsEvent.OnDismissError) },
             title = { Text(stringResource(Res.string.ui_security_setting)) },
             text = { Text(message.resolve()) },

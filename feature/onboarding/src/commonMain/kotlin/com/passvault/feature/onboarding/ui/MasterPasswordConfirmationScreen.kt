@@ -2,6 +2,7 @@
 
 package com.passvault.feature.onboarding.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
@@ -119,6 +120,7 @@ private fun MasterPasswordConfirmationScaffold(
                 navigationIcon = {
                     if (!state.vaultCreated) {
                         IconButton(
+                            modifier = Modifier.testTag("nav.back"),
                             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnBackClick) },
                         ) {
                             Icon(
@@ -248,7 +250,7 @@ private fun ConfirmationPasswordInput(
     OutlinedTextField(
         value = state.confirmPassword,
         onValueChange = onPasswordChanged,
-        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+        modifier = Modifier.testTag("onboard.confirmPassword").fillMaxWidth().focusRequester(focusRequester),
         label = { Text(stringResource(Res.string.ui_confirm_password)) },
         visualTransformation = if (passwordVisible) {
             VisualTransformation.None
@@ -263,7 +265,11 @@ private fun ConfirmationPasswordInput(
         singleLine = true,
         enabled = enabled,
         trailingIcon = {
-            TextButton(onClick = onToggleVisibility, enabled = enabled) {
+            TextButton(
+                modifier = Modifier.testTag("onboard.reveal"),
+                onClick = onToggleVisibility,
+                enabled = enabled,
+            ) {
                 Text(
                     if (passwordVisible) {
                         stringResource(Res.string.action_hide)
@@ -289,7 +295,7 @@ private fun ConfirmationSubmitButton(
 ) {
     Button(
         onClick = onSubmit,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = Modifier.testTag("onboard.next").fillMaxWidth().heightIn(min = 56.dp),
         enabled = state.canCreateVault,
         shape = MaterialTheme.shapes.large,
     ) {
@@ -310,7 +316,7 @@ private fun ConfirmationSubmitButton(
 @Composable
 private fun MatchIndicator(passwordsMatch: Boolean, modifier: Modifier = Modifier) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.then(if (passwordsMatch) Modifier else Modifier.testTag("onboard.mismatch")).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -9,6 +9,7 @@ import com.passvault.core.domain.model.CredentialType
 import com.passvault.core.testing.fakes.FakeCredentialRepository
 import com.passvault.core.testing.fakes.FakeCryptoEngine
 import com.passvault.core.testing.fakes.FakeFolderRepository
+import com.passvault.core.testing.fakes.FakeTagRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -97,6 +98,7 @@ class CredentialUrlLaunchTest {
     private fun createViewModel(): CredentialViewModel = CredentialViewModel(
         credentialRepository = repository,
         folderRepository = FakeFolderRepository(),
+        tagRepository = FakeTagRepository(),
         passwordGenerator = SecurePasswordGenerator(FakeCryptoEngine()),
     )
 }

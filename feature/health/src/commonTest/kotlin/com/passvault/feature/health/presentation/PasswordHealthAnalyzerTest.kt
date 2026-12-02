@@ -1,5 +1,6 @@
 package com.passvault.feature.health.presentation
 
+import kotlinx.coroutines.test.runTest
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.CredentialType
 import com.passvault.core.domain.model.PasswordHealth
@@ -13,7 +14,7 @@ import kotlin.time.Instant
 class PasswordHealthAnalyzerTest {
 
     @Test
-    fun `predictable password is scored through the buffer-native evaluator`() {
+    fun `predictable password is scored through the buffer-native evaluator`() = runTest {
         val credential = healthInput("predictable", "Summer2024!!")
 
         try {
@@ -27,7 +28,7 @@ class PasswordHealthAnalyzerTest {
     }
 
     @Test
-    fun `duplicate scan groups equal passwords without a plaintext hash`() {
+    fun `duplicate scan groups equal passwords without a plaintext hash`() = runTest {
         val credentials = listOf(
             healthInput("different-a", "Fir!River-4812"),
             healthInput("duplicate-c", "Shared!Secret-9274"),

@@ -72,24 +72,35 @@ class AndroidBackupFileStore(
         val safeSuggestedName = suggestedName.validatedDisplayName(MAX_DISPLAY_NAME_CHARS)
             ?.takeIf { it.endsWith(BACKUP_EXTENSION, ignoreCase = true) }
             ?: DEFAULT_BACKUP_NAME
-        val selected = withContext(Dispatchers.Main.immediate) {
+        val selectedUri = withContext(Dispatchers.Main.immediate) {
             val launcher = pickerHost.launchersOrNull()?.save
                 ?: return@withContext Result.failure(IllegalStateException("File picker is not ready"))
             request(PendingRequest.Kind.SAVE) { launcher.launch(safeSuggestedName) }
         }
-        return selected.map { file ->
+        return selectedUri.map { uri ->
+            val displayName = withContext(Dispatchers.IO) {
+                displayNameSafely(uri) ?: DEFAULT_BACKUP_NAME
+            }
             BackupOutput(
-                file = file,
-                sink = AndroidBackupSink(appContext, file.path.toUri()),
+                file = BackupFile(uri.toString(), displayName),
+                sink = AndroidBackupSink(appContext, uri),
             )
         }
     }
 
-    override suspend fun open(): Result<BackupFile> = withContext(Dispatchers.Main.immediate) {
-        val launcher = pickerHost.launchersOrNull()?.open
-            ?: return@withContext Result.failure(IllegalStateException("File picker is not ready"))
-        request(PendingRequest.Kind.OPEN) {
-            launcher.launch(arrayOf("application/octet-stream", "application/zip", "application/json"))
+    override suspend fun open(): Result<BackupFile> {
+        val selectedUri = withContext(Dispatchers.Main.immediate) {
+            val launcher = pickerHost.launchersOrNull()?.open
+                ?: return@withContext Result.failure(IllegalStateException("File picker is not ready"))
+            request(PendingRequest.Kind.OPEN) {
+                launcher.launch(arrayOf("application/octet-stream", "application/zip", "application/json"))
+            }
+        }
+        return selectedUri.map { uri ->
+            val displayName = withContext(Dispatchers.IO) {
+                displayNameSafely(uri) ?: "backup"
+            }
+            BackupFile(uri.toString(), displayName)
         }
     }
 
@@ -113,7 +124,7 @@ class AndroidBackupFileStore(
     private suspend fun request(
         kind: PendingRequest.Kind,
         launchPicker: () -> Unit,
-    ): Result<BackupFile> = suspendCancellableCoroutine { continuation ->
+    ): Result<Uri> = suspendCancellableCoroutine { continuation ->
         assertAndroidMainThread()
         val request = PendingRequest(
             kind = kind,
@@ -174,11 +185,7 @@ class AndroidBackupFileStore(
             resumeSafely(request.continuation, Result.failure(BackupFileSelectionCancelled()))
             return
         }
-        val fallback = if (kind == PendingRequest.Kind.SAVE) DEFAULT_BACKUP_NAME else "backup"
-        resumeSafely(
-            request.continuation,
-            Result.success(BackupFile(uri.toString(), displayNameSafely(uri) ?: fallback)),
-        )
+        resumeSafely(request.continuation, Result.success(uri))
     }
 
     private fun displayNameSafely(uri: Uri): String? = runCatching {
@@ -201,8 +208,8 @@ class AndroidBackupFileStore(
     }
 
     private fun resumeSafely(
-        continuation: kotlinx.coroutines.CancellableContinuation<Result<BackupFile>>,
-        result: Result<BackupFile>,
+        continuation: kotlinx.coroutines.CancellableContinuation<Result<Uri>>,
+        result: Result<Uri>,
     ) {
         try {
             if (continuation.isActive) continuation.resume(result)
@@ -214,7 +221,7 @@ class AndroidBackupFileStore(
 
     private data class PendingRequest(
         val kind: Kind,
-        val continuation: kotlinx.coroutines.CancellableContinuation<Result<BackupFile>>,
+        val continuation: kotlinx.coroutines.CancellableContinuation<Result<Uri>>,
         val systemFlowToken: AndroidLifecycleLockCoordinator.SystemFlowToken,
     ) {
         enum class Kind {

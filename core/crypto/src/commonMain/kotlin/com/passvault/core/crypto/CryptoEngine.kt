@@ -100,6 +100,10 @@ data class DerivedKey(
         return 31 * result + memLimit
     }
 
+    override fun toString(): String =
+        "DerivedKey(key=[REDACTED:${key.size}B], salt=[REDACTED:${salt.size}B], " +
+            "opsLimit=$opsLimit, memLimit=$memLimit)"
+
     fun clear() {
         key.fill(0)
         salt.fill(0)
@@ -122,6 +126,10 @@ data class EncryptedData(
         result = 31 * result + nonce.contentHashCode()
         return 31 * result + tag.contentHashCode()
     }
+
+    override fun toString(): String =
+        "EncryptedData(ciphertext=[REDACTED:${ciphertext.size}B], " +
+            "nonce=[REDACTED:${nonce.size}B], tag=[REDACTED:${tag.size}B])"
 
     fun clear() {
         ciphertext.fill(0)
@@ -300,6 +308,9 @@ data class WrappedKey(
 
     override fun hashCode(): Int =
         31 * ciphertext.contentHashCode() + nonce.contentHashCode()
+
+    override fun toString(): String =
+        "WrappedKey(ciphertext=[REDACTED:${ciphertext.size}B], nonce=[REDACTED:${nonce.size}B])"
 
     fun clear() {
         ciphertext.fill(0)

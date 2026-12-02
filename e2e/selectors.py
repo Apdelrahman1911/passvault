@@ -1,0 +1,79 @@
+"""Resolve PassVault resource IDs or unique localized semantics in a fresh tree."""
+# unittest discover -s e2e adds this directory ahead of the standard library.
+if __name__ == "selectors":
+    import runpy
+    import sysconfig
+    from pathlib import Path
+    globals().update(runpy.run_path(str(Path(sysconfig.get_path("stdlib")) / "selectors.py")))
+else:
+    from functools import lru_cache
+    from pathlib import Path
+    import xml.etree.ElementTree as ET
+
+    TAGS = {
+        "ui_get_started": ("onboard.next",), "ui_continue": ("onboard.next", "onboard.finish"),
+        "ui_master_password": ("onboard.password", "unlock.password"),
+        "ui_confirm_password": ("onboard.confirmPassword",), "ui_unlock_vault": ("unlock.submit",),
+        "ui_add_credential": ("vault.create",), "ui_title": ("credential.title",),
+        "ui_username": ("credential.username",), "ui_password_optional": ("credential.password",),
+        "action_save": ("credential.save",), "ui_edit_credential": ("credential.edit",),
+        "ui_delete_credential": ("credential.delete",), "ui_copy_value": ("credential.copyPassword",),
+        "ui_show_value": ("credential.reveal",), "ui_hide_value": ("credential.reveal",),
+        "action_favorite": ("vault.rowFavorite",), "nav_favorites": ("vault.filter.favorites",),
+        "ui_close_search": ("vault.searchClose",), "ui_new_folder": ("vault.folder.add",),
+        "ui_folder_name": ("vault.folder.name",), "ui_password_generator": ("nav.generator",),
+        "ui_new": ("generator.regenerate",), "ui_open_password_health": ("generator.health",),
+        "ui_auto_lock": ("settings.autoLock",), "ui_lock_vault": ("nav.lock",),
+        "ui_language_arabic": ("settings.lang.ar",), "ui_language_english": ("settings.lang.en",),
+    }
+
+    @lru_cache
+    def labels(language):
+        values = {"en": "values", "ar": "values-ar"}[language]
+        base = Path(__file__).resolve().parents[1] / "core/designsystem/src/commonMain/composeResources"
+        return {item.attrib["name"]: item.text for item in ET.parse(base / values / "strings.xml").findall("string")}
+
+    def resolve(nodes, key, language="en", role=None, literal=False, substitution=None):
+        strings = labels(language)
+        label = key if literal else strings[key]
+        if substitution:
+            label = label.replace("%1$s", strings[substitution])
+        visible = [n for n in nodes if n.get("visible", True) and not n.get("occluded") and not n.get("offscreen")]
+        by_id = {n["id"]: n for n in visible}
+        tags = {key, *TAGS.get(key, ())}
+        if key == "ui_search_credentials":
+            tags.add("vault.query" if role == "textbox" else "vault.searchOpen")
+        tagged = [n for n in visible if not literal and
+                  tags.intersection(((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id")))]
+        named = [n for n in visible if any(isinstance(value, str) and
+                 (label == value or label in value.splitlines()) for value in
+                 (n.get("name"), n.get("label"), n.get("text"), n.get("value")))]
+        matches = tagged or named
+        if role and not tagged:
+            typed = {}
+            for candidate in named:
+                seen = set()
+                while candidate and candidate["id"] not in seen:
+                    seen.add(candidate["id"])
+                    if role in (candidate.get("role"), candidate.get("canonical_role")):
+                        typed[candidate["id"]] = candidate
+                        break
+                    candidate = by_id.get(candidate.get("parent_id"))
+            if typed or role in ("textbox", "slider"):
+                matches = list(typed.values())
+        if len(matches) > 1 and key in {"ui_add_credential", "ui_password_generator", "action_settings"}:
+            # Expanded layouts expose the same actions in both header and navigation dock.
+            # Scope to the dock row containing Home, using its measured vertical bounds.
+            homes = [n["bounds"] for n in visible if n.get("bounds") and
+                     strings["ui_home"] in (n.get("label"), n.get("name"), n.get("text"))]
+            dock = []
+            for node in matches:
+                box = node.get("bounds") or {}
+                if "y" in box and any(home["y"] <= box["y"] + box["height"] / 2 <=
+                                      home["y"] + home["height"] for home in homes):
+                    dock.append(node)
+            if dock:
+                matches = dock
+        if len(matches) > 1:
+            raise ValueError("Ambiguous UI selector")
+        return matches[0] if matches else None

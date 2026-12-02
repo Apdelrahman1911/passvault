@@ -1,5 +1,8 @@
 package com.passvault.feature.health.presentation
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.passvault.core.designsystem.generated.resources.Res
@@ -40,6 +43,7 @@ import kotlin.time.Instant
 class HealthViewModel(
     private val credentialRepository: CredentialRepository,
     private val clock: Clock = Clock.System,
+    private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel(), EntrySensitiveStateOwner {
 
     private val _state = MutableStateFlow(HealthState())
@@ -96,6 +100,7 @@ class HealthViewModel(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught") // Map repository failures to localized errors after handling cancellation.
     private fun loadHealthData() {
         scanJob?.cancel()
         _state.update {
@@ -109,15 +114,9 @@ class HealthViewModel(
         scanJob = viewModelScope.launch {
             var credentials = emptyList<CredentialHealthInput>()
             try {
-                val result = credentialRepository.getCredentialsForHealthAnalysis()
-                if (result.isFailure) {
-                    showScanError(Res.string.error_health_scan_locked)
-                    return@launch
-                }
-
-                credentials = result.getOrThrow()
+                credentials = credentialRepository.getCredentialsForHealthAnalysis().getOrThrow()
                 currentCoroutineContext().ensureActive()
-                val analysis = analyzePasswordHealth(credentials)
+                val analysis = withContext(analysisDispatcher) { analyzePasswordHealth(credentials) }
                 val summaries = credentials.map { credential ->
                     credential.toHealthSummary(
                         analysis.healthByCredential[credential.id] ?: PasswordHealth.UNKNOWN,
@@ -136,16 +135,16 @@ class HealthViewModel(
                 )
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                showScanError(Res.string.error_health_scan)
+                showScanError(error.scanErrorMessage())
             } finally {
                 credentials.forEach(CredentialHealthInput::clearSensitiveHealthValues)
             }
         }
     }
 
-    internal fun analyzePasswordHealth(credentials: List<CredentialHealthInput>): HealthAnalysis =
+    internal suspend fun analyzePasswordHealth(credentials: List<CredentialHealthInput>): HealthAnalysis =
         buildHealthAnalysis(credentials, clock.now())
 
     private suspend fun persistChangedHealth(
@@ -315,4 +314,11 @@ class HealthViewModel(
         ),
     }
 
+}
+
+private fun Throwable.scanErrorMessage(): StringResource {
+    val locked = generateSequence(this) { it.cause }.any {
+        it.message?.lowercase() in setOf("vault not unlocked", "vault is locked", "vault locked")
+    }
+    return if (locked) Res.string.error_health_scan_locked else Res.string.error_health_scan
 }

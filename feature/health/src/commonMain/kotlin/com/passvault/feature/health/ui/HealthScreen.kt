@@ -2,6 +2,7 @@
 
 package com.passvault.feature.health.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -100,7 +101,7 @@ private fun HealthList(
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
-            modifier = Modifier.widthIn(max = HealthContentMaxWidth).fillMaxSize(),
+            modifier = Modifier.testTag("health.issueRow").widthIn(max = HealthContentMaxWidth).fillMaxSize(),
             contentPadding = healthListPadding(innerPadding, layoutDirection, showBackButton),
             verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
         ) {
@@ -147,7 +148,10 @@ private fun LazyListScope.healthHeaderItems(
                 title = {},
                 windowInsets = passVaultScrollableTopAppBarInsets(),
                 navigationIcon = {
-                    IconButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnBackClick) }) {
+                    IconButton(
+                        modifier = Modifier.testTag("nav.back"),
+                        onClick = { onEvent(HealthViewModel.HealthEvent.OnBackClick) },
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(Res.string.action_back),
@@ -290,6 +294,7 @@ private fun HealthActions(
         )
     }
     IconButton(
+        modifier = Modifier.testTag("health.retry"),
         onClick = { onEvent(HealthViewModel.HealthEvent.OnRefreshScan) },
         enabled = !state.isLoading,
     ) {

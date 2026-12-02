@@ -128,7 +128,7 @@ internal fun createCredentialFromState(
     title = state.title.trim(),
     username = state.username.takeIf(String::isNotBlank)?.let(SensitiveText::from),
     email = state.email.takeIf(String::isNotBlank)?.let(SensitiveText::from),
-    password = state.password.takeIf(String::isNotBlank)?.let(SensitiveText::from),
+    password = state.password.takeIf(String::isNotEmpty)?.let(SensitiveText::from),
     urls = state.urls.filter(String::isNotBlank).map {
         UrlValue(requireNotNull(normalizeCredentialUrl(it)))
     },
@@ -155,6 +155,7 @@ internal fun createCredentialFromState(
 
 internal fun Credential.toEditableState(
     folderState: CredentialViewModel.CredentialState,
+    includeHistory: Boolean = true,
 ): CredentialViewModel.CredentialState {
     val copiedPassword = password?.toStringUnsafe().orEmpty()
     val copiedTotp = totp?.deepCopy()
@@ -173,6 +174,10 @@ internal fun Credential.toEditableState(
         licenseKeys = licenseKeys.map { SensitiveText.from(it.toStringUnsafe()) },
         attachments = attachments,
         folderId = folderId,
+        availableTags = folderState.availableTags,
+        passwordHistory = if (!includeHistory) emptyList() else passwordHistory.map { entry ->
+            entry.copy(password = entry.password.withExposed { SensitiveText.from(it) })
+        },
         folders = folderState.folders,
         isLoadingFolders = folderState.isLoadingFolders,
         folderLoadFailed = folderState.folderLoadFailed,

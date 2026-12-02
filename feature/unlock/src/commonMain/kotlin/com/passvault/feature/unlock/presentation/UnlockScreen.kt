@@ -1,5 +1,7 @@
 package com.passvault.feature.unlock.presentation
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -95,12 +97,19 @@ fun UnlockScreen(
     }
     if (state.showRecoveryInfo) {
         AlertDialog(
+            modifier = Modifier.projectDialogTestTags().testTag("dialog.recovery"),
             onDismissRequest = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
             icon = { Icon(Icons.Default.Lock, contentDescription = null) },
             title = { Text(stringResource(Res.string.ui_master_password_recovery)) },
-            text = { Text(stringResource(Res.string.ui_unlock_recovery_warning)) },
+            text = {
+                Text(
+                    stringResource(Res.string.ui_unlock_recovery_warning),
+                    modifier = Modifier.testTag("unlock.recoveryInfo"),
+                )
+            },
             confirmButton = {
                 TextButton(
+                    modifier = Modifier.testTag("dialog.close"),
                     onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
                 ) {
                     Text(stringResource(Res.string.ui_ok))
@@ -265,7 +274,7 @@ private fun UnlockForm(
 
         Button(
             onClick = onSubmit,
-            modifier = Modifier
+            modifier = Modifier.testTag("unlock.submit")
                 .fillMaxWidth()
                 .heightIn(min = 56.dp),
             enabled = state.canUnlock && !state.isLockedOut,
@@ -287,7 +296,7 @@ private fun UnlockForm(
         TextButton(
             onClick = { onEvent(UnlockViewModel.UnlockEvent.OnForgotPasswordClick) },
             enabled = !state.isLoading,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
+            modifier = Modifier.testTag("unlock.forgot").align(Alignment.CenterHorizontally),
         ) {
             Text(stringResource(Res.string.ui_forgot_password))
         }
@@ -301,6 +310,7 @@ private fun UnlockErrorBanner(
 ) {
     state.errorMessage?.let { message ->
         EditorialStatusBanner(
+        modifier = Modifier.testTag(if (state.isLockedOut) "unlock.cooldown" else "unlock.error"),
             icon = Icons.Default.Warning,
             title = stringResource(Res.string.ui_vault_locked),
             message = message.resolve(),
@@ -335,11 +345,12 @@ private fun UnlockInputRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SecureTextField(
+            revealModifier = Modifier.testTag("unlock.reveal"),
             value = state.password,
             onValueChange = {
                 onEvent(UnlockViewModel.UnlockEvent.OnPasswordChanged(it))
             },
-            modifier = Modifier.weight(1f).focusRequester(passwordFocusRequester),
+            modifier = Modifier.testTag("unlock.password").weight(1f).focusRequester(passwordFocusRequester),
             label = stringResource(Res.string.ui_master_password),
             enabled = !state.isLockedOut && !state.isLoading,
             imeAction = ImeAction.Done,
@@ -366,7 +377,7 @@ private fun BiometricUnlockButton(
     )
     OutlinedButton(
         onClick = { onEvent(UnlockViewModel.UnlockEvent.OnBiometricUnlockClick) },
-        modifier = Modifier.size(56.dp),
+        modifier = Modifier.testTag("unlock.biometric").size(56.dp),
         enabled = !state.isLoading,
         contentPadding = PaddingValues(0.dp),
     ) {

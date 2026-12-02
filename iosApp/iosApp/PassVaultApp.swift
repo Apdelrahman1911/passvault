@@ -270,20 +270,25 @@ private struct PrivacyRecoveryView: View {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
 
-            VStack(spacing: 16) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 36, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text("privacy_recovery_title")
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                Text("privacy_recovery_message")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("privacy_recovery_retry", action: onRetry)
-                    .buttonStyle(.borderedProminent)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Image(systemName: "lock.shield")
+                            .font(.system(size: 36, weight: .semibold))
+                            .accessibilityHidden(true)
+                        Text("privacy_recovery_title")
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                        Text("privacy_recovery_message")
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("privacy_recovery_retry", action: onRetry)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding(32)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                }
             }
-            .padding(32)
         }
     }
 }

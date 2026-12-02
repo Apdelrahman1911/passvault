@@ -306,9 +306,18 @@ class AttachmentRepositoryImpl(
 
     override suspend fun deleteCredentialAndAttachments(
         credentialId: String,
+        session: VaultSessionManager,
         deleteCredential: suspend () -> Unit,
     ) = withAttachmentOperation {
-        recoverInterruptedOperations()
+        session.withUnlockedSession {
+            if (credentialDao.exists(credentialId)) {
+                recoverInterruptedOperations()
+                deleteUnlocked(credentialId, deleteCredential)
+            }
+        }
+    }
+
+    private suspend fun deleteUnlocked(credentialId: String, deleteCredential: suspend () -> Unit) {
         val attachments = attachmentDao.getByCredential(credentialId)
         val managedPaths = attachments.mapNotNull { entity ->
             when (entity.requireStableStorageKind()) {

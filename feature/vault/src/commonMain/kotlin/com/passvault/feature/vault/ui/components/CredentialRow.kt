@@ -1,5 +1,6 @@
 package com.passvault.feature.vault.ui.components
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -117,7 +118,7 @@ private fun CredentialSupportingContent(credential: CredentialSummary.Decrypted)
 
 @Composable
 private fun CredentialFavoriteButton(isFavorite: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    IconButton(modifier = Modifier.testTag("vault.rowFavorite"), onClick = onClick) {
         Icon(
             imageVector = if (isFavorite) {
                 Icons.Default.Favorite

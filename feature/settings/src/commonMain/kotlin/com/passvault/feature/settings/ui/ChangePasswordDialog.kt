@@ -1,5 +1,7 @@
 package com.passvault.feature.settings.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +56,7 @@ internal fun ChangePasswordDialog(
     val newPasswordFocus = remember { FocusRequester() }
     val confirmPasswordFocus = remember { FocusRequester() }
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.changePassword"),
         onDismissRequest = { if (!isLoading) onDismiss() },
         title = { Text(stringResource(Res.string.ui_change_master_password)) },
         text = {
@@ -107,7 +110,11 @@ private fun ChangePasswordConfirmButton(
     canChange: Boolean,
     isLoading: Boolean,
 ) {
-    Button(onClick = onConfirm, enabled = canChange && !isLoading) {
+    Button(
+        modifier = Modifier.testTag("dialog.confirm"),
+        onClick = onConfirm,
+        enabled = canChange && !isLoading,
+    ) {
         if (isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(24.dp),
@@ -121,7 +128,7 @@ private fun ChangePasswordConfirmButton(
 
 @Composable
 private fun ChangePasswordDismissButton(onDismiss: () -> Unit, isLoading: Boolean) {
-    TextButton(onClick = onDismiss, enabled = !isLoading) {
+    TextButton(modifier = Modifier.testTag("dialog.cancel"), onClick = onDismiss, enabled = !isLoading) {
         Text(stringResource(Res.string.action_cancel))
     }
 }
@@ -134,10 +141,11 @@ private fun CurrentPasswordField(
     onNext: () -> Unit,
 ) {
     SecureTextField(
+        revealModifier = Modifier.testTag("settings.reveal"),
         value = value,
         onValueChange = onValueChange,
         label = stringResource(Res.string.ui_current_password),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("settings.current").fillMaxWidth(),
         enabled = enabled,
         imeAction = ImeAction.Next,
         keyboardActions = KeyboardActions(onNext = { onNext() }),
@@ -154,10 +162,11 @@ private fun NewPasswordField(
     onNext: () -> Unit,
 ) {
     SecureTextField(
+        revealModifier = Modifier.testTag("settings.reveal"),
         value = value,
         onValueChange = onValueChange,
         label = stringResource(Res.string.ui_new_password),
-        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+        modifier = Modifier.testTag("settings.new").fillMaxWidth().focusRequester(focusRequester),
         enabled = enabled,
         imeAction = ImeAction.Next,
         keyboardActions = KeyboardActions(onNext = { onNext() }),
@@ -193,10 +202,11 @@ private fun ConfirmPasswordField(
     onDone: () -> Unit,
 ) {
     SecureTextField(
+        revealModifier = Modifier.testTag("settings.reveal"),
         value = value,
         onValueChange = onValueChange,
         label = stringResource(Res.string.ui_confirm_new_password),
-        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+        modifier = Modifier.testTag("settings.confirm").fillMaxWidth().focusRequester(focusRequester),
         enabled = enabled,
         imeAction = ImeAction.Done,
         keyboardActions = KeyboardActions(onDone = { onDone() }),

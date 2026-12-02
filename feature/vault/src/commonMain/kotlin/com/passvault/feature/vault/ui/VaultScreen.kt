@@ -1,5 +1,6 @@
 package com.passvault.feature.vault.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -250,7 +251,7 @@ private fun VaultSearchHeader(
         placeholder = { Text(stringResource(Res.string.ui_search_credentials)) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
-            IconButton(onClick = onDismiss) {
+            IconButton(modifier = Modifier.testTag("vault.searchClose"), onClick = onDismiss) {
                 Icon(
                     Icons.Default.Close,
                     contentDescription = stringResource(Res.string.ui_close_search),
@@ -259,7 +260,7 @@ private fun VaultSearchHeader(
         },
         singleLine = true,
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = modifier,
+        modifier = modifier.testTag("vault.query"),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -295,29 +296,33 @@ private fun VaultHeaderActions(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     HeaderAction(
+        modifier = Modifier.testTag("vault.searchOpen"),
         icon = Icons.Default.Search,
         contentDescription = stringResource(Res.string.ui_search_credentials),
         onClick = { onEvent(VaultViewModel.VaultEvent.OnSearchClick) },
     )
     if (!compact) {
         HeaderAction(
+            modifier = Modifier.testTag("nav.generator"),
             icon = Icons.Default.Password,
             contentDescription = stringResource(Res.string.ui_password_generator),
             onClick = { onEvent(VaultViewModel.VaultEvent.OnGeneratorClick) },
         )
         HeaderAction(
+            modifier = Modifier.testTag("nav.twoFactor"),
             icon = Icons.Default.Key,
             contentDescription = stringResource(Res.string.ui_two_factor_codes),
             onClick = { onEvent(VaultViewModel.VaultEvent.OnTwoFactorCodesClick) },
         )
         HeaderAction(
+            modifier = Modifier.testTag("nav.settings"),
             icon = Icons.Default.Settings,
             contentDescription = stringResource(Res.string.action_settings),
             onClick = { onEvent(VaultViewModel.VaultEvent.OnSettingsClick) },
         )
         Button(
             onClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.testTag("vault.create").heightIn(min = 48.dp),
         ) {
             Icon(Icons.Default.Add, contentDescription = null)
             Text(
@@ -327,6 +332,7 @@ private fun VaultHeaderActions(
         }
     }
     HeaderAction(
+        modifier = Modifier.testTag("nav.lock"),
         icon = Icons.Default.Lock,
         contentDescription = stringResource(Res.string.ui_lock_vault),
         onClick = { onEvent(VaultViewModel.VaultEvent.OnLockClick) },
@@ -335,6 +341,7 @@ private fun VaultHeaderActions(
 
 @Composable
 private fun HeaderAction(
+    modifier: Modifier,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
@@ -344,7 +351,7 @@ private fun HeaderAction(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        IconButton(onClick = onClick) {
+        IconButton(modifier = modifier, onClick = onClick) {
             Icon(icon, contentDescription = contentDescription)
         }
     }
@@ -382,12 +389,14 @@ fun VaultActionDock(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DockAction(
+                    modifier = Modifier.testTag("nav.vault"),
                     icon = Icons.Default.Home,
                     contentDescription = stringResource(Res.string.ui_home),
                     selected = homeSelected,
                     onClick = onHomeClick,
                 )
                 DockAction(
+                    modifier = Modifier.testTag("nav.generator"),
                     icon = Icons.Default.Password,
                     contentDescription = stringResource(Res.string.ui_password_generator),
                     selected = generatorSelected,
@@ -395,12 +404,14 @@ fun VaultActionDock(
                 )
                 DockAddAction(onClick = onAddClick)
                 DockAction(
+                    modifier = Modifier.testTag("nav.twoFactor"),
                     icon = Icons.Default.Key,
                     contentDescription = stringResource(Res.string.ui_two_factor_codes),
                     selected = twoFactorCodesSelected,
                     onClick = onTwoFactorCodesClick,
                 )
                 DockAction(
+                    modifier = Modifier.testTag("nav.settings"),
                     icon = Icons.Default.Settings,
                     contentDescription = stringResource(Res.string.action_settings),
                     selected = settingsSelected,
@@ -415,7 +426,7 @@ fun VaultActionDock(
 private fun DockAddAction(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(ComponentSpacing.touchTargetMin),
+        modifier = Modifier.testTag("vault.create").size(ComponentSpacing.touchTargetMin),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.inverseOnSurface,
         contentColor = MaterialTheme.colorScheme.inverseSurface,
@@ -431,13 +442,14 @@ private fun DockAddAction(onClick: () -> Unit) {
 
 @Composable
 private fun DockAction(
+    modifier: Modifier,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .size(ComponentSpacing.touchTargetMin)
             .selectable(
                 selected = selected,

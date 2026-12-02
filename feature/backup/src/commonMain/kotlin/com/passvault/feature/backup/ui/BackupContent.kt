@@ -1,5 +1,6 @@
 package com.passvault.feature.backup.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.UiText
@@ -178,7 +179,7 @@ private fun FeedbackMessage(
             containerColor = container,
             contentColor = content,
         ),
-        modifier = Modifier
+        modifier = Modifier.testTag(if (success) "backup.success" else "backup.error")
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {

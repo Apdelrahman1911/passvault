@@ -119,8 +119,9 @@ class AndroidAttachmentFileStore(
                 ?: return@withContext Result.failure(IllegalStateException("The attachment picker is not ready"))
             request(PickerKind.IMPORT) { launcher.launch(arrayOf("*/*")) }
         }
-        return selected
-            .mapCatching { uri -> AndroidAttachmentSource(appContext, uri) }
+        return selected.mapCatching { uri ->
+            withContext(Dispatchers.IO) { AndroidAttachmentSource(appContext, uri) }
+        }
     }
 
     override suspend fun createOutput(

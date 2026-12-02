@@ -1,5 +1,7 @@
 package com.passvault.shared
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -53,7 +55,7 @@ internal fun DatabaseRecoveryState(
 ) {
     var showConfirmation by remember { mutableStateOf(false) }
     Column(
-        modifier = modifier
+        modifier = modifier.testTag("screen.bootstrap.recovery")
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -120,6 +122,7 @@ private fun ColumnScope.DatabaseRecoveryMessage(
         Spacer(modifier = Modifier.height(ComponentSpacing.md))
         Text(
             text = stringResource(Res.string.database_recovery_preserve_failed),
+            modifier = Modifier.testTag("bootstrap.preserveError"),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.error,
@@ -140,7 +143,7 @@ private fun ColumnScope.DatabaseRecoveryActions(
             onClick = onRequestConfirmation,
             enabled = !isPreserving,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("bootstrap.preserveReset").fillMaxWidth(),
         ) {
             if (isPreserving) {
                 CircularProgressIndicator(
@@ -157,7 +160,7 @@ private fun ColumnScope.DatabaseRecoveryActions(
     OutlinedButton(
         onClick = onRetry,
         enabled = !isPreserving,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("bootstrap.retry").fillMaxWidth(),
     ) {
         Text(stringResource(Res.string.action_retry))
     }
@@ -170,11 +173,13 @@ private fun DatabaseRecoveryConfirmation(
     onConfirm: () -> Unit,
 ) {
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.recovery"),
         onDismissRequest = { if (!isPreserving) onDismiss() },
         title = { Text(stringResource(Res.string.database_recovery_confirm_title)) },
         text = { Text(stringResource(Res.string.database_recovery_confirm_message)) },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
                 enabled = !isPreserving,
                 onClick = {
                     onDismiss()
@@ -186,6 +191,7 @@ private fun DatabaseRecoveryConfirmation(
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 enabled = !isPreserving,
                 onClick = onDismiss,
             ) {

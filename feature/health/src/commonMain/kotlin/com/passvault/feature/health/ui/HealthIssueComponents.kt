@@ -1,5 +1,7 @@
 package com.passvault.feature.health.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -70,6 +72,7 @@ internal fun WeakPasswordCard(
     onClick: () -> Unit,
 ) {
     Card(
+        modifier = Modifier.testTag("health.issueRow.${item.credentialId.value}"),
         onClick = onClick,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -113,6 +116,7 @@ internal fun WeakPasswordCard(
 @Composable
 internal fun DuplicateGroupCard(group: DuplicateGroup, onViewClick: () -> Unit) {
     Card(
+        modifier = Modifier.testTag("health.issueRow.${group.credentials.first().credentialId.value}"),
         onClick = onViewClick,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -152,6 +156,7 @@ internal fun DuplicateGroupCard(group: DuplicateGroup, onViewClick: () -> Unit) 
 @Composable
 internal fun OldPasswordCard(item: OldPasswordItem, onUpdateClick: () -> Unit) {
     Card(
+        modifier = Modifier.testTag("health.issueRow.${item.credentialId.value}"),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -200,6 +205,7 @@ internal fun DuplicateGroupDialog(
     onReviewFirst: () -> Unit,
 ) {
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.duplicateGroup"),
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.ui_shared_password)) },
         text = {
@@ -242,7 +248,9 @@ internal fun DuplicateGroupDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_close)) }
+            TextButton(modifier = Modifier.testTag("dialog.close"), onClick = onDismiss) {
+                Text(stringResource(Res.string.action_close))
+            }
         },
     )
 }
@@ -250,7 +258,7 @@ internal fun DuplicateGroupDialog(
 @Composable
 internal fun HealthEmptyState(title: String, message: String) {
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(ComponentSpacing.xl),
+        modifier = Modifier.testTag("health.empty").fillMaxWidth().heightIn(min = 320.dp).padding(ComponentSpacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -294,7 +302,9 @@ internal fun ErrorBanner(message: String, onRetry: () -> Unit) {
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            TextButton(onClick = onRetry) { Text(stringResource(Res.string.action_retry)) }
+            TextButton(modifier = Modifier.testTag("health.retry"), onClick = onRetry) {
+                Text(stringResource(Res.string.action_retry))
+            }
         }
     }
 }

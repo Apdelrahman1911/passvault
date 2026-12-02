@@ -1161,6 +1161,7 @@ compose.desktop {
                 "java.management",
                 "java.naming",
                 "java.sql",
+                "jdk.accessibility",
                 "jdk.unsupported",
             )
 

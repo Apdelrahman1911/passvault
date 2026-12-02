@@ -1,5 +1,6 @@
 package com.passvault.feature.generator.ui.components
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -114,7 +115,7 @@ private fun PasswordValue(
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.inverseOnSurface,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
+                modifier = Modifier.testTag("generator.output")
                     .fillMaxWidth()
                     .then(
                         if (visible || password.isEmpty()) {
@@ -147,7 +148,7 @@ private fun PasswordActions(
         FilledTonalButton(
             onClick = onCopy,
             enabled = passwordAvailable,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.testTag("generator.copy").weight(1f),
         ) {
             Icon(
                 imageVector = Icons.Default.ContentCopy,
@@ -160,7 +161,7 @@ private fun PasswordActions(
         FilledTonalButton(
             onClick = onVisibilityChange,
             enabled = passwordAvailable,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.testTag("generator.reveal").weight(1f),
         ) {
             val action = if (passwordVisible) Res.string.action_hide else Res.string.action_show
             Icon(
@@ -178,7 +179,7 @@ private fun PasswordActions(
         FilledTonalButton(
             onClick = onRefresh,
             enabled = !isGenerating,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("generator.regenerate").fillMaxWidth(),
         ) {
             Icon(
                 imageVector = Icons.Default.Refresh,

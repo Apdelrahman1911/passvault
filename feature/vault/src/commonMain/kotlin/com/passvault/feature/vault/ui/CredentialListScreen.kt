@@ -1,5 +1,7 @@
 package com.passvault.feature.vault.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -101,10 +103,12 @@ private fun NewFolderDialog(
 ) {
     val folderError = state.folderError?.resolve()
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.createFolder"),
         onDismissRequest = { onEvent(VaultViewModel.VaultEvent.OnDismissNewFolder) },
         title = { Text(stringResource(Res.string.ui_new_folder)) },
         text = {
             OutlinedTextField(
+                modifier = Modifier.testTag("vault.folder.name"),
                 value = state.newFolderName,
                 onValueChange = {
                     onEvent(VaultViewModel.VaultEvent.OnNewFolderNameChanged(it))
@@ -125,6 +129,7 @@ private fun NewFolderDialog(
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnDismissNewFolder) },
                 enabled = !state.isCreatingFolder,
             ) {
@@ -141,6 +146,7 @@ private fun DeleteFolderDialog(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteFolder"),
         onDismissRequest = { onEvent(VaultViewModel.VaultEvent.OnDismissDeleteFolder) },
         icon = { Icon(Icons.Default.Delete, contentDescription = null) },
         title = { Text(stringResource(Res.string.ui_delete_folder_title, folderName)) },
@@ -155,6 +161,7 @@ private fun DeleteFolderDialog(
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnDismissDeleteFolder) },
                 enabled = !isDeleting,
             ) {
@@ -171,7 +178,7 @@ private fun FolderDialogButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick, enabled = enabled) {
+    TextButton(modifier = Modifier.testTag("dialog.confirm"), onClick = onClick, enabled = enabled) {
         if (isWorking) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         } else {
@@ -227,11 +234,13 @@ private fun CompactFolderFilters(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     LazyRow(
+        modifier = Modifier.testTag("vault.folder.row"),
         contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         item {
             FolderFilterChip(
+                modifier = Modifier.testTag("vault.folder.all"),
                 label = stringResource(Res.string.ui_all_folders),
                 selected = state.selectedFolderId == null,
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null)) },
@@ -239,6 +248,7 @@ private fun CompactFolderFilters(
         }
         items(state.folders, key = { it.id.value }) { folder ->
             FolderFilterChip(
+                modifier = Modifier.testTag("vault.folder.row.${folder.id.value}"),
                 label = folder.name,
                 selected = state.selectedFolderId == folder.id,
                 onClick = {
@@ -256,6 +266,7 @@ private fun CompactFolderFilters(
         }
         item {
             AssistChip(
+                modifier = Modifier.testTag("vault.folder.add"),
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnNewFolderClick) },
                 label = { Text(stringResource(Res.string.ui_new_folder)) },
             )
@@ -264,8 +275,9 @@ private fun CompactFolderFilters(
 }
 
 @Composable
-private fun FolderFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun FolderFilterChip(modifier: Modifier, label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(
+        modifier = modifier,
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
@@ -275,6 +287,7 @@ private fun FolderFilterChip(label: String, selected: Boolean, onClick: () -> Un
 @Composable
 private fun SelectedFolderDeleteChip(onClick: () -> Unit) {
     AssistChip(
+        modifier = Modifier.testTag("vault.folder.delete"),
         onClick = onClick,
         label = { Text(stringResource(Res.string.ui_delete_folder)) },
         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
@@ -320,7 +333,7 @@ private fun CompactCredentialRows(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.testTag("vault.row").fillMaxSize(),
         contentPadding = PaddingValues(
             start = ComponentSpacing.screenHorizontal,
             top = Spacing.smMd,
@@ -340,7 +353,7 @@ private fun CompactCredentialRows(
                         VaultViewModel.VaultEvent.OnCredentialFavoriteClick(credential.id),
                     )
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.testTag("vault.row.${credential.id.value}").fillMaxWidth(),
             )
         }
     }
@@ -423,7 +436,7 @@ private fun AdaptiveCredentialRows(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.testTag("vault.row").fillMaxSize(),
         contentPadding = PaddingValues(
             horizontal = Spacing.lg,
             vertical = Spacing.smMd,
@@ -441,7 +454,7 @@ private fun AdaptiveCredentialRows(
                         VaultViewModel.VaultEvent.OnCredentialFavoriteClick(credential.id),
                     )
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.testTag("vault.row.${credential.id.value}").fillMaxWidth(),
             )
         }
     }
@@ -471,7 +484,9 @@ private fun EmptyState(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.padding(ComponentSpacing.screenHorizontal),
+        modifier = modifier
+            .testTag(if (hasCredentials) "vault.noResults" else "vault.empty")
+            .padding(ComponentSpacing.screenHorizontal),
         contentAlignment = Alignment.Center,
     ) {
         EditorialPanel(
@@ -541,14 +556,14 @@ private fun EmptyStateAction(
         if (hasCredentials) {
             OutlinedButton(
                 onClick = onClearFilters,
-                modifier = Modifier.heightIn(min = ComponentSpacing.touchTargetMin),
+                modifier = Modifier.testTag("vault.clearFilters").heightIn(min = ComponentSpacing.touchTargetMin),
             ) {
                 Text(stringResource(Res.string.ui_clear_filters))
             }
         } else {
             Button(
                 onClick = onAddClick,
-                modifier = Modifier.heightIn(min = ComponentSpacing.touchTargetMin),
+                modifier = Modifier.testTag("vault.create").heightIn(min = ComponentSpacing.touchTargetMin),
             ) {
                 Text(stringResource(Res.string.ui_add_credential))
             }

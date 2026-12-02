@@ -1,5 +1,6 @@
 package com.passvault.feature.onboarding.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -207,7 +208,7 @@ private fun WelcomeDetailsContent(
         )
         Button(
             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnGetStartedClick) },
-            modifier = Modifier
+            modifier = Modifier.testTag("onboard.next")
                 .fillMaxWidth()
                 .heightIn(min = 56.dp),
             shape = MaterialTheme.shapes.large,

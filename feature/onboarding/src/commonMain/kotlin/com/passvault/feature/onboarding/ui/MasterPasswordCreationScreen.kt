@@ -2,6 +2,7 @@
 
 package com.passvault.feature.onboarding.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
@@ -126,6 +127,7 @@ private fun MasterPasswordCreationScaffold(
                 title = {},
                 navigationIcon = {
                     IconButton(
+                        modifier = Modifier.testTag("nav.back"),
                         onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnBackClick) },
                     ) {
                         Icon(
@@ -252,7 +254,7 @@ private fun MasterPasswordInput(
     OutlinedTextField(
         value = state.masterPassword,
         onValueChange = onPasswordChanged,
-        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+        modifier = Modifier.testTag("onboard.password").fillMaxWidth().focusRequester(focusRequester),
         label = { Text(stringResource(Res.string.ui_master_password)) },
         placeholder = { Text(stringResource(Res.string.ui_use_a_unique_passphrase)) },
         visualTransformation = if (passwordVisible) {
@@ -267,7 +269,7 @@ private fun MasterPasswordInput(
         keyboardActions = KeyboardActions(onDone = { onSubmit() }),
         singleLine = true,
         trailingIcon = {
-            TextButton(onClick = onToggleVisibility) {
+            TextButton(modifier = Modifier.testTag("onboard.reveal"), onClick = onToggleVisibility) {
                 Text(
                     if (passwordVisible) {
                         stringResource(Res.string.action_hide)
@@ -297,7 +299,7 @@ private fun CreationContinueButton(
 ) {
     Button(
         onClick = onSubmit,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = Modifier.testTag("onboard.next").fillMaxWidth().heightIn(min = 56.dp),
         enabled = state.canContinueToConfirmation,
         shape = MaterialTheme.shapes.large,
     ) {
@@ -378,7 +380,7 @@ private fun RequirementItem(text: String, met: Boolean) {
         stringResource(Res.string.ui_requirement_not_met)
     }
     Row(
-        modifier = Modifier
+        modifier = Modifier.testTag("onboard.requirement")
             .padding(vertical = 2.dp)
             .semantics { stateDescription = requirementState },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
