@@ -49,6 +49,16 @@ class UI:
                 if substitution:
                     label = label.replace("%1$s", labels(self.language)[substitution])
                 from agent import ClientError
+                if os.environ["PV_ROW"] in ("android", "ios"):
+                    try:
+                        self.cmd("keyboard.dismiss")
+                        time.sleep(0.25)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "invalid_arguments"}:
+                            raise
+                    node = resolve(self.nodes(), key, self.language, role, literal, substitution)
+                    if node and (enabled is None or node.get("enabled") is enabled):
+                        return node
                 try:
                     self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
                 except ClientError as error:
@@ -88,26 +98,31 @@ class UI:
                     self.cmd("text.clear", **target)
                     field = self.wait(key, "textbox", enabled=True)
                     self.cmd("text.insert", **self.target(field), text=value, method="native")
-                elif row == "linux":
-                    # Java ATK Wrapper shifts reported bounds on Linux; focus semantically instead
-                    # of relying on scoped text.insert coordinate clicks.
-                    if not (field.get("properties") or {}).get("focused"):
-                        if (field.get("properties") or {}).get("clickable"):
-                            self.cmd("element.click", **target)
-                            time.sleep(0.15)
-                        else:
-                            focus_desktop_window(self)
-                            for _ in range(6):
-                                refreshed = resolve(self.nodes(), key, self.language, "textbox")
-                                if refreshed and (refreshed.get("properties") or {}).get("focused"):
-                                    break
-                                self.cmd("keyboard.press", keys=["tab"])
+                elif row == "android":
+                    self.cmd("text.insert", **target, text=value, replace=True)
+                else:
+                    # Focus the field first, then use unscoped text.insert + settle delay before
+                    # clearing the clipboard so async Ctrl+V / Cmd+V is never raced by clipboard.set("").
+                    if row == "linux":
+                        if not (field.get("properties") or {}).get("focused"):
+                            if (field.get("properties") or {}).get("clickable"):
+                                self.cmd("element.click", **target)
                                 time.sleep(0.15)
+                            else:
+                                focus_desktop_window(self)
+                                for _ in range(6):
+                                    refreshed = resolve(self.nodes(), key, self.language, "textbox")
+                                    if refreshed and (refreshed.get("properties") or {}).get("focused"):
+                                        break
+                                    self.cmd("keyboard.press", keys=["tab"])
+                                    time.sleep(0.15)
+                    elif not (field.get("properties") or {}).get("focused"):
+                        self.cmd("element.click", **target)
+                        time.sleep(0.18)
                     self.cmd("text.insert", text=value, replace=True)
+                    time.sleep(0.35)
                     if (field.get("properties") or {}).get("password"):
                         self.cmd("clipboard.set", text="")
-                else:
-                    self.cmd("text.insert", **target, text=value, replace=True)
                 return
             except ClientError as error:
                 if error.code == "stale_snapshot" and attempt < 2:
@@ -164,6 +179,7 @@ def exercise(client, completed, diag=None):
     ui.cmd("app.restart", id=app, timeout_ms=60000)
     ui.wait("ui_master_password", "textbox")
     focus_desktop_window(ui)
+    time.sleep(0.3)
     ui.absent(title)
     ui.fill("ui_master_password", master)
     ui.click("ui_unlock_vault")

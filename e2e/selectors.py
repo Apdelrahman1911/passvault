@@ -12,6 +12,7 @@ else:
 
     TAGS = {
         "ui_get_started": ("onboard.next",), "ui_continue": ("onboard.next", "onboard.finish"),
+        "ui_create_encrypted_vault": ("onboard.next",),
         "ui_master_password": ("onboard.password", "unlock.password"),
         "ui_confirm_password": ("onboard.confirmPassword",), "ui_unlock_vault": ("unlock.submit",),
         "ui_add_credential": ("vault.create",), "ui_title": ("credential.title",),
