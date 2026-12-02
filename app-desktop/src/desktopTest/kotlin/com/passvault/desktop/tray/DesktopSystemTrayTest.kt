@@ -64,6 +64,7 @@ class DesktopSystemTrayTest {
             onShow: () -> Unit,
             onLock: () -> Unit,
             onExit: () -> Unit,
+            onSearch: () -> Unit,
             image: Image,
         ): DesktopTrayIconHandle {
             installRanOnEventThread.set(SwingUtilities.isEventDispatchThread())
