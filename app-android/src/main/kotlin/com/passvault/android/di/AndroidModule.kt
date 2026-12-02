@@ -1,6 +1,9 @@
 package com.passvault.android.di
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import com.passvault.core.domain.repository.VaultRepository
+import com.passvault.android.widget.PassVaultQuickWidgetProvider
 import com.passvault.android.security.AndroidClipboardService
 import com.passvault.android.security.AndroidScreenshotProtection
 import com.passvault.android.security.AndroidBiometricKeyStore
@@ -34,7 +37,12 @@ import org.koin.dsl.module
 val androidModule = module {
 
     single<ScreenOffObserver> { AndroidScreenOffObserver(androidContext()) }
-    single { AndroidLifecycleLockCoordinator(get(), get(), get(), get(), get()) }
+    single {
+        val repository = get<VaultRepository>()
+        val scope = get<CoroutineScope>()
+        PassVaultQuickWidgetProvider.observe(androidContext(), repository, scope)
+        AndroidLifecycleLockCoordinator(repository, get(), scope, get(), get())
+    }
     single<AppSettingsStore> { AndroidAppSettingsStore(androidContext()) }
     single<AndroidBackupFileStore> { AndroidBackupFileStore(androidContext(), get()) }
     single<BackupFileStore> { get<AndroidBackupFileStore>() }

@@ -1,0 +1,58 @@
+name: Companion suites
+on:
+  pull_request:
+    paths:
+      - 'browser-extension/**'
+      - 'app-desktop/native-messaging/**'
+      - 'sync-server/**'
+      - 'test-fixtures/**'
+      - '.github/workflows/companion-suites.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: browser-extension
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run package
+  native-messaging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app-desktop/native-messaging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: node --test test/*.test.mjs
+      - run: bash -n installer/install.sh
+      - run: bash -n launcher/passvault-native-host
+  sync-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: sync-server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: npm test
+      - run: bash -n ops/backup.sh
+      - run: bash -n ops/upgrade.sh
+  golden-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: python3 -m unittest discover -s test-fixtures -p "test_*.py" -v

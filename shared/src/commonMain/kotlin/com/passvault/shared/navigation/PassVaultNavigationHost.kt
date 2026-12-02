@@ -47,6 +47,8 @@ import com.passvault.core.navigation.BackupRoute
 import com.passvault.core.navigation.ExternalNavigationDispatcher
 import com.passvault.core.navigation.ExternalNavigationParseResult
 import com.passvault.core.navigation.ExternalNavigationParser
+import com.passvault.core.navigation.ExternalNavigationIntent
+import com.passvault.core.navigation.NavigationMutation
 import com.passvault.core.navigation.GeneratorRoute
 import com.passvault.core.navigation.HealthRoute
 import com.passvault.core.navigation.NavigationRoot
@@ -621,7 +623,11 @@ private suspend fun applyPendingExternal(
     envelope: com.passvault.core.navigation.ExternalNavigationEnvelope,
 ) {
     if (validator.validateExternal(envelope.intent)) {
-        context.navigator.applyValidatedExternal(envelope).checkExpected()
+        val result = context.navigator.applyValidatedExternal(envelope)
+        result.checkExpected()
+        if (result == NavigationMutation.Applied && envelope.intent == ExternalNavigationIntent.Search) {
+            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnSearchClick)
+        }
     } else {
         context.navigator.rejectPendingExternal(envelope.deliveryId)
     }
