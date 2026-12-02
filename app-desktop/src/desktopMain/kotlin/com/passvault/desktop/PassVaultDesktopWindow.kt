@@ -31,6 +31,7 @@ import com.passvault.core.security.ClipboardService
 import com.passvault.core.security.VaultUiSecurityCoordinator
 import com.passvault.desktop.components.DesktopMenuBar
 import com.passvault.desktop.components.KeyboardShortcuts
+import com.passvault.desktop.quickaccess.QuickAccessController
 import com.passvault.desktop.security.DesktopWindowProtection
 import com.passvault.desktop.security.biometric.DesktopBiometricHost
 import com.passvault.desktop.tray.DesktopSystemTray
@@ -117,6 +118,7 @@ private fun desktopTrayStrings(): DesktopTrayStrings = DesktopTrayStrings(
     showApp = stringResource(Res.string.desktop_tray_show),
     lockVault = stringResource(Res.string.desktop_tray_lock),
     exit = stringResource(Res.string.desktop_tray_exit),
+    search = stringResource(Res.string.desktop_menu_search),
 )
 
 @Composable
@@ -146,6 +148,13 @@ private fun DesktopApplicationWindow(
             keyboardShortcuts.handleKeyEvent(event)
         },
     ) {
+        val owner = window
+        if (getOperatingSystem() != OperatingSystem.WINDOWS) {
+            LaunchedEffect(owner) {
+                val browser = GlobalContext.get().get<com.passvault.desktop.provider.DesktopBrowserProvider>()
+                runCatching { browser.listen(owner) }
+            }
+        }
         BindDesktopNativeWindow(windowProtection, systemTray, biometricHost)
         UpdateDesktopWindowTitle(sessionState, windowProtection)
         DesktopWindowMenu(
@@ -210,6 +219,26 @@ private fun rememberKeyboardShortcuts(
 }
 
 @Composable
+private fun rememberTrayQuickAccess(
+    windowProtection: DesktopWindowProtection,
+    state: () -> VaultSessionState,
+): QuickAccessController {
+    val dispatcher = remember { GlobalContext.get().get<AppCommandDispatcher>() }
+    val latestState by rememberUpdatedState(state)
+    val controller = remember(windowProtection, dispatcher) {
+        QuickAccessController(
+            windowProtection::restoreWindow,
+            { areDesktopSessionActionsEnabled(latestState()) },
+            { dispatcher.dispatch(AppCommand.SEARCH) },
+        )
+    }
+    LaunchedEffect(controller) {
+        runCatching { com.passvault.desktop.quickaccess.GlobalQuickAccessShortcut.listen(controller::open) }
+    }
+    return controller
+}
+
+@Composable
 private fun DesktopWindowEffects(
     focusRequester: FocusRequester,
     trayStrings: DesktopTrayStrings,
@@ -224,12 +253,14 @@ private fun DesktopWindowEffects(
     requestClose: () -> Unit,
 ) {
     val currentSessionState by rememberUpdatedState(sessionState)
+    val quickAccess = rememberTrayQuickAccess(windowProtection) { currentSessionState }
     BindBiometricPromptFocusPolicy(windowProtection, biometricHost)
     LaunchedEffect(focusRequester, trayStrings, systemTray, windowProtection, requestClose) {
         focusRequester.requestFocus()
         systemTray.setup(
             strings = trayStrings,
             onShow = windowProtection::restoreWindow,
+            onSearch = quickAccess::open,
             onLock = {
                 if (areDesktopSessionActionsEnabled(currentSessionState)) {
                     windowProtection.lock()
@@ -357,6 +388,9 @@ private fun FrameWindowScope.DesktopWindowMenu(
         onSettings = { commandDispatcher.dispatch(AppCommand.SETTINGS) },
         onLock = { if (canLock) windowProtection.lock() },
         onSearch = { commandDispatcher.dispatch(AppCommand.SEARCH) },
+        onPairBrowser = {
+            GlobalContext.get().get<com.passvault.desktop.provider.DesktopBrowserProvider>().configure(window)
+        },
         onToggleDarkMode = { commandDispatcher.dispatch(AppCommand.TOGGLE_THEME) },
         onToggleFullscreen = {
             windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {

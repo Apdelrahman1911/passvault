@@ -31,6 +31,7 @@ class DesktopSystemTray internal constructor(
     private var trayIcon: DesktopTrayIconHandle? = null
 
     // Callbacks
+    private var onSearchCallback: (() -> Unit)? = null
     private var onShowCallback: (() -> Unit)? = null
     private var onLockCallback: (() -> Unit)? = null
     private var onExitCallback: (() -> Unit)? = null
@@ -50,12 +51,14 @@ class DesktopSystemTray internal constructor(
         onShow: () -> Unit,
         onLock: () -> Unit,
         onExit: () -> Unit,
+        onSearch: () -> Unit = onShow,
     ) {
         eventThread.dispatch {
             if (!platform.isSupported()) {
                 logger.fine("System tray is not supported on this platform")
                 return@dispatch
             }
+            onSearchCallback = onSearch
             onShowCallback = onShow
             onLockCallback = onLock
             onExitCallback = onExit
@@ -63,6 +66,7 @@ class DesktopSystemTray internal constructor(
                 if (trayIcon == null) {
                     trayIcon = platform.install(
                         strings = strings,
+                        onSearch = { onSearchCallback?.invoke() },
                         onShow = { onShowCallback?.invoke() },
                         onLock = { onLockCallback?.invoke() },
                         onExit = { onExitCallback?.invoke() },
@@ -147,6 +151,7 @@ class DesktopSystemTray internal constructor(
     fun cleanup() {
         eventThread.dispatch {
             hideOnEventThread()
+            onSearchCallback = null
             onShowCallback = null
             onLockCallback = null
             onExitCallback = null
@@ -180,6 +185,7 @@ internal interface DesktopTrayPlatform {
         onShow: () -> Unit,
         onLock: () -> Unit,
         onExit: () -> Unit,
+        onSearch: () -> Unit,
         image: Image,
     ): DesktopTrayIconHandle
 }
@@ -192,9 +198,11 @@ private object AwtDesktopTrayPlatform : DesktopTrayPlatform {
         onShow: () -> Unit,
         onLock: () -> Unit,
         onExit: () -> Unit,
+        onSearch: () -> Unit,
         image: Image,
     ): DesktopTrayIconHandle {
         val popupMenu = PopupMenu().apply {
+            add(MenuItem(strings.search).apply { addActionListener { onSearch() } })
             add(MenuItem(strings.showApp).apply { addActionListener { onShow() } })
             addSeparator()
             add(MenuItem(strings.lockVault).apply { addActionListener { onLock() } })
@@ -218,4 +226,5 @@ data class DesktopTrayStrings(
     val showApp: String,
     val lockVault: String,
     val exit: String,
+    val search: String = showApp,
 )

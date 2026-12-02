@@ -42,6 +42,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <receiver android:name=".widget.PassVaultQuickWidgetProvider" android:exported="false">
             <intent-filter>
@@ -49,6 +50,29 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/passvault_widget_info" />
         </receiver>
+        <activity
+            android:name=".ShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+        <activity android:name=".autofill.ProviderAuthActivity" android:exported="false" />
+        <service
+            android:name=".autofill.PassVaultAutofillService"
+            android:enabled="@bool/supports_autofill"
+            android:exported="true"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter><action android:name="android.service.autofill.AutofillService" /></intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/autofill_service_config" />
+        </service>
+        <activity android:name=".credentials.CredentialOperationActivity" android:exported="false" />
+        <service
+            android:name=".credentials.PassVaultCredentialProviderService"
+            android:enabled="@bool/supports_provider"
+            android:exported="true"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            <intent-filter><action android:name="android.service.credentials.CredentialProviderService" /></intent-filter>
+            <meta-data android:name="android.credentials.provider" android:resource="@xml/provider" />
+        </service>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.attachment-files"

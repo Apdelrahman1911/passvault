@@ -23,6 +23,7 @@ fun FrameWindowScope.DesktopMenuBar(
     onSettings: () -> Unit,
     onLock: () -> Unit,
     onSearch: () -> Unit,
+    onPairBrowser: () -> Unit,
     onToggleDarkMode: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onGenerator: () -> Unit,
@@ -65,6 +66,9 @@ fun FrameWindowScope.DesktopMenuBar(
             mnemonic = 'T',
         ) {
             ToolsMenuItems(sessionActionsEnabled, onGenerator, onHealth, onClearClipboard)
+            if (com.passvault.desktop.getOperatingSystem() != com.passvault.desktop.OperatingSystem.WINDOWS) {
+                Item("Pair browser…", enabled = sessionActionsEnabled, onClick = onPairBrowser)
+            }
         }
         Menu(
             text = stringResource(Res.string.desktop_menu_help),
