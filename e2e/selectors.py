@@ -114,12 +114,20 @@ else:
             if typed or role in ("textbox", "slider"):
                 matches = list(typed.values())
         if not matches and role == "textbox" and not literal and key in PASSWORD_KEYS:
-            # ui-test-actions intentionally redacts name/label/text and children on password
-            # inputs across Windows JAB, Linux AT-SPI, and macOS AX.
+            # Desktop accessibility drivers redact name/text/id/children on password fields
+            # (Windows JAB and Linux AT-SPI set properties.password=True; macOS AX omits properties
+            # and emits an unnamed textfield/securetextfield). Never match nodes carrying a
+            # non-matching resource_id/accessibility_id (Android/iOS).
             matches = [
                 n for n in visible
                 if role_matches(n, role)
-                and (n.get("properties") or {}).get("password") is True
+                and not n.get("resource_id")
+                and not n.get("accessibility_id")
+                and not (n.get("name") or n.get("label"))
+                and (
+                    (n.get("properties") or {}).get("password") is True
+                    or str(n.get("role") or "").strip().lower() in ("securetextfield", "textfield", "password text")
+                )
             ]
             if len(matches) > 1 and key == "ui_password_optional":
                 # CredentialEditScreen renders Password (optional) above any secondary masked TOTP field.

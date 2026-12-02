@@ -58,6 +58,11 @@ class SelectorTests(unittest.TestCase):
     def test_redacted_password_textbox_and_role_aliases(self):
         pwd = {"id": "p1", "role": "password text", "name": "", "properties": {"password": True, "editable": True}}
         self.assertIs(resolve([pwd], "ui_master_password", "en", "textbox"), pwd)
+        mac_pwd = {"id": "m1", "role": "textfield", "name": "", "text": ""}
+        self.assertIs(resolve([mac_pwd], "ui_master_password", "en", "textbox"), mac_pwd)
+        android_other = {"id": "a1", "role": "textbox", "resource_id": "com.passvault:id/onboard.password",
+                         "properties": {"password": True, "editable": True}}
+        self.assertIsNone(resolve([android_other], "ui_confirm_password", "en", "textbox"))
         pwd2 = {"id": "p2", "role": "password text", "name": "", "bounds": {"x": 0, "y": 500, "width": 200, "height": 50},
                 "properties": {"password": True, "editable": True}}
         pwd1 = {**pwd, "bounds": {"x": 0, "y": 200, "width": 200, "height": 50}}
