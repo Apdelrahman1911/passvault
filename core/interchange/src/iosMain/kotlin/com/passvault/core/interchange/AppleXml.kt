@@ -1,0 +1,58 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+
+package com.passvault.core.interchange
+
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import platform.Foundation.NSData
+import platform.Foundation.NSXMLParser
+import platform.Foundation.NSXMLParserDelegateProtocol
+import platform.Foundation.create
+import platform.darwin.NSObject
+
+private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
+    val document = XmlNode("", emptyMap())
+    private val stack = ArrayDeque(listOf(document))
+    private var total = 0
+
+    override fun parser(parser: NSXMLParser, didStartElement: String, namespaceURI: String?,
+        qualifiedName: String?, attributes: Map<Any?, *>) {
+        if (stack.size > 64 || ++total > 100_000 || attributes.size > 256) {
+            parser.abortParsing()
+        } else {
+            val node = XmlNode(didStartElement, attributes.entries.associate { it.key as String to it.value as String })
+            stack.last().children.add(node)
+            stack.addLast(node)
+        }
+    }
+
+    override fun parser(parser: NSXMLParser, didEndElement: String, namespaceURI: String?, qualifiedName: String?) {
+        stack.removeLast()
+    }
+
+    override fun parser(parser: NSXMLParser, foundCharacters: String) {
+        val text = stack.last().text
+        if (text.length + foundCharacters.length > 1_048_576) parser.abortParsing() else text.append(foundCharacters)
+    }
+
+    override fun parser(parser: NSXMLParser, foundCDATA: NSData) {
+        val bytes = foundCDATA.toBytes()
+        parser(parser, foundCharacters = bytes.decodeToString(throwOnInvalidSequence = true))
+    }
+}
+
+internal actual fun xmlTree(text: String): XmlNode {
+    val bytes = text.encodeToByteArray()
+    require(bytes.isNotEmpty())
+    val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
+    val parser = NSXMLParser(data)
+    val delegate = XmlDelegate()
+    parser.delegate = delegate
+    parser.shouldResolveExternalEntities = false
+    require(parser.parse())
+    return delegate.document.children.single()
+}
+
+private fun NSData.toBytes() = ByteArray(length.toInt()).also { result ->
+    if (result.isNotEmpty()) result.usePinned { platform.posix.memcpy(it.addressOf(0), bytes, length) }
+}

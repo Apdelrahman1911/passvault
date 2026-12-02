@@ -42,6 +42,7 @@ include(
     ":core:designsystem",
     ":core:navigation",
     ":core:otp",
+    ":core:interchange",
     ":core:testing",
 
     ":feature:onboarding",

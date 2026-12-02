@@ -1,0 +1,246 @@
+{
+  "google/passwords.csv": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語"
+    }
+  ],
+  "apple/passwords.csv": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture"
+    }
+  ],
+  "onepassword/export.csv": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture"
+    }
+  ],
+  "generic/items.csv": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語"
+    }
+  ],
+  "generic/items.json": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد"
+    }
+  ],
+  "keepass/export.csv": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد"
+    }
+  ],
+  "bitwarden/export.csv": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/",
+        "https://account.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد",
+      "customFields": [
+        {
+          "name": "Reference",
+          "value": "pv_fixture_ref:1",
+          "hidden": false
+        }
+      ],
+      "favorite": false,
+      "reprompt": 0
+    }
+  ],
+  "bitwarden/export.json": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/",
+        "https://account.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد",
+      "customFields": [
+        {
+          "name": "Reference",
+          "value": "pv_fixture_ref:1",
+          "hidden": false
+        }
+      ],
+      "uriMatch": [
+        null,
+        null
+      ],
+      "sourceItemId": "b6428b96-6cdb-b076-a4ea-ed1fb6b4e90c",
+      "sourceFolderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb"
+    },
+    {
+      "type": "SecureNote",
+      "title": "Fixture note",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "folder": "Fixture مجلد",
+      "sourceItemId": "40aaf505-b212-bbe5-137a-afe748a03c2a",
+      "sourceFolderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb"
+    },
+    {
+      "type": "CreditCard",
+      "title": "Fixture card",
+      "folder": "Fixture مجلد",
+      "card": {
+        "cardholderName": "Fixture Person",
+        "brand": "Visa",
+        "number": "0000000000000000",
+        "expMonth": "12",
+        "expYear": "2030",
+        "code": "000"
+      },
+      "sourceItemId": "263d4139-2d48-4305-1684-481da0dc8a93",
+      "sourceFolderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb"
+    },
+    {
+      "type": "Identity",
+      "title": "Fixture identity",
+      "folder": "Fixture مجلد",
+      "identity": {
+        "firstName": "Fixture",
+        "lastName": "شخص",
+        "email": "fixture-user@example.test"
+      },
+      "sourceItemId": "ede58ba7-f809-613d-d19d-7c5769caa5b4",
+      "sourceFolderId": "7660f2ed-10a3-1abd-5281-8593cec62dfb"
+    }
+  ],
+  "onepassword/export.1pux": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "vault": "Fixture vault",
+      "state": "active",
+      "favoriteIndex": 0,
+      "createdAt": 1600000000,
+      "updatedAt": 1600000000,
+      "sourceAccountId": "nd2foq367ghpzysa7uie4mu5b4",
+      "sourceVaultId": "udnjrarldxorl6gc2slstwvasa",
+      "sourceItemId": "4uuhcnvowb3ivltlgpidqz43re",
+      "sections": [
+        {
+          "title": "Authentication",
+          "name": "auth",
+          "fields": [
+            {
+              "id": "otp",
+              "title": "OTP",
+              "value": {
+                "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture"
+              }
+            }
+          ]
+        }
+      ],
+      "sourceCategory": "001"
+    }
+  ],
+  "keepass/export.xml": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد"
+    }
+  ],
+  "keepass/export-v3.kdbx": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد"
+    }
+  ],
+  "keepass/export-v4.kdbx": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد"
+    }
+  ]
+}
