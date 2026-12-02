@@ -6,6 +6,7 @@ import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.UiText
 import com.passvault.core.designsystem.text.uiText
+import com.passvault.core.domain.model.CredentialType
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.CredentialSummary
 import com.passvault.core.domain.model.Folder
@@ -154,6 +155,7 @@ class VaultViewModel(
             VaultEvent.OnAddCredentialClick -> {
                 _effect.tryEmit(VaultEffect.NavigateToCredentialEdit(null))
             }
+            is VaultEvent.QuickAccess -> _state.update { it.copy(quickAccessOpen = event.open) }
             VaultEvent.OnSearchClick -> {
                 _state.update { it.copy(isSearchActive = true) }
             }
@@ -191,6 +193,7 @@ class VaultViewModel(
             VaultEvent.OnDismissError -> {
                 _state.update { it.copy(errorMessage = null, canRetryLoad = false) }
             }
+            is VaultEvent.CategorySelected -> updateFilters { it.copy(category = event.type) }
             is VaultEvent.OnFilterChanged -> {
                 updateFilters { it.copy(activeFilter = event.filter) }
             }
@@ -486,10 +489,12 @@ class VaultViewModel(
         val searchQuery: String = "",
         val selectedFolderId: FolderId? = null,
         val selectedTagId: TagId? = null,
+        val category: CredentialType? = null,
         val activeFilter: CredentialFilter = CredentialFilter.ALL,
         val sortOrder: SortOrder = SortOrder.LAST_USED,
         val errorMessage: UiText? = null,
         val canRetryLoad: Boolean = false,
+        val quickAccessOpen: Boolean = false,
         val isSearchActive: Boolean = false,
         val showNewFolderDialog: Boolean = false,
         val newFolderName: String = "",
@@ -515,9 +520,11 @@ class VaultViewModel(
         data class OnTagSelected(val tagId: String?) : VaultEvent
         data class OnCredentialClick(val credentialId: CredentialId) : VaultEvent
         data class OnCredentialFavoriteClick(val credentialId: CredentialId) : VaultEvent
+        data class CategorySelected(val type: CredentialType?) : VaultEvent
         data class OnFilterChanged(val filter: CredentialFilter) : VaultEvent
         data class OnSortChanged(val sortOrder: SortOrder) : VaultEvent
         data object OnAddCredentialClick : VaultEvent
+        data class QuickAccess(val open: Boolean) : VaultEvent
         data object OnSearchClick : VaultEvent
         data object OnSearchDismiss : VaultEvent
         data object OnSettingsClick : VaultEvent
@@ -571,7 +578,8 @@ private fun filterCredentials(
 ): List<CredentialSummary.Decrypted> {
     val query = state.searchQuery.takeIf(String::isNotBlank)?.lowercase()
     val matchingText = state.credentials.filter { credential ->
-        query == null || state.searchKeys[credential.id].orEmpty().any { query in it }
+        (state.category == null || credential.type::class == state.category::class) &&
+            (query == null || state.searchKeys[credential.id].orEmpty().any { query in it })
     }
     val matchingFolder = state.selectedFolderId?.let { folderId ->
         matchingText.filter { it.folderId == folderId }

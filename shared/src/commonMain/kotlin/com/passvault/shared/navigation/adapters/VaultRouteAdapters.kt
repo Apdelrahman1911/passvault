@@ -64,7 +64,7 @@ private fun VaultRootEntry(context: RouteAdapterContext, route: VaultRoute.Vault
                     context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnSearchDismiss)
             }
         },
-        blocksForwardNavigation = disposition == BackDisposition.HandleInPlace,
+        blocksForwardNavigation = state.showNewFolderDialog || state.folderPendingDeletion != null,
     )
     ObserveVaultEffects(context, token)
     VaultScreen(
@@ -94,12 +94,20 @@ private fun CredentialDetailEntry(context: RouteAdapterContext, route: VaultRout
         viewModel.loadCredential(CredentialId(route.credentialId))
     }
     DisposableEffect(viewModel) { onDispose { viewModel.clearForLock() } }
-    CredentialDetailScreen(
-        modifier = Modifier.testTag("screen.vault.credential-detail"),
-        state = state,
-        credentialId = CredentialId(route.credentialId),
-        onEvent = viewModel::onEvent,
-        onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
+    val vault by context.vaultViewModel.state.collectAsState()
+    ObserveVaultEffects(context, token)
+    com.passvault.feature.vault.ui.CredentialListScreen(
+        state = vault,
+        onEvent = context.vaultViewModel::onEvent,
+        detail = {
+            CredentialDetailScreen(
+                modifier = Modifier.testTag("screen.vault.credential-detail"),
+                state = state,
+                credentialId = CredentialId(route.credentialId),
+                onEvent = viewModel::onEvent,
+                onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
+            )
+        },
     )
 }
 
@@ -169,7 +177,12 @@ private fun ObserveVaultEffects(context: RouteAdapterContext, token: NavigationT
             if (!context.navigator.isCurrent(token)) return@collect
             when (effect) {
                 is VaultViewModel.VaultEffect.NavigateToCredentialDetail ->
-                    context.openCredential(effect.credentialId, token)
+                    if (token.route is VaultRoute.CredentialDetail) {
+                        if (!context.backCoordinator.canLeaveForForwardNavigation()) return@collect
+                        context.replaceCurrent(VaultRoute.CredentialDetail(effect.credentialId.value), token)
+                    } else {
+                        context.openCredential(effect.credentialId, token)
+                    }
                 is VaultViewModel.VaultEffect.NavigateToCredentialEdit -> {
                     val route = effect.credentialId?.let { id -> VaultRoute.CredentialEdit(id.value) }
                         ?: VaultRoute.CredentialCreate()

@@ -10,9 +10,9 @@ import kotlin.test.assertTrue
 
 class ThemeColorSchemeTest {
     @Test
-    fun darkThemeUsesPureBlackCanvasForEveryAccent() {
+    fun darkThemeUsesObsidianCanvasForEveryAccent() {
         PassVaultAccent.entries.forEach { accent ->
-            assertEquals(Color.Black, colorSchemeFor(darkTheme = true, accent = accent).background)
+            assertEquals(Color(0xFF0B0F17), colorSchemeFor(darkTheme = true, accent = accent).background)
         }
     }
 
@@ -38,6 +38,18 @@ class ThemeColorSchemeTest {
                     contrastRatio(scheme.primaryContainer, scheme.onPrimaryContainer) >= MIN_TEXT_CONTRAST,
                     "$accent container contrast is too low for darkTheme=$darkTheme",
                 )
+            }
+        }
+    }
+
+    @Test
+    fun surfaceAndActionContrastAcrossModes() {
+        for (dark in listOf(false, true)) for (high in listOf(false, true)) {
+            val s = colorSchemeFor(dark, PassVaultAccent.NEUTRAL, high)
+            val threshold = if (high) 7.0 else MIN_TEXT_CONTRAST
+            for ((fill, ink) in listOf(s.background to s.onBackground, s.surface to s.onSurface,
+                s.surfaceVariant to s.onSurfaceVariant, s.primary to s.onPrimary, s.secondary to s.onSecondary)) {
+                assertTrue(contrastRatio(fill, ink) >= threshold)
             }
         }
     }

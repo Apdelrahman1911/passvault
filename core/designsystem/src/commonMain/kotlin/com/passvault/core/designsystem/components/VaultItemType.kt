@@ -1,0 +1,44 @@
+package com.passvault.core.designsystem.components
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.CardMembership
+import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.passvault.core.designsystem.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
+enum class VaultItemType(val icon: ImageVector, val label: StringResource) {
+    Login(Icons.Default.Lock, Res.string.workspace_type_login),
+    Note(Icons.Default.Description, Res.string.workspace_type_note),
+    Card(Icons.Default.CreditCard, Res.string.workspace_type_card),
+    Bank(Icons.Default.AccountBalance, Res.string.workspace_type_bank),
+    Identity(Icons.Default.Person, Res.string.workspace_type_identity),
+    Passport(Icons.Default.Public, Res.string.workspace_type_passport),
+    Driver(Icons.Default.Badge, Res.string.workspace_type_driver),
+    Wifi(Icons.Default.Wifi, Res.string.workspace_type_wifi),
+    License(Icons.Default.ConfirmationNumber, Res.string.workspace_type_license),
+    Ssh(Icons.Default.Terminal, Res.string.workspace_type_ssh),
+    Api(Icons.Default.VpnKey, Res.string.workspace_type_api),
+    Database(Icons.Default.Storage, Res.string.workspace_type_database),
+    Wallet(Icons.Default.AccountBalanceWallet, Res.string.workspace_type_wallet),
+    Recovery(Icons.Default.GridView, Res.string.workspace_type_recovery),
+    Server(Icons.Default.Dns, Res.string.workspace_type_server),
+    Membership(Icons.Default.CardMembership, Res.string.workspace_type_membership),
+    Medical(Icons.Default.LocalHospital, Res.string.workspace_type_medical),
+    Custom(Icons.Default.Folder, Res.string.workspace_type_custom),
+}

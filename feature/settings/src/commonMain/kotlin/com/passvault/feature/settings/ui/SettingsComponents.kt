@@ -97,7 +97,7 @@ internal fun SettingsItem(
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = com.passvault.core.designsystem.theme.VaultShapes.Card,
         color = Color.Transparent,
     ) {
         ListItem(

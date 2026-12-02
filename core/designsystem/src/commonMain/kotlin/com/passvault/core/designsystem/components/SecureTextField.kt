@@ -78,6 +78,7 @@ fun SecureTextField(
     }
 
     OutlinedTextField(
+        textStyle = com.passvault.core.designsystem.theme.PassVaultTextStyles.SecureText,
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,

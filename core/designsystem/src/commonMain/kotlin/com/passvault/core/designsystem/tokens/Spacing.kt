@@ -117,12 +117,12 @@ object ComponentSpacing {
  */
 object Breakpoints {
     /**
-     * Medium width (tablet portrait, phone landscape) begins at 600dp.
+     * Medium width (tablet portrait, phone landscape) begins at 680dp.
      */
-    val mediumMin = 600.dp
+    val mediumMin = 680.dp
 
     /**
-     * Expanded width (tablet landscape, desktop) - 840dp and up.
+     * Expanded width (tablet landscape, desktop) - 1080dp and up.
      */
-    val expandedMin = 840.dp
+    val expandedMin = 1080.dp
 }

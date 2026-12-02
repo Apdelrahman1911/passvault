@@ -7,7 +7,8 @@ import org.jetbrains.compose.resources.stringResource
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import com.passvault.core.designsystem.components.ItemTypeBadge
+import com.passvault.core.designsystem.components.VaultItemType
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -139,19 +140,19 @@ private fun CredentialTypeIcon(
     type: CredentialType,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.size(40.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = credentialTypeIcon(type),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-        }
-    }
+    ItemTypeBadge(type.badgeType(), modifier)
+}
+
+internal fun CredentialType.badgeType(): VaultItemType = when (this) {
+    is CredentialType.Login -> VaultItemType.Login
+    is CredentialType.SecureNote -> VaultItemType.Note
+    is CredentialType.ApiKey -> VaultItemType.Api
+    is CredentialType.LicenseKey -> VaultItemType.License
+    is CredentialType.RecoveryCodes -> VaultItemType.Recovery
+    is CredentialType.WiFiCredential -> VaultItemType.Wifi
+    is CredentialType.Identity -> VaultItemType.Identity
+    is CredentialType.PaymentCard -> VaultItemType.Card
+    is CredentialType.Custom -> VaultItemType.Custom
 }
 
 @Composable

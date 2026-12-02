@@ -30,6 +30,7 @@ import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.action_retry
 import com.passvault.core.designsystem.generated.resources.error_state_message
 import com.passvault.core.designsystem.generated.resources.error_state_title
+import com.passvault.core.designsystem.tokens.LocalReducedMotion
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import org.jetbrains.compose.resources.stringResource
 
@@ -45,7 +46,7 @@ fun ErrorState(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(ComponentSpacing.xl)
-            .animateContentSize(),
+            .then(if (LocalReducedMotion.current) Modifier else Modifier.animateContentSize()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
