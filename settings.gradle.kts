@@ -33,6 +33,8 @@ rootProject.name = "passvault"
 include(
     ":app-android",
     ":app-desktop",
+    ":app-cli",
+    ":core:devtools",
     ":shared",
 
     ":core:domain",
