@@ -249,8 +249,10 @@ fun PassVaultAccent.previewColor(darkTheme: Boolean): Color = palette(darkTheme)
 internal fun colorSchemeFor(
     darkTheme: Boolean,
     accent: PassVaultAccent,
+    highContrast: Boolean = false,
 ): ColorScheme {
     val base = if (darkTheme) DarkColorScheme else LightColorScheme
+    if (highContrast) return highContrastScheme(base, darkTheme)
     val palette = accent.palette(darkTheme)
     return base.copy(
         primary = palette.primary,
@@ -285,13 +287,20 @@ val MaterialTheme.extendedColors: ExtendedColorScheme
 fun PassVaultTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accent: PassVaultAccent = PassVaultAccent.NEUTRAL,
+    highContrast: Boolean = false,
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     ConfigureSystemBarAppearance(darkTheme)
-    val colorScheme = colorSchemeFor(darkTheme, accent)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val motionScale = scope.coroutineContext[androidx.compose.ui.MotionDurationScale]
+    val instant = reducedMotion || motionScale?.scaleFactor == 0f
+    val colorScheme = colorSchemeFor(darkTheme, accent, highContrast)
     val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
 
     CompositionLocalProvider(
+        LocalPassVaultExtendedColors provides securityColors(darkTheme),
+        com.passvault.core.designsystem.tokens.LocalReducedMotion provides instant,
         LocalExtendedColors provides extendedColors
     ) {
         MaterialTheme(

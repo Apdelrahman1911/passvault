@@ -13,8 +13,8 @@ internal val PassVaultShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
 /**
@@ -24,12 +24,12 @@ object VaultShapes {
     /**
      * Cards and elevated surfaces - slightly rounded for security feel
      */
-    val Card = RoundedCornerShape(20.dp)
+    val Card = RoundedCornerShape(16.dp)
 
     /**
      * Dialogs and modals - more pronounced rounding
      */
-    val Dialog = RoundedCornerShape(28.dp)
+    val Dialog = RoundedCornerShape(24.dp)
 
     /**
      * Bottom sheets - top corners only
@@ -74,7 +74,7 @@ object VaultShapes {
     /**
      * Snackbar - minimal rounding
      */
-    val Snackbar = RoundedCornerShape(18.dp)
+    val Snackbar = RoundedCornerShape(12.dp)
 
     /**
      * Tooltip - small rounding
@@ -84,15 +84,20 @@ object VaultShapes {
     /**
      * Navigation rail/drawer
      */
-    val NavigationItem = RoundedCornerShape(18.dp)
+    val NavigationItem = RoundedCornerShape(12.dp)
 
     /**
      * Floating action button
      */
-    val Fab = RoundedCornerShape(18.dp)
+    val Fab = RoundedCornerShape(12.dp)
 
     /**
      * Extended FAB - pill shape
      */
     val ExtendedFab = RoundedCornerShape(50)
+}
+
+object VaultElevation {
+    val hairline = 1.dp
+    val flat = 0.dp
 }

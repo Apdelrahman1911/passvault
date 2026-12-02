@@ -225,8 +225,9 @@ private fun NavigationDisplay(
     val activeEntries = entryCollections.active(root, selected)
     val disposition = context.backCoordinator.effectiveDisposition(hostResumed)
     val visibleEntries = entriesAllowedByBackPolicy(activeEntries, disposition)
-    val transitions = remember(layoutDirection) {
-        platformNavigationTransitionSpecs(layoutDirection)
+    val reducedMotion = com.passvault.core.designsystem.tokens.LocalReducedMotion.current
+    val transitions = remember(layoutDirection, reducedMotion) {
+        platformNavigationTransitionSpecs(layoutDirection, reducedMotion)
     }
     val modifier = Modifier
         .fillMaxSize()
@@ -505,7 +506,7 @@ private fun applyUnlockedCommand(context: RouteAdapterContext, command: AppComma
                 resetStack = true,
                 token = token,
             ).checkExpected()
-            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnSearchClick)
+            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.QuickAccess(true))
         }
         AppCommand.GENERATOR -> openCommandTarget(context, TopLevelDestination.GENERATOR, token = token)
         AppCommand.HEALTH -> openCommandTarget(

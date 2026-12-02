@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -44,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.QuickAccessEntry
+import com.passvault.core.designsystem.components.QuickAccessPalette
 import com.passvault.core.designsystem.components.EditorialPageHeader
 import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.generated.resources.Res
@@ -63,8 +64,9 @@ fun VaultScreen(
     showActionDock: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    if (state.quickAccessOpen) VaultPalette(state, onEvent)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val compact = maxWidth < Breakpoints.expandedMin
+        val compact = maxWidth < Breakpoints.mediumMin
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
@@ -97,6 +99,23 @@ fun VaultScreen(
 }
 
 @Composable
+private fun VaultPalette(state: VaultViewModel.VaultState, onEvent: (VaultViewModel.VaultEvent) -> Unit) {
+    val commands = listOf(
+        Res.string.ui_add_credential to VaultViewModel.VaultEvent.OnAddCredentialClick,
+        Res.string.ui_lock_vault to VaultViewModel.VaultEvent.OnLockClick,
+        Res.string.action_settings to VaultViewModel.VaultEvent.OnSettingsClick,
+    ).mapIndexed { index, (label, event) ->
+        QuickAccessEntry("command:$index", stringResource(label)) { onEvent(event) }
+    }
+    val items = state.credentials.map { item ->
+        QuickAccessEntry("item:${item.id.value}", item.title) {
+            onEvent(VaultViewModel.VaultEvent.OnCredentialClick(item.id))
+        }
+    }
+    QuickAccessPalette(commands + items) { onEvent(VaultViewModel.VaultEvent.QuickAccess(false)) }
+}
+
+@Composable
 private fun VaultScreenContent(
     state: VaultViewModel.VaultState,
     compact: Boolean,
@@ -106,7 +125,7 @@ private fun VaultScreenContent(
     Column(modifier = modifier.fillMaxSize()) {
         VaultHeaderContainer(state, compact, onEvent)
         VaultErrorBanner(state, onEvent)
-        CredentialListContainer(state, compact, onEvent)
+        CredentialListContainer(state, onEvent)
     }
 }
 
@@ -196,7 +215,6 @@ private fun VaultErrorAction(
 @Composable
 private fun ColumnScope.CredentialListContainer(
     state: VaultViewModel.VaultState,
-    compact: Boolean,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     Box(
@@ -208,11 +226,7 @@ private fun ColumnScope.CredentialListContainer(
         CredentialListScreen(
             state = state,
             onEvent = onEvent,
-            modifier = Modifier
-                .widthIn(max = ComponentSpacing.contentMaxWidth)
-                .fillMaxWidth()
-                .fillMaxHeight(),
-            isCompact = compact,
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }
@@ -224,7 +238,7 @@ private fun VaultHeader(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (state.isSearchActive) {
+    if (compact && state.isSearchActive) {
         VaultSearchHeader(
             query = state.searchQuery,
             onQueryChanged = {
@@ -233,13 +247,40 @@ private fun VaultHeader(
             onDismiss = { onEvent(VaultViewModel.VaultEvent.OnSearchDismiss) },
             modifier = modifier,
         )
+    } else if (compact) {
+        CompactVaultHeader(onEvent, modifier)
     } else {
-        VaultEditorialHeader(state, compact, onEvent, modifier)
+        VaultEditorialHeader(state, onEvent, modifier)
     }
 }
 
 @Composable
-private fun VaultSearchHeader(
+private fun CompactVaultHeader(onEvent: (VaultViewModel.VaultEvent) -> Unit, modifier: Modifier) {
+    Row(
+        modifier, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Surface(
+            onClick = { onEvent(VaultViewModel.VaultEvent.OnSearchClick) },
+            modifier = Modifier.weight(1f).testTag("vault.searchOpen"), shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Row(Modifier.padding(Spacing.smMd), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Icon(Icons.Default.Search, null)
+                Text(stringResource(Res.string.ui_search_credentials))
+            }
+        }
+        HeaderAction(
+            modifier = Modifier.testTag("nav.lock"), icon = Icons.Default.Lock,
+            contentDescription = stringResource(Res.string.ui_lock_vault),
+            onClick = { onEvent(VaultViewModel.VaultEvent.OnLockClick) },
+        )
+    }
+}
+
+@Composable
+internal fun VaultSearchHeader(
     query: String,
     onQueryChanged: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -273,7 +314,6 @@ private fun VaultSearchHeader(
 @Composable
 private fun VaultEditorialHeader(
     state: VaultViewModel.VaultState,
-    compact: Boolean,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier,
 ) {
@@ -286,50 +326,41 @@ private fun VaultEditorialHeader(
             state.credentialCount,
         ),
         modifier = modifier,
-        actions = { VaultHeaderActions(compact, onEvent) },
+        actions = { VaultHeaderActions(onEvent) },
     )
 }
 
 @Composable
 private fun VaultHeaderActions(
-    compact: Boolean,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     HeaderAction(
-        modifier = Modifier.testTag("vault.searchOpen"),
-        icon = Icons.Default.Search,
-        contentDescription = stringResource(Res.string.ui_search_credentials),
-        onClick = { onEvent(VaultViewModel.VaultEvent.OnSearchClick) },
+        modifier = Modifier.testTag("nav.generator"),
+        icon = Icons.Default.Password,
+        contentDescription = stringResource(Res.string.ui_password_generator),
+        onClick = { onEvent(VaultViewModel.VaultEvent.OnGeneratorClick) },
     )
-    if (!compact) {
-        HeaderAction(
-            modifier = Modifier.testTag("nav.generator"),
-            icon = Icons.Default.Password,
-            contentDescription = stringResource(Res.string.ui_password_generator),
-            onClick = { onEvent(VaultViewModel.VaultEvent.OnGeneratorClick) },
+    HeaderAction(
+        modifier = Modifier.testTag("nav.twoFactor"),
+        icon = Icons.Default.Key,
+        contentDescription = stringResource(Res.string.ui_two_factor_codes),
+        onClick = { onEvent(VaultViewModel.VaultEvent.OnTwoFactorCodesClick) },
+    )
+    HeaderAction(
+        modifier = Modifier.testTag("nav.settings"),
+        icon = Icons.Default.Settings,
+        contentDescription = stringResource(Res.string.action_settings),
+        onClick = { onEvent(VaultViewModel.VaultEvent.OnSettingsClick) },
+    )
+    Button(
+        onClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
+        modifier = Modifier.testTag("vault.create").heightIn(min = 48.dp),
+    ) {
+        Icon(Icons.Default.Add, contentDescription = null)
+        Text(
+            stringResource(Res.string.ui_add_credential),
+            modifier = Modifier.padding(start = Spacing.sm),
         )
-        HeaderAction(
-            modifier = Modifier.testTag("nav.twoFactor"),
-            icon = Icons.Default.Key,
-            contentDescription = stringResource(Res.string.ui_two_factor_codes),
-            onClick = { onEvent(VaultViewModel.VaultEvent.OnTwoFactorCodesClick) },
-        )
-        HeaderAction(
-            modifier = Modifier.testTag("nav.settings"),
-            icon = Icons.Default.Settings,
-            contentDescription = stringResource(Res.string.action_settings),
-            onClick = { onEvent(VaultViewModel.VaultEvent.OnSettingsClick) },
-        )
-        Button(
-            onClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
-            modifier = Modifier.testTag("vault.create").heightIn(min = 48.dp),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Text(
-                stringResource(Res.string.ui_add_credential),
-                modifier = Modifier.padding(start = Spacing.sm),
-            )
-        }
     }
     HeaderAction(
         modifier = Modifier.testTag("nav.lock"),
@@ -424,12 +455,12 @@ fun VaultActionDock(
 
 @Composable
 private fun DockAddAction(onClick: () -> Unit) {
-    Surface(
+    androidx.compose.material3.FloatingActionButton(
         onClick = onClick,
         modifier = Modifier.testTag("vault.create").size(ComponentSpacing.touchTargetMin),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.inverseOnSurface,
-        contentColor = MaterialTheme.colorScheme.inverseSurface,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

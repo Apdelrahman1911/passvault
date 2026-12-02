@@ -60,6 +60,7 @@ fun DataSettingsScreen(
     onNavigateToImport: () -> Unit,
     onNavigateToBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
+    expansionLinks: @Composable () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     Scaffold(
@@ -68,6 +69,7 @@ fun DataSettingsScreen(
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             DataSettingsContent(
+                expansionLinks = expansionLinks,
                 state = state,
                 onExport = onNavigateToExport,
                 onImport = onNavigateToImport,
@@ -81,6 +83,7 @@ fun DataSettingsScreen(
 
 @Composable
 private fun DataSettingsContent(
+    expansionLinks: @Composable () -> Unit,
     state: SettingsViewModel.SettingsState,
     onExport: () -> Unit,
     onImport: () -> Unit,
@@ -134,6 +137,7 @@ private fun DataSettingsContent(
             actionModifier = Modifier.testTag("backup.center"),
             outlined = true,
         )
+        expansionLinks()
         VaultInfoCard(state)
         state.errorMessage?.let { SettingsError(it.resolve()) }
     }

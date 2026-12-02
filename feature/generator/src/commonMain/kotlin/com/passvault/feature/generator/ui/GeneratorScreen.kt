@@ -135,38 +135,58 @@ private fun GeneratorContent(
             title = stringResource(Res.string.ui_password_generator),
         )
         Spacer(modifier = Modifier.height(Spacing.lg))
-        GeneratorModeSelector(state.isPassphraseMode, onEvent)
-        Spacer(modifier = Modifier.height(24.dp))
-        PasswordDisplay(
-            password = state.generatedPassword,
-            isGenerating = state.isGenerating,
-            onCopy = { onEvent(GeneratorViewModel.GeneratorEvent.OnCopyClick) },
-            onRefresh = { onEvent(GeneratorViewModel.GeneratorEvent.OnGenerateClick) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        if (state.generatedPassword.isNotEmpty()) {
-            StrengthMeter(
-                strength = state.passwordStrength,
-                passwordLength = state.generatedPassword.codePointLength(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+        val aliases = remember {
+            UsernameAndRules { onEvent(GeneratorViewModel.GeneratorEvent.ApplyWebsiteRule(it)) }
         }
-        Spacer(modifier = Modifier.height(24.dp))
-        UseGeneratedPasswordButton(
-            enabled = state.generatedPassword.isNotEmpty(),
-            onClick = { onEvent(GeneratorViewModel.GeneratorEvent.OnUseClick) },
-        )
-        Spacer(modifier = Modifier.height(32.dp))
-        GeneratorOptionsPanel(
-            state = state,
-            onEvent = onEvent,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
+        LaunchedEffect(state.websiteRule) { aliases.syncApplied(state.websiteRule) }
+        val aliasMode = remember { androidx.compose.runtime.mutableStateOf(false) }
+        GeneratorModeSelector(state.isPassphraseMode, onEvent, aliasMode.value) { aliasMode.value = it }
+        if (aliasMode.value) {
+            UsernameAndRulesSection(aliases)
+            return@Column
+        }
+        PasswordModeContent(state, onEvent)
         PasswordHealthButton(onNavigateToHealth)
         Spacer(modifier = Modifier.height(16.dp))
     }
+}
+
+@Composable
+private fun PasswordModeContent(
+    state: GeneratorViewModel.GeneratorState,
+    onEvent: (GeneratorViewModel.GeneratorEvent) -> Unit,
+) {
+    Spacer(modifier = Modifier.height(24.dp))
+    PasswordDisplay(
+        password = state.generatedPassword,
+        isGenerating = state.isGenerating,
+        onCopy = { onEvent(GeneratorViewModel.GeneratorEvent.OnCopyClick) },
+        onRefresh = { onEvent(GeneratorViewModel.GeneratorEvent.OnGenerateClick) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(modifier = Modifier.height(16.dp))
+    if (state.generatedPassword.isNotEmpty()) {
+        StrengthMeter(
+            strength = state.passwordStrength,
+            passwordLength = state.generatedPassword.codePointLength(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Spacer(modifier = Modifier.height(24.dp))
+    UseGeneratedPasswordButton(
+        enabled = state.generatedPassword.isNotEmpty(),
+        onClick = { onEvent(GeneratorViewModel.GeneratorEvent.OnUseClick) },
+    )
+    Spacer(modifier = Modifier.height(32.dp))
+    if (!state.isPassphraseMode && state.websiteRule != null) {
+        Text(stringResource(Res.string.exp_rules) + " · " + state.websiteRule.domain)
+        Action(Res.string.exp_clear_rule) { onEvent(GeneratorViewModel.GeneratorEvent.ApplyWebsiteRule(null)) }
+    } else GeneratorOptionsPanel(
+        state = state,
+        onEvent = onEvent,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(modifier = Modifier.height(16.dp))
 }
 
 @Composable
@@ -207,32 +227,42 @@ private fun GeneratorBackBar(onNavigateBack: () -> Unit) {
 private fun GeneratorModeSelector(
     isPassphraseMode: Boolean,
     onEvent: (GeneratorViewModel.GeneratorEvent) -> Unit,
+    aliasMode: Boolean,
+    selectAlias: (Boolean) -> Unit,
 ) {
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         SegmentedButton(
             modifier = Modifier.testTag("generator.mode.password"),
-            selected = !isPassphraseMode,
+            selected = !aliasMode && !isPassphraseMode,
             onClick = {
+                selectAlias(false)
                 if (isPassphraseMode) {
                     onEvent(GeneratorViewModel.GeneratorEvent.OnPassphraseModeChanged)
                 }
             },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
         ) {
             Text(stringResource(Res.string.ui_password))
         }
         SegmentedButton(
             modifier = Modifier.testTag("generator.mode.passphrase"),
-            selected = isPassphraseMode,
+            selected = !aliasMode && isPassphraseMode,
             onClick = {
+                selectAlias(false)
                 if (!isPassphraseMode) {
                     onEvent(GeneratorViewModel.GeneratorEvent.OnPassphraseModeChanged)
                 }
             },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
         ) {
             Text(stringResource(Res.string.ui_passphrase))
         }
+        SegmentedButton(
+            selected = aliasMode,
+            onClick = { selectAlias(true) },
+            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+            modifier = Modifier.testTag("generator.mode.username"),
+        ) { Text(stringResource(Res.string.exp_username)) }
     }
 }
 

@@ -32,6 +32,7 @@ enum class PassVaultRouteKind {
     SETTINGS_SECURITY,
     SETTINGS_APPEARANCE,
     SETTINGS_DATA,
+    SETTINGS_EXPANSION,
     BACKUP_ROOT,
     BACKUP_IMPORT,
     BACKUP_EXPORT,
@@ -123,7 +124,14 @@ sealed interface SettingsRoute : PassVaultRoute {
     @Serializable
     @SerialName("settings.data")
     data object Data : SettingsRoute
+
+    @Serializable
+    @SerialName("settings.expansion")
+    data class Expansion(val page: ExpansionPage) : SettingsRoute
 }
+
+@Serializable
+enum class ExpansionPage { Migration, Sync, AdvancedSecurity, DeveloperTools }
 
 @Serializable
 sealed interface BackupRoute : PassVaultRoute {
@@ -159,6 +167,7 @@ internal val passVaultRouteExamples: List<PassVaultRoute>
         SettingsRoute.Security,
         SettingsRoute.Appearance,
         SettingsRoute.Data,
+        SettingsRoute.Expansion(ExpansionPage.Migration),
         BackupRoute.Backup,
         BackupRoute.Import,
         BackupRoute.Export,
@@ -181,6 +190,7 @@ fun PassVaultRoute.kind(): PassVaultRouteKind = when (this) {
     SettingsRoute.Settings -> PassVaultRouteKind.SETTINGS_ROOT
     SettingsRoute.Security -> PassVaultRouteKind.SETTINGS_SECURITY
     SettingsRoute.Appearance -> PassVaultRouteKind.SETTINGS_APPEARANCE
+    is SettingsRoute.Expansion -> PassVaultRouteKind.SETTINGS_EXPANSION
     SettingsRoute.Data -> PassVaultRouteKind.SETTINGS_DATA
     BackupRoute.Backup -> PassVaultRouteKind.BACKUP_ROOT
     BackupRoute.Import -> PassVaultRouteKind.BACKUP_IMPORT

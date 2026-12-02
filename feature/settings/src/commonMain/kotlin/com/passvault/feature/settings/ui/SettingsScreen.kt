@@ -62,6 +62,7 @@ fun SettingsScreen(
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     showBackButton: Boolean = true,
     modifier: Modifier = Modifier,
+    expansionLinks: @Composable () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val errorMessage = state.errorMessage?.resolve()
@@ -86,6 +87,7 @@ fun SettingsScreen(
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             SettingsContent(
+                expansionLinks = expansionLinks,
                 state = state,
                 onEvent = onEvent,
                 showBackButton = showBackButton,
@@ -98,6 +100,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsContent(
+    expansionLinks: @Composable () -> Unit,
     state: SettingsViewModel.SettingsState,
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     showBackButton: Boolean,
@@ -124,6 +127,7 @@ private fun SettingsContent(
         SecuritySection(state, onEvent)
         AppearanceSection(state, onEvent)
         DataSection(onEvent)
+        expansionLinks()
         AboutSection(state, onEvent)
         Spacer(modifier = Modifier.height(Spacing.xl))
         Text(

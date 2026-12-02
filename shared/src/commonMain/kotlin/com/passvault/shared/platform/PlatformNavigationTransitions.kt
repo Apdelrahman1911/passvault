@@ -1,6 +1,9 @@
 package com.passvault.shared.platform
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -69,7 +72,14 @@ internal data class PlatformNavigationTransitionSpecs(
 
 internal fun platformNavigationTransitionSpecs(
     layoutDirection: LayoutDirection,
-): PlatformNavigationTransitionSpecs = PlatformNavigationTransitionSpecs(
+    reducedMotion: Boolean = false,
+): PlatformNavigationTransitionSpecs = if (reducedMotion) {
+    PlatformNavigationTransitionSpecs(
+        forward = { EnterTransition.None togetherWith ExitTransition.None },
+        pop = { EnterTransition.None togetherWith ExitTransition.None },
+        predictivePop = { EnterTransition.None togetherWith ExitTransition.None },
+    )
+} else PlatformNavigationTransitionSpecs(
     forward = platformTransitionSpec(layoutDirection),
     pop = platformPopTransitionSpec(layoutDirection),
     predictivePop = platformPredictivePopTransitionSpec(layoutDirection),
