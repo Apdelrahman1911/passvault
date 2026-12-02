@@ -44,6 +44,7 @@ include(
     ":core:otp",
     ":core:interchange",
     ":core:passkeys",
+    ":core:sync",
     ":core:testing",
 
     ":feature:onboarding",
