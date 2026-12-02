@@ -98,6 +98,7 @@ interface CredentialReadQueries {
                summary_payload, summary_nonce,
                created_at, updated_at, last_used_at
         FROM credential_records
+        WHERE type != 'pv6:item'
         ORDER BY updated_at DESC
         """,
     )
@@ -105,6 +106,9 @@ interface CredentialReadQueries {
 
     @Query("SELECT EXISTS(SELECT 1 FROM credential_records WHERE id = :id)")
     suspend fun exists(id: String): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM credential_records WHERE id = :id AND type != 'pv6:item')")
+    suspend fun legacyExists(id: String): Boolean
 
     @Query("SELECT * FROM credential_records WHERE type = 'Login' ORDER BY updated_at ASC")
     suspend fun getLoginsForHealthAnalysis(): List<CredentialRecordEntity>
