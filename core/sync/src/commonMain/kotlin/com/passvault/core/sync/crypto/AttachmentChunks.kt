@@ -32,12 +32,13 @@ interface AttachmentChunkCache {
     suspend fun put(hash: String, bytes: ByteArray)
 }
 
-class AttachmentChunks(private val crypto: CryptoEngine) {
+class AttachmentChunks(private val crypto: CryptoEngine, private val maxTotalBytes: Int = 64 * SIZE) {
     private val keys = SyncKeyHierarchy(crypto)
 
     /** Staged ciphertext is reusable after interrupted transfers. */
     suspend fun stage(vaultId: String, epoch: Long, bytes: ByteArray,
         stageChunk: suspend (EncryptedSyncObject) -> Unit): AttachmentPlan {
+        require(bytes.size <= maxTotalBytes)
         val fileId = crypto.generateRandom(24).getOrThrow().toByteString().hex()
         val key = crypto.generateMasterKey().getOrThrow()
         val digests = mutableListOf<String>()
@@ -79,26 +80,37 @@ class AttachmentChunks(private val crypto: CryptoEngine) {
         }
 
     suspend fun download(plan: AttachmentPlan, fetch: suspend (String) -> ByteArray): ByteArray {
-        require(plan.length >= 0 && plan.chunks.size.toLong() == (plan.length.toLong() + SIZE - 1) / SIZE)
-        val result = ByteArray(plan.length)
-        for ((i, hash) in plan.chunks.withIndex()) {
-            val blob = EncryptedSyncObject(fetch(hash), hash)
-            val ctx = context(plan.vaultId, plan.epoch, plan.fileId, i, plan.length)
-            val plain = keys.decrypt(plan.fileKey, ctx, blob)
-            try {
-                val offset = i * SIZE
-                require(plain.size == minOf(SIZE, result.size - offset))
-                plain.copyInto(result, offset)
-            } finally {
-                plain.fill(0)
+        require(plan.length in 0..maxTotalBytes)
+        require(plan.chunks.size.toLong() == (plan.length.toLong() + SIZE - 1) / SIZE)
+        val verified = mutableListOf<ByteArray>()
+        try {
+            for ((i, hash) in plan.chunks.withIndex()) {
+                val expected = minOf(SIZE, plan.length - i * SIZE)
+                val wire = fetch(hash)
+                require(wire.size <= expected + MAX_WIRE_OVERHEAD)
+                val ctx = context(plan.vaultId, plan.epoch, plan.fileId, i, plan.length)
+                val plain = keys.decrypt(plan.fileKey, ctx, EncryptedSyncObject(wire, hash))
+                verified.add(plain)
+                require(plain.size == expected)
             }
+            val result = ByteArray(plan.length)
+            verified.forEachIndexed { i, bytes -> bytes.copyInto(result, i * SIZE) }
+            if (result.digest() != plan.plaintextDigest) {
+                result.fill(0)
+                throw IllegalArgumentException("Attachment digest mismatch")
+            }
+            return result
+        } finally {
+            verified.forEach { it.fill(0) }
         }
-        require(result.digest() == plan.plaintextDigest)
-        return result
     }
 
     private fun context(vault: String, epoch: Long, id: String, index: Int, length: Int) =
         ObjectContext(vault, "${id}_${index}_$length", epoch, SyncDeltaOperation.ATTACHMENT_CHUNK)
 
-    companion object { const val SIZE = 1_048_576 }
+    companion object {
+        const val SIZE = 1_048_576
+        // Nonce, version marker, AEAD tag and optional legacy duplicate tag.
+        private const val MAX_WIRE_OVERHEAD = 24 + 4 + 16 + 16
+    }
 }

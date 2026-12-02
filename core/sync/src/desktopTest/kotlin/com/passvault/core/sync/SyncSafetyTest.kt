@@ -60,6 +60,15 @@ class SyncSafetyTest {
         assertEquals(setOf("first", "second"), result.items.keys)
     }
 
+    @Test fun oversizedAttachmentIsRejectedBeforeFetchingChunks() = runTest {
+        val input = byteArrayOf(1, 2)
+        val plan = AttachmentChunks(f.crypto).stage("vault", 1, input) {}
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            AttachmentChunks(f.crypto, maxTotalBytes = 1).download(plan) { error("Unexpected fetch") }
+        }
+        Unit
+    }
+
     @Test fun resumedDownloadReusesOnlyVerifiedChunks() = runTest {
         val chunks = AttachmentChunks(f.crypto)
         val input = ByteArray(AttachmentChunks.SIZE + 1) { 7 }
