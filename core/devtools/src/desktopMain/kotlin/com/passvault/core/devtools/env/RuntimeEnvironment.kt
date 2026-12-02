@@ -21,7 +21,7 @@ class RuntimeEnvironment(
     private val resolve: (FieldRef) -> CharArray,
     private val approve: (List<String>, Map<String, FieldRef>) -> Boolean,
 ) {
-    fun run(command: List<String>, mappings: List<String>, mask: Boolean, output: OutputStream): Int {
+    fun run(command: List<String>, mappings: List<String>, mask: Boolean = true, output: OutputStream): Int {
         require(command.isNotEmpty() && Path.of(command.first()).isAbsolute() && mappings.size in 1..128)
         val fields = mappings.associate {
             val name = it.substringBefore('=')

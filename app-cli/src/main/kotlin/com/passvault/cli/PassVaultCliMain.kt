@@ -142,20 +142,28 @@ class PassVaultCli(
         require(separator > 0)
         val options = args.take(separator)
         val mappings = mutableListOf<String>()
-        val pairs = options.filterNot { it == "--mask-secrets" }.chunked(2)
-        for (pair in pairs) {
-            require(pair.size == 2)
-            when (pair.first()) {
-                "--env" -> mappings.add(pair.last())
-                "--env-file" -> Files.newInputStream(Path.of(pair.last())).use {
+        val iterator = options.iterator()
+        fun nextValue(): String {
+            require(iterator.hasNext())
+            return iterator.next()
+        }
+        var allowRaw = false
+        var explicitMask = false
+        while (iterator.hasNext()) {
+            when (iterator.next()) {
+                "--mask-secrets" -> explicitMask = true
+                "--allow-raw-secret-output" -> allowRaw = true
+                "--env" -> mappings.add(nextValue())
+                "--env-file" -> Files.newInputStream(Path.of(nextValue())).use {
                     val lines = boundedInput(it).lines()
                     mappings.addAll(lines.filter { line -> line.isNotBlank() && !line.startsWith("#") })
                 }
                 else -> throw IllegalArgumentException("unknown option")
             }
         }
+        require(!(explicitMask && allowRaw))
         return RuntimeEnvironment(vault::resolve, vault::approve)
-            .run(args.drop(separator + 1), mappings, "--mask-secrets" in options, output)
+            .run(args.drop(separator + 1), mappings, !allowRaw, output)
     }
 
     private fun generate(args: List<String>, json: Boolean): Int {
