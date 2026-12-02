@@ -2,6 +2,7 @@ package com.passvault.shared.navigation.adapters
 
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import com.passvault.core.navigation.ExpansionPage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,6 +32,7 @@ internal val settingsRouteAdapterKinds = setOf(
     PassVaultRouteKind.SETTINGS_SECURITY,
     PassVaultRouteKind.SETTINGS_APPEARANCE,
     PassVaultRouteKind.SETTINGS_DATA,
+    PassVaultRouteKind.SETTINGS_EXPANSION,
     PassVaultRouteKind.BACKUP_ROOT,
     PassVaultRouteKind.BACKUP_EXPORT,
     PassVaultRouteKind.BACKUP_IMPORT,
@@ -40,6 +42,7 @@ internal fun EntryProviderScope<PassVaultRoute>.settingsRouteAdapters(context: R
     entry<SettingsRoute.Settings> { route -> SettingsRootEntry(context, route) }
     entry<SettingsRoute.Security> { route -> SecurityEntry(context, route) }
     entry<SettingsRoute.Appearance> { route -> AppearanceEntry(context, route) }
+    entry<SettingsRoute.Expansion> { route -> ExpansionEntry(context, route) }
     entry<SettingsRoute.Data> { route -> DataEntry(context, route) }
     entry<BackupRoute.Backup> { route -> BackupEntry(context, route) }
     entry<BackupRoute.Export> { route -> ExportEntry(context, route) }
@@ -53,6 +56,10 @@ private fun SettingsRootEntry(context: RouteAdapterContext, route: SettingsRoute
     RegisterSettingsBack(context, token, state)
     SettingsScreen(
         modifier = Modifier.testTag("screen.settings.root"),
+        expansionLinks = {
+            ExpansionLink(ExpansionPage.Sync) { context.push(SettingsRoute.Expansion(it), token) }
+            ExpansionLink(ExpansionPage.DeveloperTools) { context.push(SettingsRoute.Expansion(it), token) }
+        },
         state = state,
         onEvent = context.settingsViewModel::onEvent,
         showBackButton = false,
@@ -66,6 +73,9 @@ private fun SecurityEntry(context: RouteAdapterContext, route: SettingsRoute.Sec
     RegisterSettingsBack(context, token, state)
     SecuritySettingsScreen(
         modifier = Modifier.testTag("screen.settings.security"),
+        expansionLinks = {
+            ExpansionLink(ExpansionPage.AdvancedSecurity) { context.push(SettingsRoute.Expansion(it), token) }
+        },
         state = state,
         onEvent = context.settingsViewModel::onEvent,
     )
@@ -90,6 +100,9 @@ private fun DataEntry(context: RouteAdapterContext, route: SettingsRoute.Data) {
     RegisterSettingsBack(context, token, state)
     DataSettingsScreen(
         modifier = Modifier.testTag("screen.settings.data"),
+        expansionLinks = {
+            ExpansionLink(ExpansionPage.Migration) { context.push(SettingsRoute.Expansion(it), token) }
+        },
         viewModel = context.settingsViewModel,
         onNavigateBack = { context.backCoordinator.requestBack() },
         onNavigateToExport = { context.push(BackupRoute.Export, token) },

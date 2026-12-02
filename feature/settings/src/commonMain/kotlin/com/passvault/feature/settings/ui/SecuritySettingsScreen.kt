@@ -72,6 +72,7 @@ fun SecuritySettingsScreen(
     state: SettingsViewModel.SettingsState,
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     modifier: Modifier = Modifier,
+    expansionLinks: @Composable () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessage = state.statusMessage?.resolve()
@@ -88,6 +89,7 @@ fun SecuritySettingsScreen(
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             SecuritySettingsContent(
+                expansionLinks = expansionLinks,
                 state = state,
                 onEvent = onEvent,
                 modifier = Modifier.scaffoldVerticalScroll(rememberScrollState(), paddingValues),
@@ -99,6 +101,7 @@ fun SecuritySettingsScreen(
 
 @Composable
 private fun SecuritySettingsContent(
+    expansionLinks: @Composable () -> Unit,
     state: SettingsViewModel.SettingsState,
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     modifier: Modifier = Modifier,
@@ -125,6 +128,7 @@ private fun SecuritySettingsContent(
         BiometricCard(state, onEvent)
         AutoLockCard(state.autoLockTimeoutMinutes, onEvent)
         ClipboardCard(state.clipboardClearSeconds, onEvent)
+        expansionLinks()
         SecurityTips()
     }
 }

@@ -50,6 +50,12 @@ class GeneratorViewModel(
 
     fun onEvent(event: GeneratorEvent) {
         when (event) {
+            is GeneratorEvent.ApplyWebsiteRule -> {
+                if (event.rule == null || event.rule.valid) {
+                    _state.update { it.copy(websiteRule = event.rule, isPassphraseMode = false) }
+                    generatePassword()
+                }
+            }
             is PasswordOptionEvent -> updatePasswordOptions(event)
             is PassphraseOptionEvent -> updatePassphraseOptions(event)
             GeneratorEvent.OnGenerateClick -> generateCurrentMode()
@@ -115,7 +121,7 @@ class GeneratorViewModel(
         clearGeneratedOutput()
         generationJob = viewModelScope.launch {
             val currentState = _state.value
-            if (!currentState.hasSelectedCharacterSet()) {
+            if (currentState.websiteRule == null && !currentState.hasSelectedCharacterSet()) {
                 _state.update {
                     it.copy(
                         isGenerating = false,
@@ -126,7 +132,8 @@ class GeneratorViewModel(
             }
 
             try {
-                val password = passwordGenerator.generate(currentState.toGenerationOptions()).getOrThrow()
+                val password = currentState.websiteRule?.generate(currentState.length, ::secureRandomIndex)
+                    ?: passwordGenerator.generate(currentState.toGenerationOptions()).getOrThrow()
                 currentCoroutineContext().ensureActive()
                 _state.update {
                     it.copy(
@@ -242,6 +249,7 @@ class GeneratorViewModel(
     }
 
     data class GeneratorState(
+        val websiteRule: WebsiteRule? = null,
         val length: Int = 16,
         val includeUppercase: Boolean = true,
         val includeLowercase: Boolean = true,
@@ -259,6 +267,7 @@ class GeneratorViewModel(
     )
 
     sealed interface GeneratorEvent {
+        data class ApplyWebsiteRule(val rule: WebsiteRule?) : GeneratorEvent
         data class OnLengthChanged(val length: Int) : PasswordOptionEvent
         data class OnIncludeUppercaseChanged(val include: Boolean) : PasswordOptionEvent
         data class OnIncludeLowercaseChanged(val include: Boolean) : PasswordOptionEvent
