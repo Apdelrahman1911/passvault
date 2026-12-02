@@ -19,6 +19,7 @@ data class RawExternalNavigationInput(
 
 sealed interface ExternalNavigationIntent {
     data class Credential(val credentialId: String) : ExternalNavigationIntent
+    data object Search : ExternalNavigationIntent
     data object Generator : ExternalNavigationIntent
     data object Health : ExternalNavigationIntent
     data object TwoFactorCodes : ExternalNavigationIntent
@@ -94,6 +95,7 @@ object ExternalNavigationParser {
     private const val MAX_DELIVERY_ID_LENGTH = 128
 
     private val STATIC_DESTINATIONS = mapOf(
+        listOf("search") to ExternalNavigationIntent.Search,
         listOf("generator") to ExternalNavigationIntent.Generator,
         listOf("health") to ExternalNavigationIntent.Health,
         listOf("two-factor") to ExternalNavigationIntent.TwoFactorCodes,
