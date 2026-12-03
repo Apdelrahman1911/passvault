@@ -13,7 +13,6 @@ import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
-import platform.Foundation.NSObject
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLSession
@@ -22,8 +21,10 @@ import platform.Foundation.NSURLSessionDataDelegateProtocol
 import platform.Foundation.NSURLSessionDataTask
 import platform.Foundation.NSURLSessionTask
 import platform.Foundation.create
-import platform.Foundation.dataTaskWithRequest
+import platform.Foundation.setHTTPBody
+import platform.Foundation.setHTTPMethod
 import platform.Foundation.setValue
+import platform.darwin.NSObject
 import platform.posix.memcpy
 
 internal actual fun expansionHttpClient(): SyncHttpClient = SyncHttpClient(IosExpansionHttp::execute)
@@ -33,10 +34,10 @@ private object IosExpansionHttp {
         val url = requireNotNull(NSURL.URLWithString(request.url))
         require(url.scheme == "https")
         val native = NSMutableURLRequest.requestWithURL(url).apply {
-            HTTPMethod = request.method
+            setHTTPMethod(request.method)
             request.headers.forEach { (header, value) -> setValue(value, forHTTPHeaderField = header) }
             request.body?.takeIf { it.isNotEmpty() }?.let { body ->
-                HTTPBody = body.usePinned { NSData.create(bytes = it.addressOf(0), length = body.size.toULong()) }
+                setHTTPBody(body.usePinned { NSData.create(bytes = it.addressOf(0), length = body.size.toULong()) })
             }
         }
         val configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration.apply {

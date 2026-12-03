@@ -12,7 +12,6 @@ import platform.CoreCrypto.CC_SHA1
 import platform.Foundation.NSData
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
-import platform.Foundation.NSObject
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLSession
@@ -21,6 +20,7 @@ import platform.Foundation.NSURLSessionTask
 import platform.Foundation.NSURLSessionTaskDelegateProtocol
 import platform.Foundation.dataTaskWithRequest
 import platform.Foundation.setValue
+import platform.darwin.NSObject
 import platform.posix.memcpy
 
 actual fun platformBreachLookup(): BreachLookup? =

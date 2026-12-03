@@ -332,7 +332,7 @@ class UI:
                             continue
                 return
             except ClientError as error:
-                if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
+                if (error.code in {"stale_snapshot", "element_not_actionable"} or row == "windows") and attempt < 2:
                     if row in ("android", "ios"):
                         try:
                             self.dismiss_mobile_keyboard()
@@ -345,6 +345,9 @@ class UI:
                                 self.cmd("element.scroll", direction="down", distance=0.35)
                             except ClientError:
                                 pass
+                        time.sleep(0.35)
+                    elif row == "windows":
+                        focus_desktop_window(self)
                         time.sleep(0.35)
                     else:
                         time.sleep(0.15)
@@ -453,7 +456,19 @@ def wait_clipboard(ui, predicate, timeout=5.0):
 
 def open_credential_detail(ui, title, username):
     for attempt in range(3):
-        ui.click(title, literal=True, unique=False)
+        node = ui.wait(title, role="button", enabled=True, literal=True, unique=False)
+        if attempt == 0 or os.environ["PV_ROW"] != "linux":
+            ui.cmd("element.click", **ui.target(node))
+        else:
+            bounds = node.get("bounds") or {}
+            if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                ui.cmd(
+                    "pointer.click",
+                    x=int(bounds["x"] + max(16, bounds["width"] // 3)),
+                    y=int(bounds["y"] + bounds["height"] // 2),
+                )
+            else:
+                ui.cmd("element.click", **ui.target(node))
         if ui.optional("ui_edit_credential", role="button"):
             ui.wait(username, literal=True, unique=False)
             return

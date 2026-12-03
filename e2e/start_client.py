@@ -49,7 +49,8 @@ def drive():
     except Exception as exc:
         if evidence.active is not None:
             evidence.finish("fail")
-        diag.append(f"error={type(exc).__name__}")
+        code = getattr(exc, "code", None)
+        diag.append(f"error={type(exc).__name__}" + (f":{code}" if code else ""))
         raise
     finally:
         try:
