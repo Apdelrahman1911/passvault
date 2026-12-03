@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -119,6 +118,7 @@ private fun CredentialEditContent(
 ) {
     Scaffold(
         modifier = modifier,
+        topBar = { CredentialEditTopBar(state, onEvent) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(
@@ -139,7 +139,6 @@ private fun CredentialEditContent(
                     ),
                 verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
             ) {
-                CredentialEditTopBar(state, onEvent)
                 CredentialEditHeader(state)
                 typeSelector()
                 CredentialFormPanel(state, onEvent)
@@ -157,7 +156,6 @@ private fun CredentialEditTopBar(
 ) {
     TopAppBar(
         title = {},
-        windowInsets = WindowInsets(0, 0, 0, 0),
         navigationIcon = {
             IconButton(
                 modifier = Modifier.testTag("nav.back"),

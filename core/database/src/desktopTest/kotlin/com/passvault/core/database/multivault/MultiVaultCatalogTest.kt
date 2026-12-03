@@ -11,6 +11,7 @@ import com.passvault.core.database.backup.BackupContentSource
 import com.passvault.core.database.VaultDatabase
 import com.passvault.core.database.repository.VaultRepositoryImpl
 import com.passvault.core.domain.model.CredentialId
+import com.passvault.core.domain.model.MasterPasswordPolicy
 import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.item.ItemPayload
 import com.passvault.core.domain.model.SensitiveText
@@ -119,6 +120,25 @@ class MultiVaultCatalogTest {
             password.clear()
             backupPassword.clear()
             catalogKey.fill(0)
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `temporary restore password always satisfies master password policy`() = runTest {
+        val root = Files.createTempDirectory("passvault-temp-restore-pw")
+        val crypto = DesktopCryptoEngine()
+        val local = LocalVaultSlotStorage({ slot -> bootstrap(root, slot) }, crypto)
+        try {
+            repeat(200) {
+                val temporary = local.temporaryRestorePassword()
+                try {
+                    assertTrue(MasterPasswordPolicy.accepts(temporary))
+                } finally {
+                    temporary.clear()
+                }
+            }
+        } finally {
             root.toFile().deleteRecursively()
         }
     }

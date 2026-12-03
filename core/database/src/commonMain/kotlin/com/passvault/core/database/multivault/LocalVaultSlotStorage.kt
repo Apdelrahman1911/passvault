@@ -1,5 +1,3 @@
-@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
-
 package com.passvault.core.database.multivault
 
 import com.passvault.core.database.attachment.AttachmentRepositoryImpl
@@ -13,6 +11,7 @@ import com.passvault.core.database.attachment.AttachmentStorageKind
 import com.passvault.core.database.attachment.requireStableStorageKind
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.AttachmentId
+import com.passvault.core.domain.model.MasterPasswordPolicy
 import com.passvault.core.database.repository.CredentialRepositoryImpl
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.VaultKeyHierarchy
@@ -98,7 +97,7 @@ class LocalVaultSlotStorage(
         backupPassword: SensitiveText,
         vaultPassword: SensitiveText,
     ) {
-        val temporary = SensitiveText.from(kotlin.uuid.Uuid.random().toString())
+        val temporary = temporaryRestorePassword()
         try {
             provision(slot, temporary)
             var verified = false
@@ -111,6 +110,25 @@ class LocalVaultSlotStorage(
         } finally {
             temporary.clear()
         }
+    }
+
+    internal suspend fun temporaryRestorePassword(): SensitiveText {
+        repeat(MAX_TEMP_PASSWORD_ATTEMPTS) {
+            val randomBytes = crypto.generateRandom(TEMP_PASSWORD_LENGTH).getOrThrow()
+            val chars = CharArray(TEMP_PASSWORD_LENGTH)
+            try {
+                for (index in chars.indices) {
+                    chars[index] = TEMP_PASSWORD_ALPHABET[randomBytes[index].toInt() and TEMP_PASSWORD_ALPHABET_MASK]
+                }
+                val candidate = SensitiveText.from(chars)
+                if (MasterPasswordPolicy.accepts(candidate)) return candidate
+                candidate.clear()
+            } finally {
+                crypto.secureWipe(randomBytes)
+                chars.fill('\u0000')
+            }
+        }
+        error("Unable to generate a policy-compliant temporary restore password")
     }
 
     private suspend fun restoreAndVerify(
@@ -178,5 +196,13 @@ class LocalVaultSlotStorage(
             fs.list(path).forEach(::deleteTree)
         }
         fs.delete(path)
+    }
+
+    private companion object {
+        // 32-character alphabet across 4 classes (mask 0x1F = zero modulo bias, 120 bits of entropy at length 24).
+        private const val TEMP_PASSWORD_ALPHABET = "bcdfghjkmnpqrvxyBCDFGHJK2689#%*+"
+        private const val TEMP_PASSWORD_ALPHABET_MASK = 0x1F
+        private const val TEMP_PASSWORD_LENGTH = 24
+        private const val MAX_TEMP_PASSWORD_ATTEMPTS = 64
     }
 }
