@@ -1,5 +1,7 @@
 package com.passvault.core.database.attachment
 
+import com.passvault.core.database.repository.VaultSessionManager
+
 /** Coordinates filesystem cleanup with a credential's cascading Room delete. */
 interface AttachmentLifecycleManager {
     /**
@@ -13,6 +15,7 @@ interface AttachmentLifecycleManager {
 
     suspend fun deleteCredentialAndAttachments(
         credentialId: String,
+        session: VaultSessionManager,
         deleteCredential: suspend () -> Unit,
     )
 }
@@ -22,6 +25,7 @@ object DatabaseOnlyAttachmentLifecycleManager : AttachmentLifecycleManager {
 
     override suspend fun deleteCredentialAndAttachments(
         credentialId: String,
+        session: VaultSessionManager,
         deleteCredential: suspend () -> Unit,
-    ) = deleteCredential()
+    ) = session.withUnlockedSession { deleteCredential() }
 }

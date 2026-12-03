@@ -3,11 +3,13 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
+    let privacyCoverVisible: Bool
     let onControllerReady: () -> Void
     let onControllerDisposed: () -> Void
 
     var body: some View {
         ComposeView(
+            privacyCoverVisible: privacyCoverVisible,
             onControllerReady: onControllerReady,
             onControllerDisposed: onControllerDisposed
         )
@@ -21,6 +23,7 @@ struct ContentView: View {
 }
 
 private struct ComposeView: UIViewControllerRepresentable {
+    let privacyCoverVisible: Bool
     let onControllerReady: () -> Void
     let onControllerDisposed: () -> Void
 
@@ -45,16 +48,32 @@ private struct ComposeView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         let controller = MainViewControllerKt.mainViewController()
-        // mainViewController() starts Koin before it returns. Re-drive native
-        // readiness explicitly because SwiftUI's initial scenePhase callback
-        // may have run while the dependency graph was still unavailable.
-        onControllerReady()
+        // Mirror the privacy cover natively on the UIKit root view rather than
+        // SwiftUI's .accessibilityHidden modifier, which can leave a
+        // UIViewControllerRepresentable permanently hidden from VoiceOver/XCTest
+        // after privacyCoverVisible transitions from true to false.
+        controller.view.accessibilityElementsHidden = privacyCoverVisible
+        controller.view.accessibilityIdentifier = privacyCoverVisible ? "ios.cover.active" : "ios.compose.active"
+        // mainViewController() starts Koin before it returns. Dispatch native
+        // readiness onto the next main run-loop turn so SwiftUI @State updates
+        // never execute inside makeUIViewController during a view update pass.
+        DispatchQueue.main.async {
+            onControllerReady()
+        }
         return controller
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
         // Compose owns and updates the view hierarchy.
         context.coordinator.onControllerDisposed = onControllerDisposed
+        uiViewController.view.accessibilityIdentifier = privacyCoverVisible ? "ios.cover.active" : "ios.compose.active"
+        if uiViewController.view.accessibilityElementsHidden != privacyCoverVisible {
+            uiViewController.view.accessibilityElementsHidden = privacyCoverVisible
+            UIAccessibility.post(
+                notification: .screenChanged,
+                argument: privacyCoverVisible ? nil : uiViewController.view
+            )
+        }
     }
 
     static func dismantleUIViewController(

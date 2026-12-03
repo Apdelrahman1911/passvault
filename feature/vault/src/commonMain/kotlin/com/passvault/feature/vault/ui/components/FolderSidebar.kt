@@ -1,5 +1,6 @@
 package com.passvault.feature.vault.ui.components
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -62,7 +63,7 @@ fun FolderSidebar(
             )
             FolderDivider()
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.testTag("vault.folder.row").weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(folders, key = { it.id.value }) { folder ->
@@ -71,7 +72,7 @@ fun FolderSidebar(
                         isSelected = folder.id == selectedFolderId,
                         onClick = { onFolderSelected(folder.id) },
                         onDelete = { onDeleteFolder(folder.id) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.testTag("vault.folder.row.${folder.id.value}").fillMaxWidth(),
                     )
                 }
             }
@@ -103,7 +104,7 @@ private fun AllItemsOption(selected: Boolean, onClick: () -> Unit) {
                 contentDescription = null,
             )
         },
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.testTag("vault.folder.all").padding(horizontal = 12.dp),
         shape = MaterialTheme.shapes.large,
     )
 }
@@ -125,7 +126,7 @@ private fun NewFolderOption(onClick: () -> Unit) {
                 contentDescription = null,
             )
         },
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.testTag("vault.folder.add").padding(horizontal = 12.dp),
         shape = MaterialTheme.shapes.large,
     )
 }
@@ -170,7 +171,7 @@ private fun FolderItem(
             shape = MaterialTheme.shapes.large,
         )
         if (isSelected) {
-            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onDelete, modifier = Modifier.testTag("vault.folder.delete").size(48.dp)) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
                     contentDescription = stringResource(Res.string.ui_delete_folder),

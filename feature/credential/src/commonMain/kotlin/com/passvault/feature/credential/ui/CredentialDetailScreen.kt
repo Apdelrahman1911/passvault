@@ -2,6 +2,11 @@
 
 package com.passvault.feature.credential.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
@@ -149,6 +154,7 @@ private fun CredentialDetailContent(
                 CredentialUrlsAndNotes(state, onEvent)
                 CredentialCustomFields(state, onEvent)
                 CredentialSensitiveLists(state, onEvent)
+                PasswordHistoryCard(state, onEvent)
                 CredentialHealthCard(state)
                 CredentialAttachmentSection(state = state, onEvent = onEvent)
                 Spacer(modifier = Modifier.size(24.dp))
@@ -168,7 +174,10 @@ private fun CredentialDetailTopBar(
         title = {},
         windowInsets = WindowInsets(0, 0, 0, 0),
         navigationIcon = {
-            IconButton(onClick = { onEvent(CredentialViewModel.CredentialEvent.OnBackClick) }) {
+            IconButton(
+                modifier = Modifier.testTag("nav.back"),
+                onClick = { onEvent(CredentialViewModel.CredentialEvent.OnBackClick) },
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(Res.string.action_back),
@@ -177,6 +186,7 @@ private fun CredentialDetailTopBar(
         },
         actions = {
             IconButton(
+                modifier = Modifier.testTag("credential.edit"),
                 onClick = { onNavigateToEdit(credentialId) },
                 enabled = state.isCredentialLoaded && !state.isBusy,
             ) {
@@ -186,6 +196,7 @@ private fun CredentialDetailTopBar(
                 )
             }
             IconButton(
+                modifier = Modifier.testTag("credential.delete"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteClick) },
                 enabled = state.isCredentialLoaded && !state.isBusy,
             ) {
@@ -203,6 +214,7 @@ private fun CredentialDetailTopBar(
 private fun CredentialErrorBanner(state: CredentialViewModel.CredentialState) {
     state.errorMessage?.let { message ->
         EditorialStatusBanner(
+            modifier = Modifier.testTag("credential.error"),
             icon = Icons.Default.Error,
             title = state.displayTitle.resolve(),
             message = message.resolve(),
@@ -228,6 +240,7 @@ private fun CredentialLoginFields(
             stringResource(Res.string.ui_username),
             state.username,
             onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyUsernameClick) },
+            copyModifier = Modifier.testTag("credential.copyUser"),
             isPassword = false,
         )
     }
@@ -244,6 +257,7 @@ private fun CredentialLoginFields(
             stringResource(Res.string.ui_password),
             state.password,
             onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyPasswordClick) },
+            copyModifier = Modifier.testTag("credential.copyPassword"),
             isPassword = true,
         )
     }
@@ -262,6 +276,7 @@ private fun CredentialUrlsAndNotes(
             isPassword = false,
             action = {
                 TextButton(
+                    modifier = Modifier.testTag("credential.openUrl"),
                     onClick = {
                         onEvent(CredentialViewModel.CredentialEvent.OnLaunchUrlClick(url))
                     },
@@ -393,7 +408,7 @@ private fun PasswordAgeStatus(ageDays: Int) {
 
 @Composable
 private fun PasswordHealthStatus(state: CredentialViewModel.CredentialState) {
-    val needsAttention = state.passwordHealth.isWeak || state.passwordHealth.isDuplicate
+    val needsAttention = with(state.passwordHealth) { isWeak || isDuplicate || isOld }
     val hasScore = state.passwordHealth.score != PasswordScore.UNKNOWN
     if (!needsAttention && !hasScore) return
     Row(
@@ -429,11 +444,15 @@ private fun DeleteCredentialDialog(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteCredential"),
         onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
         title = { Text(stringResource(Res.string.ui_delete_credential_permanently)) },
         text = { Text(stringResource(Res.string.ui_delete_credential_backup_warning)) },
         confirmButton = {
-            TextButton(onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteConfirm) }) {
+            TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
+                onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteConfirm) },
+            ) {
                 Text(
                     text = stringResource(Res.string.action_delete),
                     color = MaterialTheme.colorScheme.error,
@@ -441,7 +460,10 @@ private fun DeleteCredentialDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) }) {
+            TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
+                onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
+            ) {
                 Text(stringResource(Res.string.action_cancel))
             }
         },
@@ -494,12 +516,14 @@ private fun TotpCodeValue(
         return
     }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = displayCode,
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onCopy) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = displayCode,
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.testTag("totp.code").weight(1f),
+            )
+        }
+        IconButton(modifier = Modifier.testTag("totp.copy"), onClick = onCopy) {
             Icon(
                 imageVector = Icons.Default.ContentCopy,
                 contentDescription = stringResource(
@@ -509,7 +533,10 @@ private fun TotpCodeValue(
             )
         }
     }
-    LinearProgressIndicator(progress = { state.totpProgress }, modifier = Modifier.fillMaxWidth())
+    LinearProgressIndicator(
+        progress = { state.totpProgress },
+        modifier = Modifier.testTag("totp.remaining").fillMaxWidth(),
+    )
     Text(
         text = pluralStringResource(
             Res.plurals.ui_totp_expires_in_seconds,
@@ -551,6 +578,7 @@ private fun CredentialField(
     label: String,
     value: String,
     onCopy: (() -> Unit)?,
+    copyModifier: Modifier = Modifier,
     isPassword: Boolean,
     modifier: Modifier = Modifier,
     action: @Composable (() -> Unit)? = null,
@@ -572,9 +600,33 @@ private fun CredentialField(
         isPassword = isPassword,
         onVisibilityClick = { visible = !visible },
         onCopy = onCopy,
+        copyModifier = copyModifier,
         modifier = modifier,
         action = action,
     )
+}
+
+@Composable
+private fun PasswordHistoryCard(
+    state: CredentialViewModel.CredentialState,
+    onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
+) {
+    var expanded by remember(state.credentialId, state.passwordHistory) { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        TextButton(modifier = Modifier.testTag("credential.history"), onClick = { expanded = !expanded }) {
+            Text(stringResource(Res.string.credential_history_count, state.passwordHistory.size))
+        }
+        if (expanded) {
+            state.passwordHistory.forEachIndexed { index, entry ->
+                SensitiveCredentialField(
+                    label = entry.changedAt.toString(),
+                    copyModifier = Modifier.testTag("credential.history.copy.$index"),
+                    value = entry.password,
+                    onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyHistory(index)) },
+                )
+            }
+        }
+    }
 }
 
 /** Keeps wrapped secrets out of immutable UI strings until the user explicitly reveals one. */
@@ -584,6 +636,7 @@ private fun SensitiveCredentialField(
     value: SensitiveText,
     onCopy: () -> Unit,
     modifier: Modifier = Modifier,
+    copyModifier: Modifier = Modifier,
 ) {
     var visible by remember(value) { mutableStateOf(false) }
     val hiddenDescription = stringResource(Res.string.secure_field_password_hidden)
@@ -602,6 +655,7 @@ private fun SensitiveCredentialField(
         isPassword = true,
         onVisibilityClick = { visible = !visible },
         onCopy = onCopy,
+        copyModifier = copyModifier,
         modifier = modifier,
         action = null,
     )
@@ -616,6 +670,7 @@ private fun CredentialFieldCard(
     isPassword: Boolean,
     onVisibilityClick: () -> Unit,
     onCopy: (() -> Unit)?,
+    copyModifier: Modifier = Modifier,
     modifier: Modifier,
     action: @Composable (() -> Unit)?,
 ) {
@@ -643,6 +698,7 @@ private fun CredentialFieldCard(
                 isPassword = isPassword,
                 onVisibilityClick = onVisibilityClick,
                 onCopy = onCopy,
+                copyModifier = copyModifier,
                 action = action,
             )
         }
@@ -658,6 +714,7 @@ private fun CredentialFieldValueRow(
     isPassword: Boolean,
     onVisibilityClick: () -> Unit,
     onCopy: (() -> Unit)?,
+    copyModifier: Modifier = Modifier,
     action: @Composable (() -> Unit)?,
 ) {
     Row(
@@ -678,7 +735,7 @@ private fun CredentialFieldValueRow(
             modifier = valueModifier,
         )
         if (isPassword) {
-            IconButton(onClick = onVisibilityClick) {
+            IconButton(modifier = Modifier.testTag("credential.reveal"), onClick = onVisibilityClick) {
                 Icon(
                     if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                     contentDescription = if (visible) {
@@ -690,7 +747,7 @@ private fun CredentialFieldValueRow(
             }
         }
         if (onCopy != null) {
-            IconButton(onClick = onCopy) {
+            IconButton(onClick = onCopy, modifier = copyModifier) {
                 Icon(
                     Icons.Default.ContentCopy,
                     contentDescription = stringResource(Res.string.ui_copy_value, label),

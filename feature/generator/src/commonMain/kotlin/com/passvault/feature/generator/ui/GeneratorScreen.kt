@@ -1,5 +1,6 @@
 package com.passvault.feature.generator.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
@@ -172,7 +173,7 @@ private fun GeneratorContent(
 private fun PasswordHealthButton(onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("generator.health").fillMaxWidth(),
     ) {
         Icon(
             imageVector = Icons.Default.HealthAndSafety,
@@ -190,7 +191,7 @@ private fun GeneratorBackBar(onNavigateBack: () -> Unit) {
         title = {},
         windowInsets = passVaultScrollableTopAppBarInsets(),
         navigationIcon = {
-            IconButton(onClick = onNavigateBack) {
+            IconButton(modifier = Modifier.testTag("nav.back"), onClick = onNavigateBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(Res.string.ui_go_back),
@@ -209,6 +210,7 @@ private fun GeneratorModeSelector(
 ) {
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         SegmentedButton(
+            modifier = Modifier.testTag("generator.mode.password"),
             selected = !isPassphraseMode,
             onClick = {
                 if (isPassphraseMode) {
@@ -220,6 +222,7 @@ private fun GeneratorModeSelector(
             Text(stringResource(Res.string.ui_password))
         }
         SegmentedButton(
+            modifier = Modifier.testTag("generator.mode.passphrase"),
             selected = isPassphraseMode,
             onClick = {
                 if (!isPassphraseMode) {
@@ -240,7 +243,7 @@ private fun UseGeneratedPasswordButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = Modifier
+        modifier = Modifier.testTag("generator.use")
             .fillMaxWidth()
             .heightIn(min = 56.dp),
         shape = MaterialTheme.shapes.large,

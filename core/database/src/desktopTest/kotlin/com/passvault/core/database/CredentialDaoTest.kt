@@ -46,8 +46,9 @@ class CredentialDaoMutationTest : CredentialDaoFixture() {
 
         credentialDao.updateFavorite(original.id, true)
         credentialDao.updateLastUsed(original.id, 42)
-        credentialDao.updateEncryptedSummary(original.id, updatedSummary, updatedNonce)
+        credentialDao.updateEncryptedSummary(original.id, updatedSummary, updatedNonce, original.summaryNonce)
 
+        credentialDao.updateEncryptedSummary(original.id, byteArrayOf(0), original.summaryNonce, original.summaryNonce)
         val updated = assertNotNull(credentialDao.getById(original.id))
         assertTrue(updated.isFavorite)
         assertEquals(42, updated.lastUsedAt)
@@ -78,6 +79,17 @@ class CredentialDaoMutationTest : CredentialDaoFixture() {
 }
 
 class CredentialDaoTransactionTest : CredentialDaoFixture() {
+
+    @Test
+    fun `update transaction cannot recreate a deleted row`() = runTest {
+        val removed = credential("removed")
+        credentialDao.insertOrUpdate(removed)
+        credentialDao.deleteById(removed.id)
+        kotlin.test.assertFailsWith<IllegalStateException> {
+            credentialDao.updateCredentialWithTagsAndHistory(removed, emptyList(), null, requireExisting = true)
+        }
+        assertFalse(credentialDao.exists(removed.id))
+    }
 
     @Test
     fun `tag replacement removes stale references`() = runTest {

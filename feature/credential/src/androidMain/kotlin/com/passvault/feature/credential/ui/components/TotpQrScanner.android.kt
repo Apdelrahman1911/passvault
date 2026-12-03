@@ -1,5 +1,6 @@
 package com.passvault.feature.credential.ui.components
 
+import androidx.compose.ui.platform.testTag
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -131,7 +132,11 @@ private fun CameraPermissionPrompt(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(stringResource(Res.string.ui_totp_camera_permission))
-        Button(onClick = if (!permissionRequested || canRequestAgain) onRetry else onOpenSettings) {
+        val requestPermission = !permissionRequested || canRequestAgain
+        Button(
+            modifier = Modifier.testTag(if (requestPermission) "totp.retry" else "totp.openSettings"),
+            onClick = if (requestPermission) onRetry else onOpenSettings,
+        ) {
             Text(
                 stringResource(
                     if (!permissionRequested || canRequestAgain) {

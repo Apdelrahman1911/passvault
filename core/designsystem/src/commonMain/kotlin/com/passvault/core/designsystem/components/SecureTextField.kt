@@ -55,7 +55,9 @@ fun SecureTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     leadingIcon: ImageVector? = null,
     errorMessage: String? = null,
-    initiallyVisible: Boolean = false
+    initiallyVisible: Boolean = false,
+    revealModifier: Modifier = Modifier,
+    generateModifier: Modifier = Modifier,
 ) {
     var passwordVisible by remember { mutableStateOf(initiallyVisible) }
     var hasObservedValue by remember { mutableStateOf(false) }
@@ -91,6 +93,8 @@ fun SecureTextField(
                 enabled = enabled,
                 onGenerateClick = onGenerateClick,
                 onVisibilityChange = { passwordVisible = !passwordVisible },
+                revealModifier = revealModifier,
+                generateModifier = generateModifier,
             )
         },
         shape = shape,
@@ -119,17 +123,27 @@ private fun SecureFieldActions(
     enabled: Boolean,
     onGenerateClick: (() -> Unit)?,
     onVisibilityChange: () -> Unit,
+    revealModifier: Modifier = Modifier,
+    generateModifier: Modifier = Modifier,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (onGenerateClick != null) {
-            IconButton(onClick = onGenerateClick, enabled = enabled) {
+            IconButton(
+                onClick = onGenerateClick,
+                enabled = enabled,
+                modifier = generateModifier,
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
                     contentDescription = stringResource(Res.string.action_generate),
                 )
             }
         }
-        IconButton(onClick = onVisibilityChange, enabled = enabled) {
+        IconButton(
+            onClick = onVisibilityChange,
+            enabled = enabled,
+            modifier = revealModifier,
+        ) {
             Icon(
                 imageVector = if (passwordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                 contentDescription = if (passwordVisible) {

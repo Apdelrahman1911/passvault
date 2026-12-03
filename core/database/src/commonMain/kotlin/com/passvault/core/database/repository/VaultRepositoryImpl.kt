@@ -62,6 +62,7 @@ class VaultRepositoryImpl(
     private val lockIntents = LockIntentTracker()
     private val _sessionState = MutableStateFlow<VaultSessionState>(VaultSessionState.Uninitialized)
 
+    private var credentialSessionData: CredentialSessionData? = null
     private var currentVek: ByteArray? = null
     private var failedAttempts = 0
     private var nextLeaseId = 0L
@@ -98,6 +99,7 @@ class VaultRepositoryImpl(
         val id: Long,
         val key: ByteArray,
         val operation: Job,
+        val credentialData: CredentialSessionData,
     ) {
         val released = CompletableDeferred<Unit>()
         var revoked = false
@@ -245,6 +247,7 @@ class VaultRepositoryImpl(
             }
 
             currentVek?.let { cryptoEngine.secureWipe(it) }
+            credentialSessionData = null
             currentVek = null
 
             if (failedAttempts >= 3) {
@@ -325,6 +328,7 @@ class VaultRepositoryImpl(
             }
 
             currentVek?.let { cryptoEngine.secureWipe(it) }
+            credentialSessionData = null
             currentVek = null
             _sessionState.value = VaultSessionState.Unlocking
             var candidateVek: ByteArray? = null
@@ -501,7 +505,7 @@ class VaultRepositoryImpl(
                 val operation = requireNotNull(currentCoroutineContext()[Job])
                 val lease = acquireSessionLease(operation)
                 try {
-                    val result = block(lease.key)
+                    val result = withContext(lease.credentialData) { block(lease.key) }
                     currentCoroutineContext().ensureActive()
                     sessionMutex.withLock {
                         if (lease.revoked) throw VaultSessionLockedException()
@@ -558,7 +562,7 @@ class VaultRepositoryImpl(
         }
         val leasedVek = currentVek?.copyOf()
             ?: throw VaultSessionLockedException()
-        val lease = SessionLease(++nextLeaseId, leasedVek, operation)
+        val lease = SessionLease(++nextLeaseId, leasedVek, operation, requireNotNull(credentialSessionData))
         activeLeases[lease.id] = lease
         lease
     }
@@ -601,6 +605,7 @@ class VaultRepositoryImpl(
         }
         _sessionState.value = VaultSessionState.Locking(reason)
         val repositoryKey = currentVek
+        credentialSessionData = null
         currentVek = null
         var wipeFailure: Throwable? = null
         try {
@@ -742,6 +747,7 @@ class VaultRepositoryImpl(
         vaultMetadataDao.updateLastAccessed(Clock.System.now().toEpochMilliseconds())
         return lockIntents.commit(expectedLockGeneration) {
             val sessionId = SessionId("session-${kotlin.uuid.Uuid.random()}")
+            credentialSessionData = CredentialSessionData()
             currentVek = vaultKey.copyOf()
             _sessionState.value = VaultSessionState.Unlocked(sessionId)
             sessionId

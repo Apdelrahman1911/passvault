@@ -32,7 +32,7 @@ end
 workflow = YAML.safe_load(File.read(workflow_path, encoding: "UTF-8"), aliases: true)
 abort("#{workflow_path} must contain a jobs mapping") unless workflow.is_a?(Hash) && workflow["jobs"].is_a?(Hash)
 ios_steps = workflow.fetch("jobs").fetch("ios").fetch("steps")
-expected_action = "gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb"
+expected_action = "gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c"
 wrapper_steps = ios_steps.each_index.select do |index|
   ios_steps.fetch(index).fetch("uses", "").start_with?("gradle/actions/wrapper-validation@")
 end

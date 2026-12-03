@@ -19,6 +19,7 @@ import com.passvault.core.domain.model.codePointLength
 import com.passvault.core.testing.TestData
 import com.passvault.core.testing.fakes.FakeCredentialRepository
 import com.passvault.core.testing.fakes.FakeFolderRepository
+import com.passvault.core.testing.fakes.FakeTagRepository
 import com.passvault.core.testing.fakes.FakeCryptoEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,6 +60,22 @@ class CredentialViewModelTest {
         repository.reset()
         dispatcher.scheduler.runCurrent()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `password spacing survives creation and an unrelated edit`() {
+        for (password in listOf("", "   ", "  pass  ")) {
+            val state = CredentialViewModel.CredentialState(title = "Original", password = password)
+            val now = Instant.fromEpochSeconds(42)
+            val created = createCredentialFromState(state, now)
+            val edited = created.toEditableState(state).copy(title = "Updated")
+            val saved = createCredentialFromState(edited, now)
+            val expected = password.takeIf(String::isNotEmpty)
+            assertEquals(expected, created.password?.toStringUnsafe())
+            assertEquals(expected, saved.password?.toStringUnsafe())
+            created.password?.clear()
+            saved.password?.clear()
+        }
     }
 
     @Test
@@ -701,6 +718,7 @@ class CredentialViewModelTest {
         CredentialViewModel(
             credentialRepository = repository,
             folderRepository = folderRepository,
+            tagRepository = FakeTagRepository(),
             passwordGenerator = SecurePasswordGenerator(FakeCryptoEngine()),
             clock = clock,
         )

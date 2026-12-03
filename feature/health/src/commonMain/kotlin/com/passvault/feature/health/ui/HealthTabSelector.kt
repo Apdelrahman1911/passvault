@@ -1,5 +1,6 @@
 package com.passvault.feature.health.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,7 +97,7 @@ private fun HealthTabButton(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
-        modifier = modifier
+        modifier = modifier.testTag(tab.testTag())
             .defaultMinSize(minHeight = ComponentSpacing.touchTargetMin)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         color = containerColor,
@@ -122,6 +123,7 @@ private fun HealthTabButton(
 @Composable
 private fun HealthTabCount(count: Int, selected: Boolean) {
     Surface(
+        modifier = Modifier.testTag("health.count"),
         color = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
@@ -154,4 +156,11 @@ private fun HealthTab.icon(): ImageVector = when (this) {
     HealthTab.WEAK_PASSWORDS -> Icons.Default.Warning
     HealthTab.DUPLICATES -> Icons.Default.ContentCopy
     HealthTab.OLD_PASSWORDS -> Icons.Default.Schedule
+}
+
+private fun HealthTab.testTag(): String = when (this) {
+    HealthTab.OVERVIEW -> "health.overview"
+    HealthTab.WEAK_PASSWORDS -> "health.weak"
+    HealthTab.DUPLICATES -> "health.duplicates"
+    HealthTab.OLD_PASSWORDS -> "health.old"
 }

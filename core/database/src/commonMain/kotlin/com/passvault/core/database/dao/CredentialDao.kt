@@ -66,8 +66,13 @@ interface CredentialDao :
         tagIds: List<String>,
         history: PasswordHistoryRecordEntity?,
         requiredVaultFormatVersion: Int? = null,
+        requireExisting: Boolean = false,
     ) {
-        insertOrUpdate(entity)
+        if (requireExisting) {
+            check(update(entity) == 1) { "Credential no longer exists" }
+        } else {
+            insertOrUpdate(entity)
+        }
         replaceTagsForCredential(entity.id, tagIds)
         replaceFolderForCredential(entity.id, entity.folderId)
         history?.let { record ->
@@ -104,8 +109,14 @@ interface CredentialReadQueries {
     @Query("SELECT * FROM credential_records WHERE type = 'Login' ORDER BY updated_at ASC")
     suspend fun getLoginsForHealthAnalysis(): List<CredentialRecordEntity>
 
-    @Query("SELECT * FROM credential_records WHERE type = 'Login' ORDER BY id ASC")
-    suspend fun getLoginsForTotpDisplay(): List<CredentialRecordEntity>
+    @Query(
+        "SELECT * FROM credential_records WHERE type = 'Login' " +
+            "AND id >= COALESCE(:after, '') AND id IS NOT :after ORDER BY id LIMIT :limit",
+    )
+    suspend fun loginPage(after: String?, limit: Int): List<CredentialRecordEntity>
+
+    @Query("SELECT * FROM credential_records WHERE type = 'Login' AND id IN (:ids) ORDER BY id")
+    suspend fun enrolledLogins(ids: List<String>): List<CredentialRecordEntity>
 
     @Query(
         """
@@ -122,7 +133,7 @@ interface CredentialMutationQueries {
     suspend fun insertOrUpdate(entity: CredentialRecordEntity): Long
 
     @Update
-    suspend fun update(entity: CredentialRecordEntity)
+    suspend fun update(entity: CredentialRecordEntity): Int
 
     @Query("UPDATE credential_records SET is_favorite = :isFavorite WHERE id = :id")
     suspend fun updateFavorite(id: String, isFavorite: Boolean)
@@ -137,13 +148,14 @@ interface CredentialMutationQueries {
         """
         UPDATE credential_records
         SET summary_payload = :summaryPayload, summary_nonce = :summaryNonce
-        WHERE id = :id
+        WHERE id = :id AND summary_nonce = :expectedNonce
         """,
     )
     suspend fun updateEncryptedSummary(
         id: String,
         summaryPayload: ByteArray,
         summaryNonce: ByteArray,
+        expectedNonce: ByteArray,
     )
 
     @Query("DELETE FROM credential_records WHERE id = :id")

@@ -1,5 +1,6 @@
 package com.passvault.feature.onboarding.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -64,6 +65,7 @@ fun SecurityExplanationScreen(
                 navigationIcon = {
                     if (canNavigateBack) {
                         IconButton(
+                            modifier = Modifier.testTag("nav.back"),
                             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnBackClick) },
                         ) {
                             Icon(
@@ -126,7 +128,7 @@ private fun SecurityExplanationContent(
             )
             Button(
                 onClick = onContinue,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                modifier = Modifier.testTag("onboard.finish").fillMaxWidth().heightIn(min = 56.dp),
             ) {
                 Text(
                     stringResource(Res.string.ui_continue),

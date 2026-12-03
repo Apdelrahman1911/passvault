@@ -1,5 +1,6 @@
 package com.passvault.feature.backup.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,9 +58,10 @@ internal fun BackupExportPassphrase(
     onEvent: (BackupViewModel.BackupEvent) -> Unit,
 ) {
     SecureTextField(
+        revealModifier = Modifier.testTag("backup.reveal"),
         value = state.exportPassword,
         onValueChange = { onEvent(BackupViewModel.BackupEvent.OnPasswordChanged(it)) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("backup.password").fillMaxWidth(),
         label = stringResource(Res.string.ui_backup_passphrase),
         supportingText = stringResource(
             Res.string.ui_use_at_least_12_characters_and_avoid_reusing_your_vaul,
@@ -78,7 +80,7 @@ internal fun BackupExportAction(
 ) {
     Button(
         onClick = { onEvent(BackupViewModel.BackupEvent.OnExportClick) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("backup.pickDestination").fillMaxWidth(),
         enabled = state.canExport,
     ) {
         if (state.isExporting) {
@@ -106,7 +108,7 @@ internal fun BackupExportProgress(state: BackupViewModel.BackupState) {
     if (state.isExporting) {
         LinearProgressIndicator(
             progress = { state.exportProgress / 100f },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("backup.progress").fillMaxWidth(),
         )
         Text(
             stringResource(Res.string.ui_percent, state.exportProgress),

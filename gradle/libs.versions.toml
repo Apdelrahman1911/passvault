@@ -1,10 +1,10 @@
 [versions]
 # Kotlin
-kotlin = "2.4.10"
-ksp = "2.3.10"
+kotlin = "2.4.21"
+ksp = "2.3.14"
 
 # Compose
-compose-multiplatform = "1.11.1"
+compose-multiplatform = "1.12.2"
 compose-material3 = "1.9.0"
 
 # Android
@@ -14,36 +14,37 @@ android-minSdk = "24"
 android-targetSdk = "37"
 
 # Room
-room = "2.8.4"
+room = "2.8.5"
+# Pinned at 2.6.2 (#241): androidx.sqlite:sqlite-bundled 2.7.0+ dropped natives/osx_x64/libsqliteJni.dylib (required for macOS Intel).
 sqlite-bundled = "2.6.2"
 
 # Navigation
-navigation3 = "1.1.4"
-navigation3-ui-jb = "1.1.1"
+navigation3 = "1.2.2"
+navigation3-ui-jb = "1.2.0"
 
 # AndroidX / JetBrains AndroidX
 lifecycle = "2.11.0"
 activity-compose = "1.13.0"
 core-splashscreen = "1.2.0"
-androidx-core-ktx = "1.19.0"
+androidx-core-ktx = "1.19.1"
 material-components = "1.14.0"
-camerax = "1.6.1"
+camerax = "1.7.0"
 zxing = "3.5.4"
-androidx-biometric = "1.1.0"
+androidx-biometric = "1.4.0"
 # DI
 koin = "4.2.2"
 
 # KotlinX
 kotlinx-coroutines = "1.11.0"
-kotlinx-serialization = "1.11.0"
+kotlinx-serialization = "1.13.0"
 
 # Crypto
-libsodium-bindings = "0.9.5"
-okio = "3.18.1"
+libsodium-bindings = "0.9.6"
+okio = "3.18.2"
 jna = "5.19.1"
 
 # Testing
-kotlin-test = "2.4.10"
+kotlin-test = "2.4.21"
 turbine = "1.2.1"
 assertk = "0.28.1"
 

@@ -322,6 +322,8 @@ class UnlockViewModel(
         val isBiometricLoading: Boolean = false,
         val isBiometricStatusLoaded: Boolean = false,
     ) {
+        override fun toString(): String = "UnlockState([REDACTED])"
+
         val canUnlock: Boolean
             get() = password.isNotEmpty() &&
                 password.codePointLength() <= MasterPasswordPolicy.MAX_LENGTH &&
@@ -338,7 +340,9 @@ class UnlockViewModel(
     }
 
     sealed interface UnlockEvent {
-        data class OnPasswordChanged(val password: String) : UnlockEvent
+        data class OnPasswordChanged(val password: String) : UnlockEvent {
+            override fun toString(): String = "OnPasswordChanged([REDACTED])"
+        }
         data object OnUnlockClick : UnlockEvent
         data object OnBiometricUnlockClick : UnlockEvent
         data object OnUnlockScreenReady : UnlockEvent

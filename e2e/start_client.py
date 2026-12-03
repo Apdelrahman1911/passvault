@@ -1,0 +1,76 @@
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def drive():
+    # Import the exact same upstream revision as the server.
+    sys.path.insert(0, str(Path(".ui-driver").resolve()))
+    from agent import Client
+    from e2e.check_result import report
+    from e2e.scenarios import exercise
+
+    work = Path(os.environ["PV_WORK"])
+    ignored = set(json.loads(os.environ["PV_OLD_SESSIONS"]))
+    completed = set()
+    client = None
+    status = 1
+    diag = []
+    try:
+        deadline = time.monotonic() + 480
+        while time.monotonic() < deadline:
+            for path in Path(os.environ["RUNNER_TEMP"]).glob("ui-session-*/connection.json"):
+                if str(path.parent) in ignored:
+                    continue
+                try:
+                    connection = json.loads(path.read_bytes())
+                except (OSError, ValueError):
+                    continue
+                if connection["transport"] == "local":
+                    client = Client(connection, work / "token")
+                    client.identify()
+                    break
+            if client:
+                break
+            time.sleep(1)
+        if client is None:
+            raise TimeoutError("Timed out waiting for local ui-test-actions connection")
+        if os.environ["PV_ROW"] == "ios":
+            # v4.5.4 can silently continue with AXe after an XCTest startup failure.
+            if b"UitaXCTestRunner started inside session on 127.0.0.1:" not in path.with_name("session.log").read_bytes():
+                raise RuntimeError("XCTest runner did not start")
+        exercise(client, completed, diag=diag)
+        status = 0
+    except Exception as exc:
+        diag.append(f"error={type(exc).__name__}: {str(exc)[:180]}")
+        raise
+    finally:
+        try:
+            if client:
+                client.close_session()
+        except Exception as exc:
+            diag.append(f"close_error={type(exc).__name__}")
+            status = 1
+            raise
+        finally:
+            (work / "diagnostic.txt").write_text("\n".join(diag[-20:]) + "\n", encoding="utf-8")
+            (work / "result.xml").write_bytes(report(os.environ["PV_MODE"], completed))
+            pending = work / "exit.tmp"
+            pending.write_text(str(status))
+            pending.replace(work / "exit")
+
+
+if __name__ == "__main__":
+    if "--drive" in sys.argv:
+        drive()
+    else:
+        flags = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
+                 if os.name == "nt" else {"start_new_session": True})
+        env = os.environ.copy()
+        env["PV_OLD_SESSIONS"] = json.dumps([str(p) for p in Path(env["RUNNER_TEMP"]).glob("ui-session-*")])
+        subprocess.Popen([sys.executable, "-m", "e2e.start_client", "--drive"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, env=env, **flags)

@@ -1,5 +1,7 @@
 package com.passvault.feature.credential.ui.components
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -32,7 +34,7 @@ internal fun TotpQrScannerDialog(
         BoxWithConstraints {
             val compactHeight = maxHeight < 520.dp
             Surface(
-                modifier = Modifier
+                modifier = Modifier.projectDialogTestTags().testTag("dialog.totpScanner")
                     .fillMaxWidth()
                     .heightIn(max = maxHeight),
                 shape = MaterialTheme.shapes.extraLarge,
@@ -71,7 +73,7 @@ internal fun TotpQrScannerDialog(
                     )
                     TextButton(
                         onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.testTag("totp.cancel").fillMaxWidth(),
                     ) {
                         Text(stringResource(Res.string.action_cancel))
                     }

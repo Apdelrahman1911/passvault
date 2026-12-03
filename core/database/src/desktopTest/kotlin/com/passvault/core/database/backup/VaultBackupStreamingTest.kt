@@ -27,6 +27,7 @@ import com.passvault.core.domain.model.PasswordHealth
 import com.passvault.core.domain.model.PasswordStrengthEvaluator
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.model.Tag
+import com.passvault.core.domain.model.TotpConfiguration
 import com.passvault.core.domain.model.TagId
 import com.passvault.core.domain.repository.AttachmentContentSink
 import com.passvault.core.domain.repository.AttachmentContentSource
@@ -141,6 +142,121 @@ class VaultBackupStreamingTest {
         runBlocking { vaultRepository.lock() }
         database.close()
         storageRoot.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun `attachment progress streams within one object and terminal observers cannot undo commits`() = runTest {
+        val progress = mutableListOf<Int>()
+        val observer: (Int) -> Unit = { percent ->
+            progress += percent
+            check(percent != 100) { "Terminal observer failed" }
+        }
+        withBackupPassword { password ->
+            backupService.createBackup(password, PathBackupSink(backupPath), observer).getOrThrow()
+            assertTrue(progress.any { it in 21..94 })
+            assertEquals(progress.distinct().sorted(), progress)
+            assertEquals(100, progress.last())
+            progress.clear()
+            backupService.restoreBackup(PathBackupSource(backupPath), password, observer).getOrThrow()
+            assertTrue(progress.any { it in 21..94 })
+            assertEquals(progress.distinct().sorted(), progress)
+            assertEquals(100, progress.last())
+        }
+        unlockExistingVault()
+        val restored = database.attachmentDao().getByCredential(credentialId.value).single()
+        assertTrue(blobStore.exists(restored.storagePath))
+    }
+
+    @Test
+    fun `restore invalidates an empty authenticator index even with the same vault key`() = runTest {
+        val original = sampleCredential()
+        val seed = SensitiveText.from("JBSWY3DPEHPK3PXP")
+        try {
+            credentialRepository.save(original.copy(totp = TotpConfiguration(seed))).getOrThrow()
+            withBackupPassword { password ->
+                backupService.createBackup(password, PathBackupSink(backupPath)).getOrThrow()
+                credentialRepository.save(original).getOrThrow()
+                val empty = credentialRepository.getCredentialsForTotpDisplay().getOrThrow()
+                assertTrue(assertNotNull(empty.take()).isEmpty())
+                backupService.restoreBackup(PathBackupSource(backupPath), password).getOrThrow()
+            }
+            unlockExistingVault()
+            val inputs = assertNotNull(credentialRepository.getCredentialsForTotpDisplay().getOrThrow().take())
+            try {
+                assertEquals(listOf(original.id), inputs.map { it.id })
+            } finally {
+                inputs.forEach { it.clear() }
+            }
+        } finally {
+            original.clearSensitiveValues()
+            seed.clear()
+        }
+    }
+
+    @Test
+    fun `credential deletion settles after an overlapping attachment import`() = runTest {
+        checkOverlappingDelete(export = false)
+    }
+
+    @Test
+    fun `credential deletion settles after an overlapping backup export`() = runTest {
+        checkOverlappingDelete(export = true)
+    }
+
+    private suspend fun checkOverlappingDelete(export: Boolean) = kotlinx.coroutines.withContext(
+        kotlinx.coroutines.Dispatchers.Default,
+    ) {
+        kotlinx.coroutines.withTimeout(30_000) {
+            val waitingForSession = CompletableDeferred<Unit>()
+            val deleteEntered = CompletableDeferred<Unit>()
+            val gated = object : VaultSessionManager by vaultRepository {
+                override suspend fun <T> withUnlockedSession(block: suspend (ByteArray) -> T): T {
+                    waitingForSession.complete(Unit)
+                    deleteEntered.await()
+                    return vaultRepository.withUnlockedSession(block)
+                }
+            }
+            val attachments = AttachmentRepositoryImpl(
+                database.attachmentDao(), database.credentialDao(), blobStore, cryptoEngine, gated,
+            )
+            val lifecycle = object : AttachmentLifecycleManager by attachments {
+                override suspend fun deleteCredentialAndAttachments(
+                    credentialId: String,
+                    session: VaultSessionManager,
+                    deleteCredential: suspend () -> Unit,
+                ) {
+                    deleteEntered.complete(Unit)
+                    attachments.deleteCredentialAndAttachments(credentialId, session, deleteCredential)
+                }
+            }
+            val credentials = CredentialRepositoryImpl(
+                database.credentialDao(), database.folderDao(), database.tagDao(), database.attachmentDao(),
+                database.passwordHistoryDao(), cryptoEngine, vaultRepository, lifecycle,
+            )
+            val operation = async {
+                if (export) {
+                    val service = VaultBackupService(
+                        backupDao = database.vaultBackupDao(), database = database, cryptoEngine = cryptoEngine,
+                        vaultRepository = vaultRepository, sessionManager = gated, attachmentBlobStore = blobStore,
+                        attachmentLifecycleManager = attachments,
+                    )
+                    withBackupPassword { service.createBackup(it, PathBackupSink(backupPath)).getOrThrow() }
+                } else {
+                    attachments.import(credentialId, ByteArrayAttachmentSource("another.bin", attachmentContent))
+                        .getOrThrow()
+                }
+            }
+            waitingForSession.await()
+            credentials.delete(credentialId).getOrThrow()
+            operation.await()
+            assertFalse(database.credentialDao().exists(credentialId.value))
+            assertTrue(database.attachmentDao().getByCredential(credentialId.value).isEmpty())
+            assertTrue(Files.walk(storageRoot).use { paths -> paths.noneMatch { it.toString().endsWith(".pva") } })
+            if (export) withBackupPassword {
+                val inspection = backupService.inspectBackup(PathBackupSource(backupPath), it).getOrThrow()
+                assertEquals(1, inspection.attachmentCount)
+            }
+        }
     }
 
     @Test

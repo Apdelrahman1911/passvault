@@ -44,6 +44,9 @@ import com.passvault.core.domain.model.TotpConfiguration
 import com.passvault.core.domain.model.UrlValue
 import com.passvault.core.domain.repository.CredentialRepository
 import com.passvault.core.domain.repository.CredentialTotpRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlin.time.Clock
@@ -84,7 +87,9 @@ class CredentialRepositoryImpl(
         val usernameHint: String?,
         val emailHint: String?,
         val passwordHealth: SerializedPasswordHealth = SerializedPasswordHealth(),
-    )
+    ) {
+        override fun toString(): String = "SummaryPayload([REDACTED])"
+    }
 
     @Serializable
     private data class SecretPayload(
@@ -99,7 +104,9 @@ class CredentialRepositoryImpl(
         val customFields: List<SerializedCustomField>,
         val totp: SerializedTotp? = null,
         val passwordChangedAtEpochMillis: Long? = null,
-    )
+    ) {
+        override fun toString(): String = "SecretPayload([REDACTED])"
+    }
 
     /**
      * Narrow decoder used by password-health analysis. Unknown secret fields
@@ -111,7 +118,9 @@ class CredentialRepositoryImpl(
         val email: String? = null,
         val password: String? = null,
         val passwordChangedAtEpochMillis: Long? = null,
-    )
+    ) {
+        override fun toString(): String = "HealthSecretPayload([REDACTED])"
+    }
 
     /** Narrow decoder for the all-accounts authenticator screen. */
     @Serializable
@@ -119,13 +128,17 @@ class CredentialRepositoryImpl(
         val username: String? = null,
         val email: String? = null,
         val totp: SerializedTotp? = null,
-    )
+    ) {
+        override fun toString(): String = "TotpDisplaySecretPayload([REDACTED])"
+    }
 
     @Serializable
     private data class PasswordStatePayload(
         val password: String? = null,
         val passwordChangedAtEpochMillis: Long? = null,
-    )
+    ) {
+        override fun toString(): String = "PasswordStatePayload([REDACTED])"
+    }
 
     private data class PersistedPasswordState(
         val password: SensitiveText?,
@@ -136,6 +149,7 @@ class CredentialRepositoryImpl(
         val credential: Credential,
         val passwordChangedAtEpochMillis: Long?,
         val previousPasswordForHistory: SensitiveText?,
+        val isUpdate: Boolean,
     )
 
     private data class CredentialRelations(
@@ -150,7 +164,9 @@ class CredentialRepositoryImpl(
         val name: String,
         val value: String,
         val isSecret: Boolean,
-    )
+    ) {
+        override fun toString(): String = "SerializedCustomField([REDACTED])"
+    }
 
     @Serializable
     private data class SerializedPasswordHealth(
@@ -159,7 +175,9 @@ class CredentialRepositoryImpl(
         val isWeak: Boolean = false,
         val isOld: Boolean = false,
         val ageDays: Int? = null,
-    )
+    ) {
+        override fun toString(): String = "SerializedPasswordHealth([REDACTED])"
+    }
 
     @Serializable
     private data class SerializedTotp(
@@ -169,7 +187,9 @@ class CredentialRepositoryImpl(
         val algorithm: String = TotpAlgorithm.SHA1.name,
         val digits: Int = DEFAULT_TOTP_DIGITS,
         val periodSeconds: Int = DEFAULT_TOTP_PERIOD_SECONDS,
-    )
+    ) {
+        override fun toString(): String = "SerializedTotp([REDACTED])"
+    }
 
     // ==================== Read Operations ====================
 
@@ -211,6 +231,7 @@ class CredentialRepositoryImpl(
                     id.value.requireRecordIdentifier("Credential ID")
                     val entity = credentialDao.getById(id.value)
                         ?: return@withUnlockedSession null
+                    sessionData().observe(id.value)
                     decryptCredential(entity, vek).also { produced = it }
                 }
             }
@@ -241,13 +262,17 @@ class CredentialRepositoryImpl(
                         encryptPasswordHistory(credential.id, previousPassword, vek, now)
                     }
 
+                    // Room may commit before cancellation reaches the suspended caller.
+                    sessionData().invalidate(credential.id.value)
                     credentialDao.updateCredentialWithTagsAndHistory(
                         entity,
                         plan.credential.tagIds.map { it.value },
                         history,
+                        requireExisting = plan.isUpdate,
                         requiredVaultFormatVersion = plan.credential.totp?.let { TOTP_VAULT_FORMAT_VERSION },
                     )
 
+                    sessionData().observe(credential.id.value)
                     credential.id
                 } finally {
                     plan.previousPasswordForHistory?.clear()
@@ -258,12 +283,13 @@ class CredentialRepositoryImpl(
 
     override suspend fun delete(id: CredentialId): Result<Unit> {
         return repositoryResult {
-            sessionManager.withUnlockedSession {
-                id.value.requireRecordIdentifier("Credential ID")
+            id.value.requireRecordIdentifier("Credential ID")
+            attachmentLifecycleManager.deleteCredentialAndAttachments(id.value, sessionManager) {
                 if (credentialDao.exists(id.value)) {
-                    attachmentLifecycleManager.deleteCredentialAndAttachments(id.value) {
-                        credentialDao.deleteCredentialAndRefreshCount(id.value)
-                    }
+                    val data = sessionData()
+                    data.observe(id.value)
+                    data.invalidate(id.value)
+                    credentialDao.deleteCredentialAndRefreshCount(id.value)
                 }
             }
         }
@@ -274,6 +300,7 @@ class CredentialRepositoryImpl(
             sessionManager.withUnlockedSession {
                 id.value.requireRecordIdentifier("Credential ID")
                 require(credentialDao.exists(id.value)) { "Credential not found" }
+                sessionData().invalidate(id.value)
                 credentialDao.updateFavorite(id.value, isFavorite)
             }
         }
@@ -290,6 +317,7 @@ class CredentialRepositoryImpl(
                         "Credential folder does not exist"
                     }
                 }
+                sessionData().invalidate(id.value)
                 credentialDao.updateFolderAndCrossReference(id.value, folderId?.value)
             }
         }
@@ -306,6 +334,7 @@ class CredentialRepositoryImpl(
                 require(
                     existingTags.any { it.tagId == tagId.value } || existingTags.size < MAX_TAG_COUNT,
                 ) { "Credential tag limit reached" }
+                sessionData().invalidate(id.value)
                 credentialDao.addTagCrossRef(
                     CredentialTagCrossRef(credentialId = id.value, tagId = tagId.value),
                 )
@@ -319,6 +348,7 @@ class CredentialRepositoryImpl(
                 id.value.requireRecordIdentifier("Credential ID")
                 tagId.value.requireRecordIdentifier("Tag ID")
                 require(credentialDao.exists(id.value)) { "Credential not found" }
+                sessionData().invalidate(id.value)
                 credentialDao.removeTagCrossRef(id.value, tagId.value)
             }
         }
@@ -329,6 +359,7 @@ class CredentialRepositoryImpl(
             sessionManager.withUnlockedSession {
                 id.value.requireRecordIdentifier("Credential ID")
                 require(credentialDao.exists(id.value)) { "Credential not found" }
+                sessionData().invalidate(id.value)
                 credentialDao.updateLastUsed(id.value, timestamp.toEpochMilliseconds())
             }
         }
@@ -370,14 +401,17 @@ class CredentialRepositoryImpl(
     }
 
     override suspend fun getCredentialsForHealthAnalysis(): Result<List<CredentialHealthInput>> {
+        val owner = currentCoroutineContext()[Job]
         val inputs = mutableListOf<CredentialHealthInput>()
         var delivered = false
         try {
             val result = repositoryResult {
                 sessionManager.withUnlockedSession { vek ->
-                    credentialDao.getLoginsForHealthAnalysis().forEach { entity ->
-                        inputs += decryptHealthInput(entity, vek)
+                    val entities = credentialDao.getLoginsForHealthAnalysis()
+                    for (batch in entities.chunked(TAG_LOOKUP_BATCH_SIZE)) {
+                        appendHealthBatch(batch, vek, inputs)
                     }
+                    rememberScan(owner, entities)
                     inputs
                 }
             }
@@ -400,9 +434,7 @@ class CredentialRepositoryImpl(
                 sessionManager.withUnlockedSession { vek ->
                     val inputs = mutableListOf<CredentialTotpInput>()
                     try {
-                        credentialDao.getLoginsForTotpDisplay().forEach { entity ->
-                            decryptTotpDisplayInput(entity, vek)?.let(inputs::add)
-                        }
+                        loadTotpInputs(vek, inputs)
                         CredentialTotpInputLease.ownedByCoroutine(
                             inputs.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }),
                             callerJob,
@@ -420,14 +452,94 @@ class CredentialRepositoryImpl(
         }
     }
 
+    private suspend fun appendHealthBatch(
+        batch: List<CredentialRecordEntity>,
+        vek: ByteArray,
+        inputs: MutableList<CredentialHealthInput>,
+    ) {
+        val tags = credentialDao.getTagCrossRefsForCredentials(batch.map { it.id }).groupBy { it.credentialId }
+        val legacy = mutableMapOf<String, Int>()
+        for (entity in batch) {
+            val tagIds = tags[entity.id].orEmpty().mapTo(mutableSetOf()) { TagId(it.tagId) }
+            require(tagIds.size <= MAX_TAG_COUNT)
+            val input = decryptHealthInput(entity, vek, tagIds)
+            inputs += input
+            if (input.password?.isNotEmpty() == true && input.passwordChangedAt == null) {
+                legacy[entity.id] = inputs.lastIndex
+            }
+        }
+        if (legacy.isNotEmpty()) {
+            val history = passwordHistoryDao.latestChanges(legacy.keys.toList())
+                .associate { it.credentialId to it.changedAt }
+            for ((id, index) in legacy) {
+                val input = inputs[index]
+                val changed = history[id]?.let(Instant::fromEpochMilliseconds) ?: input.createdAt
+                inputs[index] = input.copy(passwordChangedAt = changed)
+            }
+        }
+    }
+
+    private val fallbackSessionData = CredentialSessionData()
+    private suspend fun sessionData() = currentCoroutineContext()[CredentialSessionData] ?: fallbackSessionData
+
+    private suspend fun loadTotpInputs(vek: ByteArray, inputs: MutableList<CredentialTotpInput>) {
+        val data = sessionData()
+        val enrolled = data.enrolledIds
+        if (enrolled == null) {
+            var after: String? = null
+            do {
+                val page = credentialDao.loginPage(after, TOTP_PAGE_SIZE)
+                page.forEach { decryptTotpDisplayInput(it, vek)?.let(inputs::add) }
+                page.lastOrNull()?.let { after = it.id }
+            } while (page.size == TOTP_PAGE_SIZE)
+            if (data !== fallbackSessionData) data.enrolledIds = inputs.map { it.id.value }
+        } else {
+            enrolled.chunked(TAG_LOOKUP_BATCH_SIZE).forEach { ids ->
+                credentialDao.enrolledLogins(ids).forEach { decryptTotpDisplayInput(it, vek)?.let(inputs::add) }
+            }
+        }
+    }
+
+    // The domain write API carries no scan token. The health screen reads and writes in
+    // the same job. A detached caller can write only while its possible snapshots still agree.
+    private var firstScanSession: Any? = null
+    private val scans = MutableStateFlow(emptyMap<Job, HealthScan>())
+
+    private suspend fun rememberScan(owner: Job?, entities: List<CredentialRecordEntity>) {
+        val data = sessionData()
+        val scan = HealthScan(data.identity, entities.associate { it.id to (data.version(it.id) to it.updatedAt) })
+        if (firstScanSession == null) firstScanSession = data.identity
+        if (firstScanSession === data.identity) {
+            scan.versions.forEach { (id, version) -> data.detachedVersions.getOrPut(id) { version } }
+        }
+        if (owner == null) return
+        val previous = scans.getAndUpdate { it + (owner to scan) }
+        if (owner !in previous) owner.invokeOnCompletion { scans.update { it - owner } }
+    }
+
+    private class HealthScan(val session: Any, val versions: Map<String, Pair<Long, Long>>)
+
     override suspend fun updateHealth(id: CredentialId, health: PasswordHealth): Result<Unit> {
+        val scan = scans.value[currentCoroutineContext()[Job]]
         return repositoryResult {
             sessionManager.withUnlockedSession { vek ->
                 id.value.requireRecordIdentifier("Credential ID")
                 validatePasswordHealth(health)
-                val entity = credentialDao.getById(id.value)
-                    ?: throw IllegalStateException("Credential not found")
-                updateEncryptedHealth(entity, health, vek)
+                val entity = credentialDao.getById(id.value) ?: run {
+                    if (firstScanSession != null) return@withUnlockedSession
+                    error("Credential not found")
+                }
+                val data = sessionData()
+                val version = data.version(id.value) to entity.updatedAt
+                val current = when {
+                    scan != null -> scan.session === data.identity && scan.versions[id.value] == version
+                    firstScanSession == null -> true
+                    else -> firstScanSession === data.identity && data.detachedVersions[id.value] == version
+                }
+                if (current) {
+                    data.invalidate(id.value)
+                    updateEncryptedHealth(entity, health, vek)
+                }
             }
         }
     }
@@ -471,6 +583,7 @@ class CredentialRepositoryImpl(
                 id = entity.id,
                 summaryPayload = CryptoEnvelope.encode(encrypted),
                 summaryNonce = encrypted.nonce.copyOf(),
+                expectedNonce = entity.summaryNonce,
             )
         } finally {
             summaryJson?.let { cryptoEngine.secureWipe(it) }
@@ -488,6 +601,11 @@ class CredentialRepositoryImpl(
         validateCredential(credential)
         validateCredentialRelations(credential)
         val previousEntity = credentialDao.getById(credential.id.value)
+        // save() also creates explicit IDs with caller-supplied timestamps. Only a previously
+        // observed ID proves that the missing row belonged to an existing editor in this session.
+        check(previousEntity != null || !sessionData().wasObserved(credential.id.value)) {
+            "Credential no longer exists"
+        }
         var previousPasswordState: PersistedPasswordState? = null
         try {
             previousPasswordState = previousEntity?.let { decryptPasswordState(it, vek) }
@@ -508,6 +626,7 @@ class CredentialRepositoryImpl(
             )
             return CredentialSavePlan(
                 credential = credentialToPersist,
+                isUpdate = previousEntity != null,
                 passwordChangedAtEpochMillis = passwordChangedAt,
                 previousPasswordForHistory = if (passwordChanged) previousPassword else null,
             ).also {
@@ -762,7 +881,7 @@ class CredentialRepositoryImpl(
         require(tagIds.size <= MAX_TAG_COUNT)
         val attachments = attachmentDao
             .getByCredential(entity.id)
-            .map { it.toDomainModel(entity.id, vek) }
+            .map { attachmentToDomainModel(it, entity.id, vek) }
         return CredentialRelations(
             tagIds = tagIds,
             attachments = attachments,
@@ -837,6 +956,7 @@ class CredentialRepositoryImpl(
     private suspend fun decryptHealthInput(
         entity: CredentialRecordEntity,
         vek: ByteArray,
+        tagIds: Set<TagId>,
     ): CredentialHealthInput {
         entity.id.requireRecordIdentifier("Credential ID")
         entity.folderId?.requireRecordIdentifier("Folder ID")
@@ -863,8 +983,8 @@ class CredentialRepositoryImpl(
             )
             val secret = json.decodeFromString<HealthSecretPayload>(secretJson.decodeUtf8Strict())
             validateSummarySecretConsistency(summary, secret.username, secret.email)
-            val tagIds = healthTagIds(entity.id)
-            val passwordChangedAt = resolveHealthPasswordChangedAt(entity, secret)
+            val passwordChangedAt = if (secret.password.isNullOrEmpty()) null else
+                secret.passwordChangedAtEpochMillis
 
             username = secret.username?.let(SensitiveText::from)
             email = secret.email?.let(SensitiveText::from)
@@ -933,26 +1053,6 @@ class CredentialRepositoryImpl(
             secretJson?.let { cryptoEngine.secureWipe(it) }
             cryptoEngine.secureWipe(recordKey)
         }
-    }
-
-    private suspend fun healthTagIds(credentialId: String): Set<TagId> =
-        credentialDao
-            .getTagCrossRefsForCredential(credentialId)
-            .mapTo(mutableSetOf()) { reference ->
-                reference.tagId.requireRecordIdentifier("Tag ID")
-                TagId(reference.tagId)
-            }
-            .also { require(it.size <= MAX_TAG_COUNT) }
-
-    private suspend fun resolveHealthPasswordChangedAt(
-        entity: CredentialRecordEntity,
-        secret: HealthSecretPayload,
-    ): Long? = if (secret.password.isNullOrEmpty()) {
-        null
-    } else {
-        secret.passwordChangedAtEpochMillis
-            ?: passwordHistoryDao.getLatestByCredential(entity.id)?.changedAt
-            ?: entity.createdAt
     }
 
     private fun buildHealthInput(
@@ -1035,29 +1135,30 @@ class CredentialRepositoryImpl(
         }
     }
 
-    private suspend fun AttachmentRecordEntity.toDomainModel(
+    private suspend fun attachmentToDomainModel(
+        entity: AttachmentRecordEntity,
         expectedCredentialId: String,
         vek: ByteArray,
     ): AttachmentMetadata {
-        id.requireRecordIdentifier("Attachment ID")
-        credentialId.requireRecordIdentifier("Credential ID")
-        require(credentialId == expectedCredentialId)
-        keyDerivationContext.requireRecordIdentifier("Attachment key context")
-        require(mimeType.isNotBlank() && mimeType.hasAtMostCodePoints(MAX_ATTACHMENT_MIME_TYPE_LENGTH))
-        require(mimeType.hasOnlySafeTextCodePoints())
-        require(sizeBytes in 0..MAX_ATTACHMENT_SIZE_BYTES)
-        val storageKind = requireStableStorageKind()
+        entity.id.requireRecordIdentifier("Attachment ID")
+        entity.credentialId.requireRecordIdentifier("Credential ID")
+        require(entity.credentialId == expectedCredentialId)
+        entity.keyDerivationContext.requireRecordIdentifier("Attachment key context")
+        require(entity.mimeType.isNotBlank() && entity.mimeType.hasAtMostCodePoints(MAX_ATTACHMENT_MIME_TYPE_LENGTH))
+        require(entity.mimeType.hasOnlySafeTextCodePoints())
+        require(entity.sizeBytes in 0..MAX_ATTACHMENT_SIZE_BYTES)
+        val storageKind = entity.requireStableStorageKind()
         if (storageKind == AttachmentStorageKind.MANAGED) {
-            require(sizeBytes <= AttachmentPolicy.MAX_FILE_SIZE_BYTES)
-            require(storagePath.isManagedAttachmentObjectPath())
+            require(entity.sizeBytes <= AttachmentPolicy.MAX_FILE_SIZE_BYTES)
+            require(entity.storagePath.isManagedAttachmentObjectPath())
         }
-        val filename = readAttachmentFilename(expectedCredentialId, vek, cryptoEngine)
+        val filename = readAttachmentFilename(entity, expectedCredentialId, vek, cryptoEngine)
         return AttachmentMetadata(
-            id = AttachmentId(id),
+            id = AttachmentId(entity.id),
             fileName = filename.collisionName,
-            mimeType = mimeType,
-            sizeBytes = sizeBytes,
-            createdAt = Instant.fromEpochMilliseconds(createdAt),
+            mimeType = entity.mimeType,
+            sizeBytes = entity.sizeBytes,
+            createdAt = Instant.fromEpochMilliseconds(entity.createdAt),
             availability = when (filename) {
                 is AttachmentFilenameRead.Corrupted -> AttachmentAvailability.CORRUPTED_FILENAME
                 is AttachmentFilenameRead.Readable -> when {
@@ -1218,21 +1319,22 @@ class CredentialRepositoryImpl(
         password?.clear()
     }
 
-    private suspend fun PasswordHistoryRecordEntity.toDomainModel(
+    private suspend fun passwordHistoryToDomainModel(
+        entity: PasswordHistoryRecordEntity,
         expectedCredentialId: String,
         vek: ByteArray,
     ): PasswordHistoryEntry {
-        id.requireRecordIdentifier("Password history ID")
-        credentialId.requireRecordIdentifier("Credential ID")
-        require(credentialId == expectedCredentialId)
-        val historyKey = deriveRecordKey(vek, "history:$id")
+        entity.id.requireRecordIdentifier("Password history ID")
+        entity.credentialId.requireRecordIdentifier("Credential ID")
+        require(entity.credentialId == expectedCredentialId)
+        val historyKey = deriveRecordKey(vek, "history:${entity.id}")
         var passwordBytes: ByteArray? = null
         return try {
             passwordBytes = decryptPayload(
-                ciphertext = encryptedPassword,
-                nonce = passwordNonce,
+                ciphertext = entity.encryptedPassword,
+                nonce = entity.passwordNonce,
                 key = historyKey,
-                associatedData = historyAssociatedData(id, credentialId),
+                associatedData = historyAssociatedData(entity.id, entity.credentialId),
             )
             require(passwordBytes.size <= MAX_SENSITIVE_UTF8_BYTES) {
                 "Password history value exceeds the supported limit"
@@ -1243,7 +1345,7 @@ class CredentialRepositoryImpl(
             }
             PasswordHistoryEntry(
                 password = SensitiveText.from(password),
-                changedAt = Instant.fromEpochMilliseconds(changedAt),
+                changedAt = Instant.fromEpochMilliseconds(entity.changedAt),
             )
         } finally {
             passwordBytes?.let { cryptoEngine.secureWipe(it) }
@@ -1263,7 +1365,7 @@ class CredentialRepositoryImpl(
         val history = mutableListOf<PasswordHistoryEntry>()
         try {
             entities.forEach { entity ->
-                history += entity.toDomainModel(credentialId, vek)
+                history += passwordHistoryToDomainModel(entity, credentialId, vek)
             }
             return history
         } catch (error: Exception) {
@@ -1315,6 +1417,7 @@ class CredentialRepositoryImpl(
     }
 
     private companion object {
+        const val TOTP_PAGE_SIZE = 100
         const val TAG_LOOKUP_BATCH_SIZE = 900
         const val MAX_ATTACHMENT_MIME_TYPE_LENGTH = 255
         const val MAX_ATTACHMENT_SIZE_BYTES = 4L * 1024L * 1024L * 1024L

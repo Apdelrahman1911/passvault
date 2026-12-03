@@ -1,5 +1,14 @@
 package com.passvault.feature.health.presentation
 
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlin.coroutines.CoroutineContext
+import com.passvault.core.designsystem.generated.resources.Res
+import com.passvault.core.designsystem.generated.resources.error_health_scan
+import com.passvault.core.designsystem.generated.resources.error_health_scan_locked
+import com.passvault.core.designsystem.text.uiText
 import app.cash.turbine.test
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.PasswordHealth
@@ -45,13 +54,65 @@ class HealthViewModelSensitiveCleanupTest {
     }
 
     @Test
+    fun `lock during dispatched analysis wipes caller inputs`() = runTest(dispatcher) {
+        val queued = mutableListOf<Runnable>()
+        val analysis = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                queued += block
+            }
+        }
+        val repository = FakeCredentialRepository()
+        repository.setupCredentials(TestData.loginCredential())
+        lateinit var viewModel: HealthViewModel
+        var onAnalysisDispatcher = false
+        var analysisStarted = false
+        val clock = object : Clock {
+            override fun now(): Instant {
+                assertTrue(onAnalysisDispatcher)
+                analysisStarted = true
+                viewModel.clearForLock()
+                return Instant.fromEpochSeconds(0)
+            }
+        }
+        viewModel = HealthViewModel(repository, clock, analysis)
+        viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
+        runCurrent()
+        val input = repository.getLastHealthInputsForTest().single()
+        assertTrue(viewModel.state.value.isLoading)
+        assertFalse(analysisStarted)
+        onAnalysisDispatcher = true
+        queued.single().run()
+        onAnalysisDispatcher = false
+        assertTrue(analysisStarted)
+        runCurrent()
+        assertHealthInputCleared(input)
+        assertNull(viewModel.state.value.lastScanAt)
+    }
+
+    @Test
+    fun `locked and storage failures use distinct messages`() = runTest(dispatcher) {
+        val repository = FakeCredentialRepository()
+        val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
+        for ((message, resource) in listOf(
+            "Vault not unlocked" to Res.string.error_health_scan_locked,
+            "Database is locked" to Res.string.error_health_scan,
+            "Decode failed" to Res.string.error_health_scan,
+        )) {
+            repository.setShouldFail(IllegalStateException(message))
+            viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
+            runCurrent()
+            assertEquals(uiText(resource), viewModel.state.value.errorMessage)
+        }
+    }
+
+    @Test
     fun `completed health scan clears every secret in its minimal repository input`() = runTest(dispatcher) {
         val repository = FakeCredentialRepository()
         val source = TestData.loginCredential().copy(
             totp = TotpConfiguration(secret = SensitiveText.from("JBSWY3DPEHPK3PXP")),
         )
         repository.setupCredentials(source)
-        val viewModel = HealthViewModel(repository)
+        val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
 
         viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
         advanceUntilIdle()
@@ -86,7 +147,7 @@ class HealthViewModelSensitiveCleanupTest {
                     awaitCancellation()
                 }
             }
-            val viewModel = HealthViewModel(repository)
+            val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
 
             try {
                 viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
@@ -122,7 +183,7 @@ class HealthViewModelSensitiveCleanupTest {
                 return result
             }
         }
-        val viewModel = HealthViewModel(repository)
+        val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
 
         try {
             viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
@@ -145,7 +206,7 @@ class HealthViewModelSensitiveCleanupTest {
         )
         repository.setupCredentials(source)
         source.password?.clear()
-        val viewModel = HealthViewModel(repository)
+        val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
 
         viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
         advanceUntilIdle()
@@ -207,7 +268,7 @@ class HealthViewModelSensitiveCleanupTest {
             override suspend fun updateHealth(id: CredentialId, health: PasswordHealth): Result<Unit> =
                 Result.failure(IllegalStateException("Persistence failed"))
         }
-        val viewModel = HealthViewModel(repository)
+        val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
 
         viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
         advanceUntilIdle()

@@ -1,5 +1,7 @@
 package com.passvault.feature.backup.presentation
 
+import com.passvault.feature.backup.BackupFileSelectionCancelled
+import kotlin.test.assertNull
 import com.passvault.core.database.backup.BackupInsufficientStorageException
 import com.passvault.core.database.backup.BackupPasswordReusesMasterPasswordException
 import com.passvault.core.designsystem.generated.resources.Res
@@ -16,6 +18,29 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BackupPasswordUnicodeTest {
+    @Test
+    fun `passwords are redacted from state and event descriptions`() {
+        val secret = "redaction-sentinel"
+        val values = listOf(
+            BackupViewModel.BackupState(exportPassword = secret, importPassword = secret),
+            BackupViewModel.BackupEvent.OnPasswordChanged(secret),
+            BackupViewModel.BackupEvent.OnImportPasswordChanged(secret),
+        )
+        values.forEach { assertFalse(secret in it.toString()) }
+    }
+
+    @Test
+    fun `dismissed export picker returns to idle without an error`() {
+        val exporting = BackupViewModel.BackupState(isExporting = true, exportProgress = 37)
+        val cancelled = BackupFileSelectionCancelled()
+        for (failure in listOf(cancelled, IllegalStateException("save failed", cancelled))) {
+            val state = exporting.withExportFailure(failure)
+            assertFalse(state.isExporting)
+            assertEquals(0, state.exportProgress)
+            assertNull(state.errorMessage)
+        }
+    }
+
     @Test
     fun `supplementary characters count as one new backup password character`() {
         val state = BackupViewModel.BackupState(

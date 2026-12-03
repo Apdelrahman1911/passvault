@@ -1,5 +1,7 @@
 package com.passvault.feature.credential.ui.components
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -69,7 +71,10 @@ fun CustomFieldsEditor(
                 style = MaterialTheme.typography.titleSmall
             )
 
-            TextButton(onClick = { showAddDialog = true }) {
+            TextButton(
+                modifier = Modifier.testTag("credential.custom.add"),
+                onClick = { showAddDialog = true },
+            ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = null,
@@ -180,7 +185,7 @@ private fun CustomFieldNameInput(
         },
         label = { Text(stringResource(Res.string.ui_field_name)) },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("credential.custom.name").fillMaxWidth(),
     )
 }
 
@@ -194,10 +199,11 @@ private fun CustomFieldValueInput(
     }
     if (draft.isSecret) {
         SecureTextField(
+            revealModifier = Modifier.testTag("credential.reveal"),
             value = draft.value,
             onValueChange = onValueChange,
             label = stringResource(Res.string.ui_value),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("credential.custom.value").fillMaxWidth(),
         )
     } else {
         OutlinedTextField(
@@ -205,7 +211,7 @@ private fun CustomFieldValueInput(
             onValueChange = onValueChange,
             label = { Text(stringResource(Res.string.ui_value)) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("credential.custom.value").fillMaxWidth(),
         )
     }
 }
@@ -224,7 +230,7 @@ private fun CustomFieldEditFooter(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .toggleable(
+                .testTag("credential.custom.type").toggleable(
                     value = draft.isSecret,
                     role = Role.Checkbox,
                     onValueChange = { onDraftChange(draft.copy(isSecret = it)) },
@@ -235,13 +241,17 @@ private fun CustomFieldEditFooter(
             Text(stringResource(Res.string.ui_secret_field))
         }
         Row {
-            IconButton(onClick = onCancel) {
+            IconButton(modifier = Modifier.testTag("dialog.cancel"), onClick = onCancel) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(Res.string.action_cancel),
                 )
             }
-            IconButton(onClick = onSave, enabled = draft.name.isNotBlank()) {
+            IconButton(
+                modifier = Modifier.testTag("credential.custom.save"),
+                onClick = onSave,
+                enabled = draft.name.isNotBlank(),
+            ) {
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = stringResource(Res.string.action_save),
@@ -267,13 +277,13 @@ private fun CustomFieldDisplayCard(
         ) {
             CustomFieldDisplayValue(field, Modifier.weight(1f))
             Row {
-                IconButton(onClick = onEdit) {
+                IconButton(modifier = Modifier.testTag("credential.custom.edit"), onClick = onEdit) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = stringResource(Res.string.action_edit),
                     )
                 }
-                IconButton(onClick = onRemove) {
+                IconButton(modifier = Modifier.testTag("credential.custom.remove"), onClick = onRemove) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = stringResource(Res.string.ui_remove),
@@ -342,6 +352,7 @@ private fun AddCustomFieldDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.addField"),
         onDismissRequest = dismiss,
         title = { Text(stringResource(Res.string.ui_add_custom_field)) },
         text = {
@@ -356,6 +367,7 @@ private fun AddCustomFieldDialog(
         },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
                 onClick = {
                     onConfirm(name, value, isSecret)
                     name = ""
@@ -367,7 +379,7 @@ private fun AddCustomFieldDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = dismiss) {
+            TextButton(modifier = Modifier.testTag("dialog.cancel"), onClick = dismiss) {
                 Text(stringResource(Res.string.action_cancel))
             }
         }
@@ -390,15 +402,16 @@ private fun AddCustomFieldFields(
             label = { Text(stringResource(Res.string.ui_field_name)) },
             placeholder = { Text(stringResource(Res.string.ui_e_g_account_number)) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("credential.custom.name").fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(16.dp))
         if (isSecret) {
             SecureTextField(
+                revealModifier = Modifier.testTag("credential.reveal"),
                 value = value,
                 onValueChange = onValueChange,
                 label = stringResource(Res.string.ui_value),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.testTag("credential.custom.value").fillMaxWidth(),
             )
         } else {
             OutlinedTextField(
@@ -406,12 +419,12 @@ private fun AddCustomFieldFields(
                 onValueChange = onValueChange,
                 label = { Text(stringResource(Res.string.ui_value)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.testTag("credential.custom.value").fillMaxWidth(),
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
         Row(
-            modifier = Modifier.toggleable(
+            modifier = Modifier.testTag("credential.custom.type").toggleable(
                 value = isSecret,
                 role = Role.Checkbox,
                 onValueChange = onSecretChange,

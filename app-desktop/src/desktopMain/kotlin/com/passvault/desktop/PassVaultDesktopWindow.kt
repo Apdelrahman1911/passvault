@@ -43,6 +43,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
+import java.awt.Rectangle
 import java.awt.Toolkit
 import java.util.prefs.Preferences
 import javax.swing.SwingUtilities
@@ -396,33 +397,76 @@ private fun DesktopWindowContent(
 @Composable
 private fun rememberPersistentWindowState(): WindowState {
     val prefs = remember { Preferences.userNodeForPackage(AppInfo::class.java) }
+    val workAreas = remember { currentMonitorWorkAreas() }
+    val primaryArea = workAreas.firstOrNull() ?: run {
+        val screenSize = Toolkit.getDefaultToolkit().screenSize
+        Rectangle(0, 0, screenSize.width.coerceAtLeast(1), screenSize.height.coerceAtLeast(1))
+    }
+    val defaultWidth = DEFAULT_WINDOW_WIDTH.coerceAtMost(primaryArea.width.coerceAtLeast(1))
+    val defaultHeight = DEFAULT_WINDOW_HEIGHT.coerceAtMost(primaryArea.height.coerceAtLeast(1))
+    val defaultX = primaryArea.x + (primaryArea.width - defaultWidth) / 2
+    val defaultY = primaryArea.y + (primaryArea.height - defaultHeight) / 2
 
-    // Default size and position
-    val screenSize = Toolkit.getDefaultToolkit().screenSize
-    val defaultWidth = 1200
-    val defaultHeight = 800
-    val defaultX = (screenSize.width - defaultWidth) / 2
-    val defaultY = (screenSize.height - defaultHeight) / 2
-    val minimumWidth = MIN_WINDOW_WIDTH.coerceAtMost(screenSize.width.coerceAtLeast(1))
-    val minimumHeight = MIN_WINDOW_HEIGHT.coerceAtMost(screenSize.height.coerceAtLeast(1))
-    val visibleWidth = MIN_VISIBLE_WINDOW_PIXELS.coerceAtMost(screenSize.width.coerceAtLeast(1))
-    val visibleHeight = MIN_VISIBLE_WINDOW_PIXELS.coerceAtMost(screenSize.height.coerceAtLeast(1))
-
-    // Load saved state
-    val savedWidth = prefs.getInt("window.width", defaultWidth)
-        .coerceIn(minimumWidth, screenSize.width.coerceAtLeast(1))
-    val savedHeight = prefs.getInt("window.height", defaultHeight)
-        .coerceIn(minimumHeight, screenSize.height.coerceAtLeast(1))
-    val savedX = prefs.getInt("window.x", defaultX)
-        .coerceIn(-savedWidth + visibleWidth, screenSize.width - visibleWidth)
-    val savedY = prefs.getInt("window.y", defaultY)
-        .coerceIn(0, screenSize.height - visibleHeight)
+    val restored = resolveRestoredWindowBounds(
+        savedX = prefs.getInt("window.x", defaultX),
+        savedY = prefs.getInt("window.y", defaultY),
+        savedWidth = prefs.getInt("window.width", defaultWidth),
+        savedHeight = prefs.getInt("window.height", defaultHeight),
+        workAreas = workAreas.ifEmpty { listOf(primaryArea) },
+    )
     val savedMaximized = prefs.getBoolean("window.maximized", false)
 
     return rememberWindowState(
         placement = if (savedMaximized) WindowPlacement.Maximized else WindowPlacement.Floating,
-        size = DpSize(savedWidth.dp, savedHeight.dp),
-        position = WindowPosition(savedX.dp, savedY.dp),
+        size = DpSize(restored.width.dp, restored.height.dp),
+        position = WindowPosition(restored.x.dp, restored.y.dp),
+    )
+}
+
+internal fun currentMonitorWorkAreas(): List<Rectangle> = runCatching {
+    val toolkit = Toolkit.getDefaultToolkit()
+    GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.mapNotNull { device ->
+        val config = device.defaultConfiguration ?: return@mapNotNull null
+        val bounds = config.bounds
+        val insets = toolkit.getScreenInsets(config)
+        val width = (bounds.width - insets.left - insets.right).coerceAtLeast(1)
+        val height = (bounds.height - insets.top - insets.bottom).coerceAtLeast(1)
+        Rectangle(bounds.x + insets.left, bounds.y + insets.top, width, height)
+    }
+}.getOrDefault(emptyList())
+
+internal fun resolveRestoredWindowBounds(
+    savedX: Int,
+    savedY: Int,
+    savedWidth: Int,
+    savedHeight: Int,
+    workAreas: List<Rectangle>,
+): Rectangle {
+    require(workAreas.isNotEmpty()) { "At least one monitor work area is required" }
+    val primary = workAreas.first()
+    val savedCenterX = savedX + savedWidth / 2
+    val savedCenterY = savedY + savedHeight / 2
+    val targetArea = workAreas.firstOrNull { area ->
+        area.contains(savedCenterX, savedCenterY)
+    } ?: workAreas.firstOrNull { area ->
+        Rectangle(savedX, savedY, savedWidth.coerceAtLeast(1), savedHeight.coerceAtLeast(1)).intersects(area)
+    } ?: primary
+
+    val minWidth = MIN_WINDOW_WIDTH.coerceAtMost(targetArea.width.coerceAtLeast(1))
+    val minHeight = MIN_WINDOW_HEIGHT.coerceAtMost(targetArea.height.coerceAtLeast(1))
+    val width = savedWidth.coerceIn(minWidth, targetArea.width.coerceAtLeast(1))
+    val height = savedHeight.coerceIn(minHeight, targetArea.height.coerceAtLeast(1))
+    val visibleWidth = MIN_VISIBLE_WINDOW_PIXELS.coerceAtMost(width)
+    val visibleHeight = MIN_VISIBLE_WINDOW_PIXELS.coerceAtMost(height)
+    val minX = targetArea.x - width + visibleWidth
+    val maxX = targetArea.x + targetArea.width - visibleWidth
+    val minY = targetArea.y
+    val maxY = (targetArea.y + targetArea.height - visibleHeight).coerceAtLeast(minY)
+    return Rectangle(
+        savedX.coerceIn(minX, maxX.coerceAtLeast(minX)),
+        savedY.coerceIn(minY, maxY),
+        width,
+        height,
     )
 }
 
@@ -442,6 +486,8 @@ private fun saveWindowState(windowState: WindowState) {
     }
 }
 
+private const val DEFAULT_WINDOW_WIDTH = 1200
+private const val DEFAULT_WINDOW_HEIGHT = 800
 private const val MIN_WINDOW_WIDTH = 480
 private const val MIN_WINDOW_HEIGHT = 360
 private const val MIN_VISIBLE_WINDOW_PIXELS = 80

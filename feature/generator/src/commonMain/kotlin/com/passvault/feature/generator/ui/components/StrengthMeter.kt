@@ -1,5 +1,6 @@
 package com.passvault.feature.generator.ui.components
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.pluralStringResource
@@ -35,7 +36,7 @@ fun StrengthMeter(
     StrengthMeterCard(
         presentation = strengthPresentation(strength),
         passwordLength = passwordLength,
-        modifier = modifier,
+        modifier = modifier.testTag("generator.strength"),
     )
 }
 

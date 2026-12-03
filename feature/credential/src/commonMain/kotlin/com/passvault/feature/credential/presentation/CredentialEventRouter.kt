@@ -195,6 +195,8 @@ internal class CredentialEventRouter(
             CredentialEvent.OnCopyPasswordClick -> copySensitive(state.value.password)
             CredentialEvent.OnCopyUsernameClick -> copySensitive(state.value.username)
             CredentialEvent.OnCopyEmailClick -> copySensitive(state.value.email)
+            is CredentialEvent.OnCopyHistory -> state.value.passwordHistory.getOrNull(event.index)
+                ?.password?.toStringUnsafe()?.let(::copySensitive)
             is CredentialEvent.OnCopyRecoveryCodeClick -> copySensitiveAt(state.value.recoveryCodes, event.index)
             is CredentialEvent.OnCopyApiKeyClick -> copySensitiveAt(state.value.apiKeys, event.index)
             is CredentialEvent.OnCopyLicenseKeyClick -> copySensitiveAt(state.value.licenseKeys, event.index)
@@ -359,6 +361,7 @@ private fun CredentialEvent.category(): EventCategory = when (this) {
     CredentialEvent.OnCopyPasswordClick,
     CredentialEvent.OnCopyUsernameClick,
     CredentialEvent.OnCopyEmailClick,
+    is CredentialEvent.OnCopyHistory,
     is CredentialEvent.OnCopyRecoveryCodeClick,
     is CredentialEvent.OnCopyApiKeyClick,
     is CredentialEvent.OnCopyLicenseKeyClick,

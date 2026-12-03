@@ -103,3 +103,14 @@ $RECYCLE.BIN/
 # Ephemeral hosted release verification and selected local deliverables
 .release-evidence/
 .release-artifacts/
+
+# Browser extension and self-hosted sync server build/runtime outputs
+node_modules/
+__pycache__/
+*.py[cod]
+browser-extension/dist/
+browser-extension/packages/
+browser-extension/.chrome-test-*/
+browser-extension/test-results/
+browser-extension/playwright-report/
+sync-server/data/

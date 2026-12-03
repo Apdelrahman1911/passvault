@@ -1,5 +1,7 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,25 +44,35 @@ internal fun EntryProviderScope<PassVaultRoute>.authRouteAdapters(context: Route
             },
         )
         OnboardingScreen(
+            modifier = Modifier.testTag("screen.auth.onboarding"),
             viewModel = context.onboardingViewModel,
         )
     }
 
     entry<AuthRoute.CreatePassword> { route ->
         OnboardingFlowEntry(context, route) {
-            CreatePasswordScreen(viewModel = context.onboardingViewModel)
+            CreatePasswordScreen(
+                modifier = Modifier.testTag("screen.auth.create-password"),
+                viewModel = context.onboardingViewModel,
+            )
         }
     }
 
     entry<AuthRoute.ConfirmPassword> { route ->
         OnboardingFlowEntry(context, route) {
-            ConfirmPasswordScreen(viewModel = context.onboardingViewModel)
+            ConfirmPasswordScreen(
+                modifier = Modifier.testTag("screen.auth.confirm-password"),
+                viewModel = context.onboardingViewModel,
+            )
         }
     }
 
     entry<AuthRoute.SecurityExplanation> { route ->
         OnboardingFlowEntry(context, route) {
-            SecurityExplanationRoute(viewModel = context.onboardingViewModel)
+            SecurityExplanationRoute(
+                modifier = Modifier.testTag("screen.auth.security-explanation"),
+                viewModel = context.onboardingViewModel,
+            )
         }
     }
 
@@ -93,7 +105,11 @@ private fun UnlockEntry(context: RouteAdapterContext, route: AuthRoute.Unlock) {
             }
         }
     }
-    UnlockScreen(state = state, onEvent = context.unlockViewModel::onEvent)
+    UnlockScreen(
+        modifier = Modifier.testTag("screen.auth.unlock"),
+        state = state,
+        onEvent = context.unlockViewModel::onEvent,
+    )
 }
 
 @androidx.compose.runtime.Composable

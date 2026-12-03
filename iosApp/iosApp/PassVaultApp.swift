@@ -6,11 +6,12 @@ import UIKit
 struct PassVaultApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("theme") private var themePreference = "SYSTEM"
+    @State private var currentScenePhase: ScenePhase = .inactive
     @State private var privacyCoverVisible = true
     @State private var privacyRecoveryRequired = false
     @State private var hasCompletedInitialLaunch = false
-    @State private var protectedDataAvailable = UIApplication.shared.isProtectedDataAvailable
-    @State private var runtimeMounted = UIApplication.shared.isProtectedDataAvailable
+    @State private var protectedDataAvailable = false
+    @State private var runtimeMounted = false
     @State private var runtimeGeneration = 0
     @State private var runtimeControllerAttached = false
     @State private var protectedDataTransitionInFlight = false
@@ -32,10 +33,12 @@ struct PassVaultApp: App {
             Group {
                 if runtimeMounted {
                     ContentView(
+                        privacyCoverVisible: privacyCoverVisible,
                         onControllerReady: {
                             runtimeControllerAttached = true
                             lifecycleBridge.composeRuntimeDidStart()
-                            if scenePhase == .active {
+                            if currentScenePhase == .active || UIApplication.shared.applicationState == .active {
+                                currentScenePhase = .active
                                 requestContentReadiness()
                             }
                         },
@@ -48,10 +51,10 @@ struct PassVaultApp: App {
                 } else {
                     Color("LaunchBackground")
                         .ignoresSafeArea()
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityHidden(privacyCoverVisible)
             .allowsHitTesting(!privacyCoverVisible)
             .overlay {
                 if privacyCoverVisible {
@@ -73,6 +76,16 @@ struct PassVaultApp: App {
                 }
             }
             .preferredColorScheme(preferredColorScheme)
+            .onAppear {
+                // Re-query UIApplication.shared after UIApplicationMain finishes
+                // launching; reading isProtectedDataAvailable inside App.init()
+                // can return false before the application object is ready.
+                syncProtectedDataAvailability()
+                if currentScenePhase == .active || UIApplication.shared.applicationState == .active {
+                    currentScenePhase = .active
+                    activateAvailableRuntime()
+                }
+            }
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: UIApplication.protectedDataWillBecomeUnavailableNotification
@@ -87,7 +100,46 @@ struct PassVaultApp: App {
             ) { _ in
                 protectedDataDidBecomeAvailable()
             }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.didBecomeActiveNotification
+                )
+            ) { _ in
+                currentScenePhase = .active
+                activateAvailableRuntime()
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.willResignActiveNotification
+                )
+            ) { _ in
+                currentScenePhase = .inactive
+                privacyCoverVisible = true
+                privacyRecoveryRequired = false
+                if runtimeMounted && !protectedDataTransitionInFlight {
+                    lifecycleBridge.applicationWillResignActive()
+                }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.didEnterBackgroundNotification
+                )
+            ) { _ in
+                currentScenePhase = .background
+                privacyCoverVisible = true
+                privacyRecoveryRequired = false
+                if runtimeMounted && !protectedDataTransitionInFlight {
+                    lifecycleBridge.applicationDidEnterBackground()
+                }
+            }
+            .onChange(of: runtimeControllerAttached) { _, attached in
+                if attached && (currentScenePhase == .active || UIApplication.shared.applicationState == .active) {
+                    currentScenePhase = .active
+                    requestContentReadiness()
+                }
+            }
             .onChange(of: scenePhase, initial: true) { _, newPhase in
+                currentScenePhase = newPhase
                 if newPhase != .active {
                     privacyCoverVisible = true
                     privacyRecoveryRequired = false
@@ -117,8 +169,18 @@ struct PassVaultApp: App {
         }
     }
 
+    private func syncProtectedDataAvailability() {
+        guard !protectedDataTransitionInFlight else { return }
+        if !protectedDataAvailable && UIApplication.shared.isProtectedDataAvailable {
+            protectedDataAvailable = true
+            lifecycleBridge.applicationProtectedDataDidBecomeAvailable()
+        }
+    }
+
     private func requestContentReadiness() {
+        syncProtectedDataAvailability()
         guard protectedDataAvailable,
+              UIApplication.shared.isProtectedDataAvailable,
               runtimeMounted,
               !protectedDataTransitionInFlight else {
             return
@@ -126,13 +188,15 @@ struct PassVaultApp: App {
         privacyRecoveryRequired = false
         lifecycleBridge.applicationDidBecomeActive(
             onReady: {
-                if scenePhase == .active {
+                if currentScenePhase == .active &&
+                    protectedDataAvailable &&
+                    UIApplication.shared.isProtectedDataAvailable {
                     hasCompletedInitialLaunch = true
                     privacyCoverVisible = false
                 }
             },
             onRecoveryRequired: {
-                if scenePhase == .active {
+                if currentScenePhase == .active {
                     privacyCoverVisible = true
                     privacyRecoveryRequired = true
                 }
@@ -141,7 +205,12 @@ struct PassVaultApp: App {
     }
 
     private func activateAvailableRuntime() {
-        guard protectedDataAvailable, !protectedDataTransitionInFlight else { return }
+        syncProtectedDataAvailability()
+        guard protectedDataAvailable,
+              UIApplication.shared.isProtectedDataAvailable,
+              !protectedDataTransitionInFlight else {
+            return
+        }
         if runtimeMounted {
             requestContentReadiness()
         } else if protectedDataRecoveryPending {
@@ -173,7 +242,7 @@ struct PassVaultApp: App {
     private func protectedDataDidBecomeAvailable() {
         protectedDataAvailable = true
         lifecycleBridge.applicationProtectedDataDidBecomeAvailable()
-        if scenePhase == .active {
+        if currentScenePhase == .active {
             activateAvailableRuntime()
         }
     }
@@ -207,16 +276,19 @@ struct PassVaultApp: App {
         }
         protectedDataTransitionInFlight = false
         protectedDataBackgroundTask.end()
-        if scenePhase == .active {
+        if currentScenePhase == .active {
             activateAvailableRuntime()
         }
     }
 
     private func retryPrivacyRecovery() {
+        syncProtectedDataAvailability()
         privacyRecoveryRequired = false
         if runtimeMounted {
             requestContentReadiness()
-        } else if protectedDataAvailable && !protectedDataTransitionInFlight {
+        } else if protectedDataAvailable &&
+            UIApplication.shared.isProtectedDataAvailable &&
+            !protectedDataTransitionInFlight {
             protectedDataRecoveryPending = false
             startRuntime()
         }
@@ -224,6 +296,7 @@ struct PassVaultApp: App {
 
     private func startRuntime() {
         guard protectedDataAvailable,
+              UIApplication.shared.isProtectedDataAvailable,
               !protectedDataTransitionInFlight,
               !runtimeMounted else {
             return
@@ -270,20 +343,25 @@ private struct PrivacyRecoveryView: View {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
 
-            VStack(spacing: 16) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 36, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text("privacy_recovery_title")
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                Text("privacy_recovery_message")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("privacy_recovery_retry", action: onRetry)
-                    .buttonStyle(.borderedProminent)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Image(systemName: "lock.shield")
+                            .font(.system(size: 36, weight: .semibold))
+                            .accessibilityHidden(true)
+                        Text("privacy_recovery_title")
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                        Text("privacy_recovery_message")
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("privacy_recovery_retry", action: onRetry)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding(32)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                }
             }
-            .padding(32)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.passvault.feature.generator.ui.components
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -125,31 +126,12 @@ private fun PasswordOptions(
     onAmbiguousChange: (Boolean) -> Unit,
 ) {
     Column {
-        // Length slider
-        val lengthDescription = stringResource(Res.string.ui_password_length_value, length)
-        Text(
-            text = lengthDescription,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-
-        Slider(
-            value = length.toFloat(),
-            onValueChange = { onLengthChange(it.toInt()) },
-            valueRange = GeneratorViewModel.MIN_PASSWORD_LENGTH.toFloat()..
-                GeneratorViewModel.MAX_PASSWORD_LENGTH.toFloat(),
-            steps = GeneratorViewModel.MAX_PASSWORD_LENGTH -
-                GeneratorViewModel.MIN_PASSWORD_LENGTH -
-                1,
-            modifier = Modifier.semantics {
-                contentDescription = lengthDescription
-            },
-        )
-
+        PasswordLengthSlider(length, onLengthChange)
         Spacer(modifier = Modifier.height(16.dp))
 
         // Character types
         OptionSwitch(
+            modifier = Modifier.testTag("generator.upper"),
             icon = Icons.Default.TextFields,
             label = stringResource(Res.string.ui_uppercase_a_z),
             checked = includeUppercase,
@@ -157,6 +139,7 @@ private fun PasswordOptions(
         )
 
         OptionSwitch(
+            modifier = Modifier.testTag("generator.lower"),
             icon = Icons.Default.TextFields,
             label = stringResource(Res.string.ui_lowercase_a_z),
             checked = includeLowercase,
@@ -164,6 +147,7 @@ private fun PasswordOptions(
         )
 
         OptionSwitch(
+            modifier = Modifier.testTag("generator.digits"),
             icon = Icons.Default.Numbers,
             label = stringResource(Res.string.ui_numbers_0_9),
             checked = includeNumbers,
@@ -171,6 +155,7 @@ private fun PasswordOptions(
         )
 
         OptionSwitch(
+            modifier = Modifier.testTag("generator.symbols"),
             icon = Icons.Default.Tag,
             label = stringResource(Res.string.ui_symbols_percent),
             checked = includeSymbols,
@@ -184,6 +169,7 @@ private fun PasswordOptions(
         Spacer(modifier = Modifier.height(8.dp))
 
         OptionSwitch(
+            modifier = Modifier.testTag("generator.excludeAmbiguous"),
             icon = Icons.Default.FilterAlt,
             label = stringResource(Res.string.ui_exclude_ambiguous_0_o_l_i),
             checked = excludeAmbiguous,
@@ -213,7 +199,7 @@ private fun PassphraseOptions(
             valueRange = GeneratorViewModel.MIN_WORD_COUNT.toFloat()..
                 GeneratorViewModel.MAX_WORD_COUNT.toFloat(),
             steps = GeneratorViewModel.MAX_WORD_COUNT - GeneratorViewModel.MIN_WORD_COUNT - 1,
-            modifier = Modifier.semantics {
+            modifier = Modifier.testTag("generator.wordCount").semantics {
                 contentDescription = wordCountDescription
             },
         )
@@ -245,6 +231,7 @@ private fun SeparatorOptions(
     ) {
         listOf("-", "_", " ", ".").forEach { separator ->
             FilterChip(
+                modifier = Modifier.testTag("generator.separator"),
                 selected = selectedSeparator == separator,
                 onClick = { onSeparatorChange(separator) },
                 label = { Text(separatorLabel(separator)) },
@@ -341,4 +328,28 @@ private fun OptionSwitch(
             onCheckedChange = null,
         )
     }
+}
+
+
+@Composable
+private fun PasswordLengthSlider(length: Int, onLengthChange: (Int) -> Unit) {
+    val lengthDescription = stringResource(Res.string.ui_password_length_value, length)
+    Text(
+        text = lengthDescription,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(bottom = 8.dp)
+    )
+
+    Slider(
+        value = length.toFloat(),
+        onValueChange = { onLengthChange(it.toInt()) },
+        valueRange = GeneratorViewModel.MIN_PASSWORD_LENGTH.toFloat()..
+            GeneratorViewModel.MAX_PASSWORD_LENGTH.toFloat(),
+        steps = GeneratorViewModel.MAX_PASSWORD_LENGTH -
+            GeneratorViewModel.MIN_PASSWORD_LENGTH -
+            1,
+        modifier = Modifier.testTag("generator.length").semantics {
+            contentDescription = lengthDescription
+        },
+    )
 }

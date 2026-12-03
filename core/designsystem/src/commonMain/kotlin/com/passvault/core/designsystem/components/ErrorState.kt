@@ -1,5 +1,7 @@
 package com.passvault.core.designsystem.components
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,10 +38,12 @@ import org.jetbrains.compose.resources.stringResource
 fun ErrorState(
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
+    actionModifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(ComponentSpacing.xl)
             .animateContentSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -70,7 +74,7 @@ fun ErrorState(
         Spacer(modifier = Modifier.height(ComponentSpacing.xl))
         Button(
             onClick = onAction,
-            modifier = Modifier
+            modifier = actionModifier
                 .widthIn(max = 360.dp)
                 .fillMaxWidth(),
         ) {

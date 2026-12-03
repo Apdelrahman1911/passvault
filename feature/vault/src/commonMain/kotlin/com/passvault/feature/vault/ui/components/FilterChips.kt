@@ -1,5 +1,6 @@
 package com.passvault.feature.vault.ui.components
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -36,6 +37,7 @@ fun FilterChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         CredentialFilterChip(
+            modifier = Modifier.testTag("vault.filter.all"),
             option = VaultViewModel.CredentialFilter.ALL,
             activeFilter = activeFilter,
             icon = Icons.AutoMirrored.Filled.List,
@@ -43,6 +45,7 @@ fun FilterChips(
             onFilterChanged = onFilterChanged,
         )
         CredentialFilterChip(
+            modifier = Modifier.testTag("vault.filter.favorites"),
             option = VaultViewModel.CredentialFilter.FAVORITES,
             activeFilter = activeFilter,
             icon = Icons.Default.Favorite,
@@ -50,6 +53,7 @@ fun FilterChips(
             onFilterChanged = onFilterChanged,
         )
         CredentialFilterChip(
+            modifier = Modifier.testTag("vault.filter.weak"),
             option = VaultViewModel.CredentialFilter.WEAK_PASSWORDS,
             activeFilter = activeFilter,
             icon = Icons.Default.Warning,
@@ -57,6 +61,7 @@ fun FilterChips(
             onFilterChanged = onFilterChanged,
         )
         CredentialFilterChip(
+            modifier = Modifier.testTag("vault.filter.duplicates"),
             option = VaultViewModel.CredentialFilter.DUPLICATES,
             activeFilter = activeFilter,
             icon = Icons.Default.ContentCopy,
@@ -64,6 +69,7 @@ fun FilterChips(
             onFilterChanged = onFilterChanged,
         )
         CredentialFilterChip(
+            modifier = Modifier.testTag("vault.filter.old"),
             option = VaultViewModel.CredentialFilter.EXPIRED,
             activeFilter = activeFilter,
             icon = Icons.Default.Schedule,
@@ -75,6 +81,7 @@ fun FilterChips(
 
 @Composable
 private fun CredentialFilterChip(
+    modifier: Modifier,
     option: VaultViewModel.CredentialFilter,
     activeFilter: VaultViewModel.CredentialFilter,
     icon: ImageVector,
@@ -82,6 +89,7 @@ private fun CredentialFilterChip(
     onFilterChanged: (VaultViewModel.CredentialFilter) -> Unit,
 ) {
     FilterChip(
+        modifier = modifier,
         selected = activeFilter == option,
         onClick = { onFilterChanged(option) },
         label = { Text(stringResource(label)) },

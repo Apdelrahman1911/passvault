@@ -1,5 +1,7 @@
 package com.passvault.feature.vault.presentation
 
+import com.passvault.core.domain.model.TotpCode
+import kotlin.time.Instant
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.passvault.core.designsystem.generated.resources.Res
@@ -39,6 +41,7 @@ class TwoFactorCodesViewModel(
     val effect: SharedFlow<TwoFactorCodesEffect> = _effect.asSharedFlow()
 
     private var accounts = emptyList<CredentialTotpInput>()
+    private val codes = mutableMapOf<CredentialId, Pair<Long, TotpCode>>()
     private var loadJob: Job? = null
     private var tickerJob: Job? = null
     private var screenRevision = 0L
@@ -117,7 +120,7 @@ class TwoFactorCodesViewModel(
     private fun updateCodes() {
         val now = clock.now()
         val items = accounts.map { account ->
-            val code = runCatching { totpService.generate(account.configuration, now).getOrNull() }.getOrNull()
+            val code = resolveCode(account, now)
             val remainingMillis = code?.let {
                 (it.expiresAt.toEpochMilliseconds() - now.toEpochMilliseconds()).coerceAtLeast(0)
             } ?: 0L
@@ -145,12 +148,23 @@ class TwoFactorCodesViewModel(
         _state.update { it.copy(items = items) }
     }
 
+    private fun resolveCode(account: CredentialTotpInput, now: Instant): TotpCode? {
+        val period = account.configuration.periodSeconds
+        if (period <= 0 || now.epochSeconds < 0) return null
+        val step = now.epochSeconds / period
+        val cached = codes[account.id]
+        return if (cached != null && cached.first == step) {
+            cached.second
+        } else {
+            val code = runCatching { totpService.generate(account.configuration, now).getOrThrow() }.getOrNull()
+            if (code != null) codes[account.id] = step to code
+            code
+        }
+    }
+
     private fun copyCode(credentialId: CredentialId) {
-        _state.value.items
-            .firstOrNull { it.credentialId == credentialId }
-            ?.code
-            ?.takeIf(String::isNotEmpty)
-            ?.let { _effect.tryEmit(TwoFactorCodesEffect.CopyCode(it)) }
+        val account = accounts.firstOrNull { it.id == credentialId } ?: return
+        resolveCode(account, clock.now())?.let { _effect.tryEmit(TwoFactorCodesEffect.CopyCode(it.value)) }
     }
 
     private fun clearForHiddenScreen() {
@@ -171,6 +185,7 @@ class TwoFactorCodesViewModel(
     }
 
     private fun clearAccounts() {
+        codes.clear()
         accounts.forEach(CredentialTotpInput::clear)
         accounts = emptyList()
     }
@@ -193,7 +208,9 @@ class TwoFactorCodesViewModel(
         val secondsRemaining: Int,
         val progress: Float,
         val generationFailed: Boolean,
-    )
+    ) {
+        override fun toString(): String = "TwoFactorCodeItem([REDACTED])"
+    }
 
     sealed interface TwoFactorCodesEvent {
         data object OnScreenVisible : TwoFactorCodesEvent
@@ -209,7 +226,9 @@ class TwoFactorCodesViewModel(
     sealed interface TwoFactorCodesEffect {
         data object NavigateBack : TwoFactorCodesEffect
         data class NavigateToCredential(val credentialId: CredentialId) : TwoFactorCodesEffect
-        data class CopyCode(val code: String) : TwoFactorCodesEffect
+        data class CopyCode(val code: String) : TwoFactorCodesEffect {
+            override fun toString(): String = "CopyCode([REDACTED])"
+        }
     }
 
     private companion object {

@@ -1,5 +1,7 @@
 package com.passvault.feature.backup.ui
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,7 +43,7 @@ internal fun BackupFilePickerAction(
 ) {
     Button(
         onClick = { onEvent(BackupViewModel.BackupEvent.OnImportFilePickerClick) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("backup.pickSource").fillMaxWidth(),
         enabled = !state.hasActiveOperation,
     ) {
         Icon(Icons.Default.FolderOpen, contentDescription = null)
@@ -91,11 +93,12 @@ internal fun BackupImportPassphrase(
 ) {
     if (state.detectedImportFormat == BackupViewModel.ImportFormat.ENCRYPTED) {
         SecureTextField(
+            revealModifier = Modifier.testTag("backup.reveal"),
             value = state.importPassword,
             onValueChange = {
                 onEvent(BackupViewModel.BackupEvent.OnImportPasswordChanged(it))
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("backup.password").fillMaxWidth(),
             label = stringResource(Res.string.ui_backup_passphrase),
             supportingText = stringResource(
                 Res.string.ui_the_passphrase_used_when_this_file_was_created,
@@ -108,7 +111,7 @@ internal fun BackupImportPassphrase(
 @Composable
 internal fun RestorePreviewCard(preview: BackupViewModel.ImportPreview?) {
     if (preview == null) return
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.testTag("backup.summary").fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -169,9 +172,10 @@ private fun RestorePreviewCounts(preview: BackupViewModel.ImportPreview) {
 @Composable
 internal fun BackupAnalysisProgress(isAnalyzing: Boolean) {
     if (isAnalyzing) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(modifier = Modifier.testTag("backup.progress").fillMaxWidth())
         Text(
             stringResource(Res.string.ui_validating_backup),
+            modifier = Modifier.testTag("backup.validate"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -185,7 +189,7 @@ internal fun BackupRestoreAction(
 ) {
     Button(
         onClick = { onEvent(BackupViewModel.BackupEvent.OnImportClick) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("backup.restore").fillMaxWidth(),
         enabled = state.canImport,
     ) {
         if (state.isImporting) {
@@ -213,7 +217,7 @@ internal fun BackupRestoreProgress(state: BackupViewModel.BackupState) {
     if (state.isImporting) {
         LinearProgressIndicator(
             progress = { state.importProgress / 100f },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("backup.progress").fillMaxWidth(),
         )
     }
 }
@@ -225,17 +229,24 @@ internal fun RestoreConfirmationDialog(
 ) {
     if (!visible) return
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.restore"),
         onDismissRequest = { onEvent(BackupViewModel.BackupEvent.OnRestoreCancelClick) },
         icon = { Icon(Icons.Default.Lock, contentDescription = null) },
         title = { Text(stringResource(Res.string.ui_replace_the_current_vault)) },
         text = { Text(stringResource(Res.string.ui_restore_backup_confirmation_message)) },
         confirmButton = {
-            Button(onClick = { onEvent(BackupViewModel.BackupEvent.OnRestoreConfirmClick) }) {
+            Button(
+                modifier = Modifier.testTag("dialog.confirm"),
+                onClick = { onEvent(BackupViewModel.BackupEvent.OnRestoreConfirmClick) },
+            ) {
                 Text(stringResource(Res.string.ui_restore_and_lock))
             }
         },
         dismissButton = {
-            TextButton(onClick = { onEvent(BackupViewModel.BackupEvent.OnRestoreCancelClick) }) {
+            TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
+                onClick = { onEvent(BackupViewModel.BackupEvent.OnRestoreCancelClick) },
+            ) {
                 Text(stringResource(Res.string.action_cancel))
             }
         },

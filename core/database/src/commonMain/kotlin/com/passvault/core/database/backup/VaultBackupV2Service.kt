@@ -54,22 +54,21 @@ internal class VaultBackupV2Service(
         }
         var writer: BackupV2Writer? = null
         var committed = false
-        return try {
+        val result = try {
             val inspection = attachmentLifecycleManager.withStableAttachments {
                 sessionManager.withUnlockedSession { vek ->
                     writer = BackupV2Writer.create(sink, password, cryptoEngine)
                     val activeWriter = requireNotNull(writer)
                     val (validated, keyOrder) = writeSnapshotMetadata(activeWriter, onProgress)
                     var totalObjectBytes = 0L
+                    val progress = AttachmentProgress(validated.manifest, onProgress)
                     var managedIndex = 0
                     forEachManagedAttachment(keyOrder) { attachment ->
                         val expectedId = requireNotNull(validated.managedAttachmentIds.getOrNull(managedIndex))
-                        totalObjectBytes += writeValidatedAttachment(activeWriter, attachment, expectedId, vek)
-                        managedIndex++
-                        onProgress(
-                            20 + managedIndex * 75 /
-                                validated.manifest.managedAttachmentCount.coerceAtLeast(1),
+                        totalObjectBytes += writeValidatedAttachment(
+                            activeWriter, attachment, expectedId, vek, progress,
                         )
+                        managedIndex++
                     }
                     require(managedIndex == validated.manifest.managedAttachmentCount)
                     validated.manifest.managedAttachmentObjectBytes?.let { expectedBytes ->
@@ -90,7 +89,6 @@ internal class VaultBackupV2Service(
             }
             sink.commit()
             committed = true
-            onProgress(100)
             Result.success(inspection)
         } catch (cancel: CancellationException) {
             throw cancel
@@ -100,6 +98,7 @@ internal class VaultBackupV2Service(
             writer?.clear()
             if (!committed) withContext(NonCancellable) { runCatching { sink.abort() } }
         }
+        return result.onSuccess { runCatching { onProgress(100) } }
     }
 
     suspend fun inspectAfterMagic(
@@ -144,7 +143,7 @@ internal class VaultBackupV2Service(
         val stagedPaths = mutableMapOf<String, String>()
         var committed = false
         var firstTranscript: ByteArray? = null
-        return try {
+        val result = try {
             attachmentLifecycleManager.withStableAttachments {
                 reader = BackupV2Reader.createAfterMagic(source, password, cryptoEngine, magic)
                 val firstPass = sessionManager.withUnlockedSession {
@@ -171,7 +170,6 @@ internal class VaultBackupV2Service(
                     expectedTranscript = requireNotNull(firstTranscript),
                     stagedPaths = stagedPaths,
                 ) { committed = true }
-                onProgress(100)
                 Result.success(firstPass.validated.manifest.toRestoreInspection(attachmentCleanupSucceeded))
             }
         } catch (cancel: CancellationException) {
@@ -194,6 +192,7 @@ internal class VaultBackupV2Service(
                 firstTranscript?.let(cryptoEngine::secureWipe)
             }
         }
+        return result.onSuccess { runCatching { onProgress(100) } }
     }
 
     private suspend fun rejectInvalidPassword(
@@ -349,16 +348,17 @@ internal class VaultBackupV2Service(
         try {
             onProgress(20)
             var totalObjectBytes = 0L
+            val progress = AttachmentProgress(validated.manifest, onProgress)
             var remainingObjectBytes = validated.manifest.managedAttachmentObjectBytes
             if (stageObjects && remainingObjectBytes != null && validated.managedAttachmentIds.isNotEmpty()) {
                 // Reject before the first object write, then repeat immediately before each object
                 // because filesystem capacity can change while a restore is in progress.
                 requireRestoreCapacity(remainingObjectBytes)
             }
-            validated.managedAttachmentIds.forEachIndexed { index, attachmentId ->
+            validated.managedAttachmentIds.forEach { attachmentId ->
                 val newPath = if (stageObjects) randomObjectPath() else null
                 if (newPath != null) stagedPaths[attachmentId] = newPath
-                val objectBytes = readAttachment(reader, attachmentId, newPath) { declaredBytes ->
+                val objectBytes = readAttachment(reader, attachmentId, newPath, progress) { declaredBytes ->
                     val requiredObjectBytes = remainingObjectBytes?.also { remaining ->
                         require(declaredBytes <= remaining)
                     } ?: declaredBytes
@@ -366,10 +366,6 @@ internal class VaultBackupV2Service(
                 }
                 totalObjectBytes += objectBytes
                 remainingObjectBytes = remainingObjectBytes?.minus(objectBytes)
-                onProgress(
-                    20 + (index + 1) * 75 /
-                        validated.manifest.managedAttachmentCount.coerceAtLeast(1),
-                )
             }
             remainingObjectBytes?.let { require(it == 0L) }
             val finalRecord = reader.readRecord(BackupRecordType.FINAL)
@@ -579,6 +575,7 @@ internal class VaultBackupV2Service(
     private suspend fun writeAttachment(
         writer: BackupV2Writer,
         attachment: AttachmentRecordEntity,
+        progress: AttachmentProgress,
     ): WrittenAttachment = blobStore.read(
         attachment.storagePath,
         AttachmentContainerCodec.MAX_ENCRYPTED_OBJECT_BYTES,
@@ -603,6 +600,7 @@ internal class VaultBackupV2Service(
                 val ownedChunk = chunk.copyOf(count)
                 try {
                     writer.writeRecord(BackupRecordType.ATTACHMENT_CONTENT, ownedChunk)
+                    progress.advance(count, budget.consumedBytes, fileSize)
                 } finally {
                     cryptoEngine.secureWipe(ownedChunk)
                 }
@@ -632,13 +630,14 @@ internal class VaultBackupV2Service(
         attachment: AttachmentRecordEntity,
         expectedId: String,
         vek: ByteArray,
+        progress: AttachmentProgress,
     ): Long {
         require(attachment.id == expectedId)
         var authenticatedFingerprint: ByteArray? = null
         var writtenAttachment: WrittenAttachment? = null
         return try {
             authenticatedFingerprint = verifyManagedAttachment(attachment, vek)
-            writtenAttachment = writeAttachment(writer, attachment)
+            writtenAttachment = writeAttachment(writer, attachment, progress)
             require(
                 cryptoEngine.constantTimeEquals(
                     requireNotNull(authenticatedFingerprint),
@@ -657,6 +656,7 @@ internal class VaultBackupV2Service(
         reader: BackupV2Reader,
         attachmentId: String,
         stagedPath: String?,
+        progress: AttachmentProgress,
         beforeStaging: suspend (Long) -> Unit = {},
     ): Long {
         val startRecord = reader.readRecord(BackupRecordType.ATTACHMENT_START)
@@ -667,11 +667,11 @@ internal class VaultBackupV2Service(
         }
         require(encryptedObjectBytes in 1..AttachmentContainerCodec.MAX_ENCRYPTED_OBJECT_BYTES)
         return if (stagedPath == null) {
-            consumeAttachmentContent(reader, attachmentId, encryptedObjectBytes, sink = null)
+            consumeAttachmentContent(reader, attachmentId, encryptedObjectBytes, sink = null, progress = progress)
         } else {
             beforeStaging(encryptedObjectBytes)
             blobStore.writeAtomically(stagedPath) { sink ->
-                consumeAttachmentContent(reader, attachmentId, encryptedObjectBytes, sink)
+                consumeAttachmentContent(reader, attachmentId, encryptedObjectBytes, sink, progress)
             }
         }
     }
@@ -681,6 +681,7 @@ internal class VaultBackupV2Service(
         attachmentId: String,
         encryptedObjectBytes: Long,
         sink: BufferedSink?,
+        progress: AttachmentProgress,
     ): Long {
         val budget = AttachmentContentRecordBudget(encryptedObjectBytes)
         while (!budget.isComplete) {
@@ -689,6 +690,7 @@ internal class VaultBackupV2Service(
             try {
                 budget.accept(record.plaintext.size)
                 sink?.write(record.plaintext)
+                progress.advance(record.plaintext.size, budget.consumedBytes, encryptedObjectBytes)
             } finally {
                 cryptoEngine.secureWipe(record.plaintext)
             }
@@ -780,6 +782,29 @@ internal class VaultBackupV2Service(
     }
 
     private fun randomObjectPath(): String = "objects/${Uuid.random()}.pva"
+
+    private class AttachmentProgress(private val manifest: BackupStreamManifest, private val observer: (Int) -> Unit) {
+        private var processed = 0L
+        private var completedObjects = 0
+        private var reported = 20
+
+        fun advance(bytes: Int, objectPosition: Long, objectSize: Long) {
+            processed += bytes
+            val total = manifest.managedAttachmentObjectBytes
+            val fraction = if (total == null) {
+                // Older manifests only declare each object's size as its stream starts.
+                (completedObjects + objectPosition.toDouble() / objectSize) / manifest.managedAttachmentCount
+            } else {
+                processed.toDouble() / total.coerceAtLeast(1L)
+            }
+            if (objectPosition == objectSize) completedObjects++
+            val percent = 20 + (75 * fraction.coerceAtMost(1.0)).toInt()
+            if (percent > reported) {
+                reported = percent
+                observer(percent)
+            }
+        }
+    }
 
     private data class FirstPass(
         val validated: ValidatedBackupStream,

@@ -9,10 +9,16 @@ import com.passvault.core.database.entity.PasswordHistoryRecordEntity
 /**
  * Minimal encrypted password-history access used by the credential repository.
  * History insertion during credential edits is part of CredentialDao's single
- * transaction; this DAO intentionally exposes no bulk/statistics surface.
+ * transaction. Health scans read only the latest timestamp for legacy rows.
  */
 @Dao
 interface PasswordHistoryDao {
+    @Query(
+        "SELECT credential_id AS credentialId, MAX(changed_at) AS changedAt FROM password_history_records " +
+            "WHERE credential_id IN (:ids) GROUP BY credential_id",
+    )
+    suspend fun latestChanges(ids: List<String>): List<LatestPasswordChange>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: PasswordHistoryRecordEntity): Long
 
@@ -30,3 +36,5 @@ interface PasswordHistoryDao {
     """)
     suspend fun getLatestByCredential(credentialId: String): PasswordHistoryRecordEntity?
 }
+
+data class LatestPasswordChange(val credentialId: String, val changedAt: Long)

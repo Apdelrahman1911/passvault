@@ -336,6 +336,8 @@ class OnboardingViewModel(
         val vaultCreated: Boolean = false,
         val errorMessage: UiText? = null,
     ) {
+        override fun toString(): String = "OnboardingState([REDACTED])"
+
         val canContinueToConfirmation: Boolean
             get() = MasterPasswordPolicy.accepts(masterPassword) && !isLoading
 
@@ -346,8 +348,12 @@ class OnboardingViewModel(
     }
 
     sealed interface OnboardingEvent {
-        data class OnPasswordChanged(val password: String) : OnboardingEvent
-        data class OnConfirmPasswordChanged(val password: String) : OnboardingEvent
+        data class OnPasswordChanged(val password: String) : OnboardingEvent {
+            override fun toString(): String = "OnPasswordChanged([REDACTED])"
+        }
+        data class OnConfirmPasswordChanged(val password: String) : OnboardingEvent {
+            override fun toString(): String = "OnConfirmPasswordChanged([REDACTED])"
+        }
         data object OnCreateVaultClick : OnboardingEvent
         data object OnConfirmPasswordClick : OnboardingEvent
         data object OnBackClick : OnboardingEvent

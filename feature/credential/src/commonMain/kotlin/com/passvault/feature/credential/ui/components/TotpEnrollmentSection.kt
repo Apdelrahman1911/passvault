@@ -1,5 +1,7 @@
 package com.passvault.feature.credential.ui.components
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,7 +44,7 @@ internal fun TotpEnrollmentSection(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.testTag("totp.setup").fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
@@ -96,6 +98,7 @@ private fun ConfiguredTotpSummary(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(
+                modifier = Modifier.testTag("totp.remove"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveClick) },
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null)
@@ -128,6 +131,7 @@ private fun TotpSecretInput(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     SecureTextField(
+        revealModifier = Modifier.testTag("totp.reveal"),
         value = state.totpSetupInput,
         onValueChange = {
             onEvent(CredentialViewModel.CredentialEvent.OnTotpSetupInputChanged(it))
@@ -136,7 +140,7 @@ private fun TotpSecretInput(
         supportingText = stringResource(Res.string.ui_totp_setup_hint),
         errorMessage = state.totpSetupError?.resolve(),
         isError = state.totpSetupError != null,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("totp.secret").fillMaxWidth(),
     )
 }
 
@@ -148,12 +152,13 @@ private fun TotpAlgorithmSelector(
 ) {
     Text(stringResource(Res.string.ui_totp_algorithm), style = MaterialTheme.typography.labelLarge)
     FlowRow(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("totp.algorithm").fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TotpAlgorithm.entries.forEach { algorithm ->
             FilterChip(
+                modifier = Modifier.testTag("totp.algorithm.${algorithm.name}"),
                 selected = state.totpAlgorithm == algorithm,
                 onClick = {
                     onEvent(CredentialViewModel.CredentialEvent.OnTotpAlgorithmChanged(algorithm))
@@ -170,9 +175,10 @@ private fun TotpCodeParameters(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     Text(stringResource(Res.string.ui_totp_digits), style = MaterialTheme.typography.labelLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier = Modifier.testTag("totp.digits"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(6, 8).forEach { digits ->
             FilterChip(
+                modifier = Modifier.testTag("totp.digits.$digits"),
                 selected = state.totpDigits == digits,
                 onClick = {
                     onEvent(CredentialViewModel.CredentialEvent.OnTotpDigitsChanged(digits))
@@ -185,7 +191,7 @@ private fun TotpCodeParameters(
         value = state.totpPeriodInput,
         onValueChange = { onEvent(CredentialViewModel.CredentialEvent.OnTotpPeriodChanged(it)) },
         label = { Text(stringResource(Res.string.ui_totp_period_seconds)) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("totp.period").fillMaxWidth(),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
@@ -199,7 +205,9 @@ private fun TotpSetupActions(
     Button(
         onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpAddClick) },
         enabled = state.totpSetupInput.isNotBlank(),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .testTag(if (state.totpConfiguration == null) "totp.save" else "totp.replace")
+            .fillMaxWidth(),
     ) {
         Text(
             stringResource(
@@ -213,7 +221,7 @@ private fun TotpSetupActions(
     }
     OutlinedButton(
         onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpScanClick) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("totp.scan").fillMaxWidth(),
     ) {
         Icon(Icons.Default.QrCodeScanner, contentDescription = null)
         Text(stringResource(Res.string.ui_totp_scan_qr))
@@ -244,11 +252,13 @@ private fun TotpEnrollmentDialogs(
 @Composable
 private fun TotpReplaceDialog(onEvent: (CredentialViewModel.CredentialEvent) -> Unit) {
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.replaceTotp"),
         onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceCancel) },
         title = { Text(stringResource(Res.string.ui_totp_replace_title)) },
         text = { Text(stringResource(Res.string.ui_totp_replace_message)) },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceConfirm) },
             ) {
                 Text(stringResource(Res.string.ui_totp_replace))
@@ -256,6 +266,7 @@ private fun TotpReplaceDialog(onEvent: (CredentialViewModel.CredentialEvent) -> 
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceCancel) },
             ) {
                 Text(stringResource(Res.string.action_cancel))
@@ -267,11 +278,13 @@ private fun TotpReplaceDialog(onEvent: (CredentialViewModel.CredentialEvent) -> 
 @Composable
 private fun TotpRemoveDialog(onEvent: (CredentialViewModel.CredentialEvent) -> Unit) {
     AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog.removeTotp"),
         onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveCancel) },
         title = { Text(stringResource(Res.string.ui_totp_remove_title)) },
         text = { Text(stringResource(Res.string.ui_totp_remove_message)) },
         confirmButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveConfirm) },
             ) {
                 Text(
@@ -282,6 +295,7 @@ private fun TotpRemoveDialog(onEvent: (CredentialViewModel.CredentialEvent) -> U
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveCancel) },
             ) {
                 Text(stringResource(Res.string.action_cancel))

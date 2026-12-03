@@ -1,5 +1,6 @@
 package com.passvault.feature.credential.ui.components
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
@@ -80,7 +81,7 @@ internal actual fun PlatformTotpQrScanner(
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.testTag("totp.pickImage").fillMaxWidth(),
             ) {
                 Text(dialogTitle)
             }

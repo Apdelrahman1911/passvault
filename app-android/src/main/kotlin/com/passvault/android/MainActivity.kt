@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.view.WindowCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
@@ -23,6 +26,7 @@ import com.passvault.android.backup.AndroidBackupFileStore
 import com.passvault.android.attachment.AndroidAttachmentFileStore
 import com.passvault.android.lifecycle.AndroidLifecycleLockCoordinator
 import com.passvault.android.security.AndroidBiometricKeyStore
+import com.passvault.android.security.AndroidClipboardService
 import com.passvault.android.security.AndroidScreenshotProtection
 import com.passvault.shared.PassVaultApp
 import org.koin.android.ext.android.inject
@@ -40,6 +44,7 @@ import org.koin.android.ext.android.inject
 class MainActivity : FragmentActivity() {
 
     private val screenshotProtection: AndroidScreenshotProtection by inject()
+    private val clipboardService: AndroidClipboardService by inject()
     private val backupFileStore: AndroidBackupFileStore by inject()
     private val attachmentFileStore: AndroidAttachmentFileStore by inject()
     private val biometricKeyStore: AndroidBiometricKeyStore by inject()
@@ -75,7 +80,12 @@ class MainActivity : FragmentActivity() {
                 onDispose {}
             }
 
-            Box(modifier = Modifier.fillMaxSize()) {
+            @OptIn(ExperimentalComposeUiApi::class)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics { testTagsAsResourceId = true },
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -136,6 +146,7 @@ class MainActivity : FragmentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            clipboardService.onWindowFocusGained()
             // Re-apply screenshot protection when window regains focus
             if (screenshotProtection.isEnabled()) {
                 AndroidScreenshotProtection.applyToActivity(this)

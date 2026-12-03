@@ -1,5 +1,7 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,6 +52,7 @@ private fun SettingsRootEntry(context: RouteAdapterContext, route: SettingsRoute
     val token = entryNavigationToken(context.navigator, route)
     RegisterSettingsBack(context, token, state)
     SettingsScreen(
+        modifier = Modifier.testTag("screen.settings.root"),
         state = state,
         onEvent = context.settingsViewModel::onEvent,
         showBackButton = false,
@@ -61,7 +64,11 @@ private fun SecurityEntry(context: RouteAdapterContext, route: SettingsRoute.Sec
     val state by context.settingsViewModel.state.collectAsState()
     val token = entryNavigationToken(context.navigator, route)
     RegisterSettingsBack(context, token, state)
-    SecuritySettingsScreen(state = state, onEvent = context.settingsViewModel::onEvent)
+    SecuritySettingsScreen(
+        modifier = Modifier.testTag("screen.settings.security"),
+        state = state,
+        onEvent = context.settingsViewModel::onEvent,
+    )
 }
 
 @Composable
@@ -69,7 +76,11 @@ private fun AppearanceEntry(context: RouteAdapterContext, route: SettingsRoute.A
     val state by context.settingsViewModel.state.collectAsState()
     val token = entryNavigationToken(context.navigator, route)
     RegisterSettingsBack(context, token, state)
-    AppearanceSettingsScreen(state = state, onEvent = context.settingsViewModel::onEvent)
+    AppearanceSettingsScreen(
+        modifier = Modifier.testTag("screen.settings.appearance"),
+        state = state,
+        onEvent = context.settingsViewModel::onEvent,
+    )
 }
 
 @Composable
@@ -78,6 +89,7 @@ private fun DataEntry(context: RouteAdapterContext, route: SettingsRoute.Data) {
     val token = entryNavigationToken(context.navigator, route)
     RegisterSettingsBack(context, token, state)
     DataSettingsScreen(
+        modifier = Modifier.testTag("screen.settings.data"),
         viewModel = context.settingsViewModel,
         onNavigateBack = { context.backCoordinator.requestBack() },
         onNavigateToExport = { context.push(BackupRoute.Export, token) },
@@ -116,7 +128,11 @@ private fun BackupEntry(context: RouteAdapterContext, route: BackupRoute.Backup)
     val token = entryNavigationToken(context.navigator, route)
     RegisterBackupBack(context, token, state)
     LaunchedEffect(context.backupViewModel) { context.backupViewModel.refresh() }
-    BackupScreen(state = state, onEvent = context.backupViewModel::onEvent)
+    BackupScreen(
+        modifier = Modifier.testTag("screen.backup.root"),
+        state = state,
+        onEvent = context.backupViewModel::onEvent,
+    )
 }
 
 @Composable
@@ -126,6 +142,7 @@ private fun ExportEntry(context: RouteAdapterContext, route: BackupRoute.Export)
     RegisterBackupBack(context, token, state)
     LaunchedEffect(context.backupViewModel) { context.backupViewModel.refresh() }
     ExportScreen(
+        modifier = Modifier.testTag("screen.backup.export"),
         viewModel = context.backupViewModel,
         onNavigateBack = { context.backupViewModel.onEvent(BackupViewModel.BackupEvent.OnBackClick) },
     )
@@ -138,6 +155,7 @@ private fun ImportEntry(context: RouteAdapterContext, route: BackupRoute.Import)
     RegisterBackupBack(context, token, state)
     LaunchedEffect(context.backupViewModel) { context.backupViewModel.refresh() }
     ImportScreen(
+        modifier = Modifier.testTag("screen.backup.import"),
         viewModel = context.backupViewModel,
         onNavigateBack = { context.backupViewModel.onEvent(BackupViewModel.BackupEvent.OnBackClick) },
     )

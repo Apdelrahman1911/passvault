@@ -47,6 +47,18 @@ class CredentialRepositoryTest {
     }
 
     @Test
+    fun `each health reader owns independently clearable fields`() = runTest {
+        repository.setupCredentials(TestData.loginCredential(password = "independent"))
+        val first = repository.getCredentialsForHealthAnalysis().getOrThrow().single()
+        val second = repository.getCredentialsForHealthAnalysis().getOrThrow().single()
+        second.password?.clear()
+        assertEquals("independent", first.password?.toStringUnsafe())
+        first.password?.clear()
+        first.username?.clear()
+        second.username?.clear()
+    }
+
+    @Test
     fun `save new credential returns ID`() = runTest {
         val credential = TestData.loginCredential()
 

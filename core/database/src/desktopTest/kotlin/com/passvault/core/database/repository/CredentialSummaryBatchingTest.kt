@@ -7,6 +7,9 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.PaddedPayload
 import com.passvault.core.database.VaultDatabase
+import com.passvault.core.database.dao.LatestPasswordChange
+import com.passvault.core.database.dao.PasswordHistoryDao
+import com.passvault.core.database.entity.PasswordHistoryRecordEntity
 import com.passvault.core.database.dao.CredentialDao
 import com.passvault.core.database.entity.CredentialRecordEntity
 import com.passvault.core.database.entity.CredentialTagCrossRef
@@ -90,6 +93,58 @@ class CredentialSummaryBatchingTest {
         }
     }
 
+    @Test
+    fun `health scan batches tag references and latest legacy change dates`() = runTest {
+        val database = Room.inMemoryDatabaseBuilder<VaultDatabase>().setDriver(BundledSQLiteDriver()).build()
+        val engine = FakeCryptoEngine()
+        val session = SyntheticSession()
+        val tagQueries = mutableListOf<Int>()
+        val historyQueries = mutableListOf<Int>()
+        val dao = object : CredentialDao by database.credentialDao() {
+            override suspend fun getTagCrossRefsForCredentials(
+                credentialIds: List<String>,
+            ): List<CredentialTagCrossRef> {
+                tagQueries += credentialIds.size
+                return database.credentialDao().getTagCrossRefsForCredentials(credentialIds)
+            }
+            override suspend fun getTagCrossRefsForCredential(credentialId: String) = error("Unbatched tag query")
+        }
+        val history = object : PasswordHistoryDao by database.passwordHistoryDao() {
+            override suspend fun latestChanges(ids: List<String>): List<LatestPasswordChange> {
+                historyQueries += ids.size
+                return database.passwordHistoryDao().latestChanges(ids)
+            }
+            override suspend fun getLatestByCredential(credentialId: String) = error("Unbatched history query")
+        }
+        try {
+            seed(database, engine, session, 0, 901)
+            for (name in listOf("one", "two")) {
+                TagRepositoryImpl(database.tagDao(), engine, session).save(Tag(TagId(name), name, null)).getOrThrow()
+                dao.addTagCrossRef(CredentialTagCrossRef(id(900), name))
+            }
+            for (time in listOf(10L, 20L)) {
+                history.insert(PasswordHistoryRecordEntity("row-$time", id(900), byteArrayOf(), byteArrayOf(), time))
+            }
+            val repo = CredentialRepositoryImpl(
+                dao, database.folderDao(), database.tagDao(), database.attachmentDao(), history, engine, session,
+            )
+            val inputs = repo.getCredentialsForHealthAnalysis().getOrThrow()
+            try {
+                assertEquals(listOf(900, 1), tagQueries)
+                assertEquals(tagQueries, historyQueries)
+                assertEquals(901, inputs.size)
+                assertTrue(inputs.dropLast(1).all { it.tagIds.isEmpty() && it.passwordChangedAt == it.createdAt })
+                assertEquals(setOf(TagId("one"), TagId("two")), inputs.last().tagIds)
+                assertEquals(20L, inputs.last().passwordChangedAt?.toEpochMilliseconds())
+            } finally {
+                inputs.forEach { it.password?.clear() }
+            }
+        } finally {
+            session.clear()
+            database.close()
+        }
+    }
+
     private suspend fun seed(
         database: VaultDatabase,
         engine: FakeCryptoEngine,
@@ -137,7 +192,7 @@ class CredentialSummaryBatchingTest {
         val summary = """{"title":"Synthetic $index","usernameHint":null,"emailHint":null}""".encodeToByteArray()
         val secret = """
             {
-                "username":null,"email":null,"password":null,"urls":[],"notes":null,
+                "username":null,"email":null,"password":"legacy","urls":[],"notes":null,
                 "recoveryCodes":[],"apiKeys":[],"licenseKeys":[],"customFields":[]
             }
         """.trimIndent().encodeToByteArray()

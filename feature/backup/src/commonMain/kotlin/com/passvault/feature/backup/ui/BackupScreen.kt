@@ -2,6 +2,7 @@
 
 package com.passvault.feature.backup.ui
 
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -38,7 +39,10 @@ fun BackupScreen(
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    IconButton(onClick = { onEvent(BackupViewModel.BackupEvent.OnBackClick) }) {
+                    IconButton(
+                        modifier = Modifier.testTag("nav.back"),
+                        onClick = { onEvent(BackupViewModel.BackupEvent.OnBackClick) },
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(Res.string.action_back),
@@ -54,6 +58,7 @@ fun BackupScreen(
             PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
                 BackupViewModel.BackupTab.entries.forEach { tab ->
                     Tab(
+                        modifier = Modifier.testTag("backup.${tab.name.lowercase()}"),
                         selected = state.selectedTab == tab,
                         onClick = { onEvent(BackupViewModel.BackupEvent.OnTabChanged(tab)) },
                         enabled = !state.hasActiveOperation && !state.showRestoreConfirmation,

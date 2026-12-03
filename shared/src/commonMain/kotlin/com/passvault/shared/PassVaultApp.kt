@@ -1,5 +1,7 @@
 package com.passvault.shared
 
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,7 +69,7 @@ fun PassVaultApp() {
     }
 
     when (val state = startupState) {
-        StartupState.Loading -> StartupTheme { LoadingState() }
+        StartupState.Loading -> StartupTheme { LoadingState(modifier = Modifier.testTag("screen.bootstrap.loading")) }
         is StartupState.Resolved -> StartupTheme(state.settings) {
             DatabaseBootstrapContent(
                 state = state.database,
@@ -94,7 +96,7 @@ private fun StartupTheme(
             accent = settings.accentColor.toPassVaultAccent(),
         ) {
             Surface(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.projectDialogTestTags().fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,
                 content = content,
             )
@@ -114,7 +116,11 @@ private fun DatabaseBootstrapContent(
 
     when (state) {
         VaultDatabaseBootstrapResult.Ready -> VerifiedPassVaultApp()
-        VaultDatabaseBootstrapResult.Unavailable -> ErrorState(onAction = onRetry)
+        VaultDatabaseBootstrapResult.Unavailable -> ErrorState(
+            modifier = Modifier.testTag("screen.bootstrap.error"),
+            actionModifier = Modifier.testTag("bootstrap.retry"),
+            onAction = onRetry,
+        )
         is VaultDatabaseBootstrapResult.RecoveryRequired -> DatabaseRecoveryState(
             canPreserveAndReset = state.canPreserveAndReset,
             isPreserving = isPreserving,
@@ -152,12 +158,12 @@ private fun VerifiedPassVaultApp() {
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.projectDialogTestTags().fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     AppContent()
                 }
-                KeyboardDismissButton(modifier = Modifier.align(Alignment.BottomEnd))
+                KeyboardDismissButton(modifier = Modifier.testTag("nav.dismissKeyboard").align(Alignment.BottomEnd))
             }
         }
     }
@@ -202,8 +208,12 @@ private fun AppContent() {
     }
 
     when (val state = initialState) {
-        InitialRouteState.Loading -> LoadingState()
-        InitialRouteState.Error -> ErrorState(onAction = { bootstrapAttempt++ })
+        InitialRouteState.Loading -> LoadingState(modifier = Modifier.testTag("screen.bootstrap.loading"))
+        InitialRouteState.Error -> ErrorState(
+            modifier = Modifier.testTag("screen.bootstrap.error"),
+            actionModifier = Modifier.testTag("bootstrap.retry"),
+            onAction = { bootstrapAttempt++ },
+        )
         is InitialRouteState.Ready -> PassVaultNavigationHost(
             initialRoute = state.route,
             vaultRepository = vaultRepository,
