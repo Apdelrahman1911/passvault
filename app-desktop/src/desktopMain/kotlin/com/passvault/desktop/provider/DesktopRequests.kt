@@ -27,7 +27,9 @@ internal class DesktopRequests(
     private val approve: (String) -> Boolean,
     private val select: (String, List<String>) -> Int? = { _, _ -> null },
 ) {
-    suspend fun serve(input: InputStream, output: OutputStream, session: NativeSession, generation: String) {
+    suspend fun serve(
+        input: InputStream, output: OutputStream, session: NativeSession, binding: DesktopBrokerSessions.Binding,
+    ) {
         val client = UUID.randomUUID().toString()
         repeat(1 shl 20) {
             val envelope = Json.parseToJsonElement(NativeEnvelope.read(input)).jsonObject
@@ -42,8 +44,11 @@ internal class DesktopRequests(
             }
             val id = request.string("id")
             require(UUID.fromString(id).toString() == id)
-            val result = runCatching { dispatch(request, client, generation) }
-            val locked = port.session() != generation
+            val result = runCatching {
+                check(binding.isCurrent())
+                dispatch(request, client, binding.generation)
+            }
+            val locked = !binding.isCurrent()
             val reply = buildJsonObject {
                 put("verb", if (locked) "locked" else "reply")
                 if (!locked) {

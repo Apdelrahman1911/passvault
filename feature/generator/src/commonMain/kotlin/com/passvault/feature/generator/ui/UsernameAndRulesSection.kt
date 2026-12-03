@@ -1,5 +1,12 @@
 package com.passvault.feature.generator.ui
 
+import com.passvault.core.crypto.LibsodiumCryptoEngine
+import com.passvault.feature.generator.presentation.UsernameGenerator
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.passvault.feature.generator.presentation.WebsiteRule
 import com.passvault.feature.generator.presentation.domainPattern
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +32,8 @@ data class AliasState(
     val address: String = "",
     val result: String = "",
 ) {
+    override fun toString() = "AliasState([REDACTED])"
+
     val valid: Boolean get() = when (mode) {
         AliasMode.Plus -> address.substringBefore('@').matches(mailboxPattern) &&
             address.contains('@') && address.substringAfter('@').matches(domainPattern)
@@ -33,7 +42,14 @@ data class AliasState(
     }
 }
 
-class UsernameAndRules(private val applyRule: (WebsiteRule) -> Unit) {
+class UsernameAndRules(
+    private val generator: UsernameGenerator = UsernameGenerator(LibsodiumCryptoEngine()),
+    private val applyRule: (WebsiteRule) -> Unit,
+) {
+    var generating by mutableStateOf(false)
+        private set
+    var generationFailed by mutableStateOf(false)
+        private set
     var alias by mutableStateOf(AliasState())
         private set
     var rule by mutableStateOf(WebsiteRule())
@@ -42,9 +58,20 @@ class UsernameAndRules(private val applyRule: (WebsiteRule) -> Unit) {
     private var applied by mutableStateOf<WebsiteRule?>(null)
     val isSaved get() = applied == rule
 
+    fun clear() {
+        alias = AliasState()
+        rule = WebsiteRule()
+        saved = emptyMap()
+        applied = null
+        generationFailed = false
+    }
+
     fun syncApplied(value: WebsiteRule?) { applied = value }
 
-    fun editAlias(value: AliasState) { alias = value.copy(result = "") }
+    fun editAlias(value: AliasState) {
+        generationFailed = false
+        alias = value.copy(result = "")
+    }
     fun editRule(value: WebsiteRule) {
         rule = if (value.domain == rule.domain) value else saved[value.domain.lowercase()] ?: value
     }
@@ -56,18 +83,28 @@ class UsernameAndRules(private val applyRule: (WebsiteRule) -> Unit) {
         }
     }
 
-    fun generate() {
-        if (!alias.valid) return
-        val tag = buildString { repeat(12) { append("abcdefghijklmnopqrstuvwxyz0123456789".random()) } }
-        val result = when (alias.mode) {
-            AliasMode.Pronounceable -> buildString {
-                repeat(5) { append("bcdfghjklmnprstvwz".random()); append("aeiou".random()) }
+    suspend fun generate() {
+        val input = alias
+        if (!input.valid || generating) return
+        generating = true
+        generationFailed = false
+        try {
+            val result = when (input.mode) {
+                AliasMode.Pronounceable -> generator.pronounceable()
+                AliasMode.Random -> generator.alphanumeric(12)
+                AliasMode.Plus -> input.address.substringBefore('@') + "+" +
+                    generator.alphanumeric(12) + "@" + input.address.substringAfter('@')
+                AliasMode.CatchAll -> generator.alphanumeric(12) + "@" + input.address
             }
-            AliasMode.Random -> tag
-            AliasMode.Plus -> alias.address.substringBefore('@') + "+" + tag + "@" + alias.address.substringAfter('@')
-            AliasMode.CatchAll -> tag + "@" + alias.address
+            currentCoroutineContext().ensureActive()
+            if (alias === input) alias = input.copy(result = result)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            if (alias === input) generationFailed = true
+        } finally {
+            generating = false
         }
-        alias = alias.copy(result = result)
     }
 }
 
@@ -80,7 +117,9 @@ fun UsernameAndRulesSection(holder: UsernameAndRules) {
             holder.editAlias(alias.copy(address = it))
         }
     }
-    Action(Res.string.exp_generate, alias.valid, holder::generate)
+    val scope = rememberCoroutineScope()
+    Action(Res.string.exp_generate, alias.valid && !holder.generating) { scope.launch { holder.generate() } }
+    if (holder.generationFailed) Text(stringResource(Res.string.alias_generation_failed))
     if (alias.result.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer { Text(alias.result) }
     Text(stringResource(Res.string.exp_rules), style = MaterialTheme.typography.titleMedium)
     val rule = holder.rule

@@ -44,6 +44,7 @@ class DropboxSyncTransport(namespace: String, private val access: ProviderAccess
 
     override suspend fun listObjects(): List<String> {
         val objects = mutableListOf<String>()
+        val visited = mutableSetOf<String>()
         var response = rpc("list_folder", pathArg("$root/objects"))
         if (response.problem("path/not_found")) return objects
         while (true) {
@@ -52,7 +53,9 @@ class DropboxSyncTransport(namespace: String, private val access: ProviderAccess
             objects += page.getValue("entries").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }
                 .filter(HASH::matches)
             if (!page.getValue("has_more").jsonPrimitive.boolean) return objects
-            response = rpc("list_folder/continue", buildJsonObject { put("cursor", page.getValue("cursor")) })
+            val cursor = page.getValue("cursor").jsonPrimitive.content
+            check(visited.add(cursor))
+            response = rpc("list_folder/continue", buildJsonObject { put("cursor", cursor) })
         }
     }
 

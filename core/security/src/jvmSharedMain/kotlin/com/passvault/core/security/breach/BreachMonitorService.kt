@@ -1,6 +1,7 @@
 package com.passvault.core.security.breach
 
 import com.passvault.core.domain.repository.BreachLookup
+import java.io.Reader
 import java.net.URI
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
@@ -15,6 +16,8 @@ fun interface BreachRangeClient {
     suspend fun range(prefix: String): String
 }
 
+private const val MAX_RANGE_BYTES = 256 * 1024
+
 class HttpsBreachRangeClient : BreachRangeClient {
     override suspend fun range(prefix: String): String = withContext(Dispatchers.IO) {
         require(prefix.matches(Regex("[0-9A-F]{5}")))
@@ -28,7 +31,7 @@ class HttpsBreachRangeClient : BreachRangeClient {
             connection.setRequestProperty("Add-Padding", "true")
             check(connection.responseCode == 200) { "Range request unavailable" }
             connection.inputStream.buffered().use { input ->
-                val buffer = ByteArray(256 * 1024 + 1)
+                val buffer = ByteArray(MAX_RANGE_BYTES + 1)
                 var size = 0
                 while (size < buffer.size) {
                     val count = input.read(buffer, size, buffer.size - size)
@@ -50,7 +53,10 @@ class OfflineBreachIndex(lines: Sequence<String>) {
 
     init {
         var previous = ""
+        var consumed = 0L
         for (line in lines) {
+            consumed += line.length + 1L
+            require(consumed <= MAX_BUNDLE_BYTES && line.length <= MAX_RECORD_LENGTH)
             require(line.matches(RECORD))
             val hash = line.substringBefore(':')
             require(hash > previous)
@@ -63,8 +69,38 @@ class OfflineBreachIndex(lines: Sequence<String>) {
 
     internal fun suffixes(prefix: String): List<String> = buckets[prefix].orEmpty()
 
-    private companion object {
-        val RECORD = Regex("[0-9A-F]{40}:[0-9]{1,18}")
+    companion object {
+        internal const val MAX_BUNDLE_BYTES = 8L * 1024 * 1024
+        private const val MAX_RECORD_LENGTH = 59
+
+        internal fun read(reader: Reader, checkActive: () -> Unit): OfflineBreachIndex {
+            val lines = sequence {
+                val line = StringBuilder()
+                var consumed = 0L
+                var afterCarriageReturn = false
+                var byte = reader.read()
+                while (byte >= 0) {
+                    consumed++
+                    require(consumed <= MAX_BUNDLE_BYTES)
+                    val char = byte.toChar()
+                    val skip = afterCarriageReturn && char == '\n'
+                    afterCarriageReturn = char == '\r'
+                    if (!skip && (afterCarriageReturn || char == '\n')) {
+                        checkActive()
+                        yield(line.toString())
+                        line.clear()
+                    } else if (!skip) {
+                        require(line.length < MAX_RECORD_LENGTH)
+                        line.append(char)
+                    }
+                    byte = reader.read()
+                }
+                if (line.isNotEmpty()) yield(line.toString())
+            }
+            return OfflineBreachIndex(lines)
+        }
+
+        private val RECORD = Regex("[0-9A-F]{40}:[0-9]{1,18}")
     }
 }
 
@@ -98,6 +134,7 @@ class BreachMonitorService(private val client: BreachRangeClient) {
             val suffix = ByteArray(35) { digit(it + 5).code.toByte() }
             try {
                 val candidates = offline?.suffixes(prefix)?.asSequence() ?: client.range(prefix)
+                    .also { require(it.length <= MAX_RANGE_BYTES && it.isNotBlank()) { "Invalid range response" } }
                     .lineSequence().filter(String::isNotBlank).map { line ->
                         require(line.matches(RANGE_RECORD)) { "Invalid range response" }
                         line

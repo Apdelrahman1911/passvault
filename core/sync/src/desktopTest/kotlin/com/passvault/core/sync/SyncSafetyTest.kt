@@ -9,6 +9,7 @@ import com.passvault.core.sync.model.ConflictDecision
 import com.passvault.core.sync.model.ResolutionPolicy
 import com.passvault.core.sync.model.resolve
 import com.passvault.core.sync.p2p.LanPairingSession
+import com.passvault.core.sync.sharing.AgreementKey
 import com.passvault.core.sync.transport.SyncTransport
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -100,6 +101,18 @@ class SyncSafetyTest {
         assertFails { f.keys.unwrapEpochRoot(vek, "vault", 1, wrapped) }
         assertFails { f.keys.unwrapEpochRoot(vek, "other", 2, wrapped) }
         assertEquals("[REDACTED]", wrapped.toString())
+    }
+
+    @Test fun pairingRejectsInvalidAgreementOutput() = runTest {
+        val peer = LanPairingSession.create(f.crypto, f.identity("bob"), JcaAgreementKey(), "vault", 0)
+        for (invalid in listOf(ByteArray(32), ByteArray(31) { 1 })) {
+            val key = object : AgreementKey {
+                override val publicKey = JcaAgreementKey().publicKey
+                override fun agree(peerPublic: ByteArray) = invalid.copyOf()
+            }
+            val session = LanPairingSession.create(f.crypto, f.identity("alice"), key, "vault", 0)
+            assertFails { session.match(peer.qr, 1) }
+        }
     }
 
     @Test fun invitationExpiresAndMismatchConsumesApproval() = runTest {

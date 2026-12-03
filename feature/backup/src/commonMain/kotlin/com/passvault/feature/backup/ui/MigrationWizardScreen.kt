@@ -112,7 +112,7 @@ fun MigrationWizardScreen(wizard: MigrationWizard) {
     if (!wizard.available) Text(stringResource(Res.string.exp_unavailable))
     Action(Res.string.exp_dry, wizard.available, wizard::preview)
     Action(Res.string.exp_commit, state.preview != null, wizard::commit)
-    Action(Res.string.exp_export) { wizard.confirm(true) }
+    Action(Res.string.exp_export, wizard.available) { wizard.confirm(true) }
     if (state.confirming) {
         AlertDialog(
             onDismissRequest = { wizard.confirm(false) },

@@ -4,7 +4,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 sealed interface BulkOperation {
-    data class Move(val folder: String?) : BulkOperation
+    data class Move(val folder: String?) : BulkOperation {
+        override fun toString() = "Move([REDACTED])"
+    }
     class AddTag(val tag: String) : BulkOperation
     class RemoveTag(val tag: String) : BulkOperation
     data object Trash : BulkOperation

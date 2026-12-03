@@ -67,6 +67,7 @@ class CredentialViewModel(
     attachmentRepository: AttachmentRepository = defaultAttachmentRepository,
     attachmentFileStore: AttachmentFileStore = UnavailableAttachmentFileStore,
     private val tagRepository: TagRepository,
+    private val moveToTrash: (suspend (CredentialId) -> Unit)? = null,
 ) : ViewModel(), EntrySensitiveStateOwner {
 
     private val _state = MutableStateFlow(CredentialState())
@@ -296,7 +297,11 @@ class CredentialViewModel(
         deleteJob = viewModelScope.launch {
             deleteMutex.withLock {
                 try {
-                    val result = credentialRepository.delete(credentialId)
+                    val result = moveToTrash?.let { trash ->
+                        trash(credentialId)
+                        Result.success(Unit)
+                    }
+                        ?: credentialRepository.delete(credentialId)
                     if (!isActive) return@withLock
                     if (result.isSuccess) {
                         totpController.stop()
@@ -496,6 +501,8 @@ class CredentialViewModel(
         val attachmentRenameInput: String = "",
         val attachmentDeleteTarget: AttachmentId? = null,
     ) {
+        override fun toString() = "CredentialState([REDACTED])"
+
         val isBusy: Boolean
             get() = isLoading || isSaving || isDeleting || isAttachmentBusy || isGeneratingPassword
         val canSave: Boolean get() = !isBusy && (isNewCredential || isCredentialLoaded)
@@ -507,42 +514,68 @@ class CredentialViewModel(
     }
 
     sealed interface CredentialEvent {
-        data class OnTitleChanged(val title: String) : CredentialEvent
-        data class OnUsernameChanged(val username: String) : CredentialEvent
-        data class OnEmailChanged(val email: String) : CredentialEvent
-        data class OnPasswordChanged(val password: String) : CredentialEvent
-        data class OnNotesChanged(val notes: String) : CredentialEvent
-        data class OnUrlAdded(val url: String) : CredentialEvent
-        data class OnUrlChanged(val index: Int, val url: String) : CredentialEvent
+        data class OnTitleChanged(val title: String) : CredentialEvent {
+            override fun toString() = "OnTitleChanged([REDACTED])"
+        }
+        data class OnUsernameChanged(val username: String) : CredentialEvent {
+            override fun toString() = "OnUsernameChanged([REDACTED])"
+        }
+        data class OnEmailChanged(val email: String) : CredentialEvent {
+            override fun toString() = "OnEmailChanged([REDACTED])"
+        }
+        data class OnPasswordChanged(val password: String) : CredentialEvent {
+            override fun toString() = "OnPasswordChanged([REDACTED])"
+        }
+        data class OnNotesChanged(val notes: String) : CredentialEvent {
+            override fun toString() = "OnNotesChanged([REDACTED])"
+        }
+        data class OnUrlAdded(val url: String) : CredentialEvent {
+            override fun toString() = "OnUrlAdded([REDACTED])"
+        }
+        data class OnUrlChanged(val index: Int, val url: String) : CredentialEvent {
+            override fun toString() = "OnUrlChanged([REDACTED])"
+        }
         data class OnUrlRemoved(val index: Int) : CredentialEvent
         data class OnFolderChanged(val folderId: String?) : CredentialEvent
         data class OnTagsChanged(val tagIds: List<String>) : CredentialEvent
         data class OnFavoriteChanged(val isFavorite: Boolean) : CredentialEvent
-        data class OnTotpSetupInputChanged(val value: String) : CredentialEvent
+        data class OnTotpSetupInputChanged(val value: String) : CredentialEvent {
+            override fun toString() = "OnTotpSetupInputChanged([REDACTED])"
+        }
         data class OnTotpAlgorithmChanged(val algorithm: TotpAlgorithm) : CredentialEvent
         data class OnTotpDigitsChanged(val digits: Int) : CredentialEvent
         data class OnTotpPeriodChanged(val value: String) : CredentialEvent
-        data class OnTotpQrScanned(val payload: String) : CredentialEvent
-        data class OnCustomFieldAdded(val name: String, val value: String, val isSecret: Boolean) : CredentialEvent
+        data class OnTotpQrScanned(val payload: String) : CredentialEvent {
+            override fun toString() = "OnTotpQrScanned([REDACTED])"
+        }
+        data class OnCustomFieldAdded(val name: String, val value: String, val isSecret: Boolean) : CredentialEvent {
+            override fun toString() = "OnCustomFieldAdded([REDACTED])"
+        }
         data class OnCustomFieldRemoved(val fieldId: CustomFieldId) : CredentialEvent
         data class OnCustomFieldUpdated(
             val fieldId: CustomFieldId,
             val name: String,
             val value: String,
             val isSecret: Boolean,
-        ) : CredentialEvent
+        ) : CredentialEvent {
+            override fun toString() = "OnCustomFieldUpdated([REDACTED])"
+        }
         data class OnCopyCustomFieldClick(val fieldId: CustomFieldId) : CredentialEvent
         data class OnCopyHistory(val index: Int) : CredentialEvent
         data class OnCopyRecoveryCodeClick(val index: Int) : CredentialEvent
         data class OnCopyApiKeyClick(val index: Int) : CredentialEvent
         data class OnCopyLicenseKeyClick(val index: Int) : CredentialEvent
-        data class OnLaunchUrlClick(val url: String) : CredentialEvent
+        data class OnLaunchUrlClick(val url: String) : CredentialEvent {
+            override fun toString() = "OnLaunchUrlClick([REDACTED])"
+        }
         data class OnUrlLaunchResult(val succeeded: Boolean) : CredentialEvent
         data class OnCopyResult(val succeeded: Boolean) : CredentialEvent
         data class OnAttachmentOpenClick(val attachmentId: AttachmentId) : CredentialEvent
         data class OnAttachmentExportClick(val attachmentId: AttachmentId) : CredentialEvent
         data class OnAttachmentRenameClick(val attachmentId: AttachmentId) : CredentialEvent
-        data class OnAttachmentRenameChanged(val fileName: String) : CredentialEvent
+        data class OnAttachmentRenameChanged(val fileName: String) : CredentialEvent {
+            override fun toString() = "OnAttachmentRenameChanged([REDACTED])"
+        }
         data class OnAttachmentDeleteClick(val attachmentId: AttachmentId) : CredentialEvent
         data object OnSaveClick : CredentialEvent
         data object OnDeleteClick : CredentialEvent
@@ -577,8 +610,12 @@ class CredentialViewModel(
     sealed interface CredentialEffect {
         data object NavigateBack : CredentialEffect
         data class SaveCompleted(val credentialId: CredentialId) : CredentialEffect
-        data class CopyToClipboard(val text: String) : CredentialEffect
-        data class LaunchUrl(val url: String) : CredentialEffect
+        data class CopyToClipboard(val text: String) : CredentialEffect {
+            override fun toString() = "CopyToClipboard([REDACTED])"
+        }
+        data class LaunchUrl(val url: String) : CredentialEffect {
+            override fun toString() = "LaunchUrl([REDACTED])"
+        }
     }
 
     enum class PasswordStrength {

@@ -14,6 +14,16 @@ import kotlin.time.Instant
 class PasswordHealthAnalyzerTest {
 
     @Test
+    fun titleFindingAffectsOnlyTheIncompleteItem() = runTest {
+        val complete = healthInput("complete", "unique").copy(password = null)
+        val incomplete = complete.copy(id = CredentialId("unnamed"), title = "")
+        val analysis = buildHealthAnalysis(listOf(complete, incomplete), TEST_NOW)
+        assertEquals(mapOf(complete.id to 100, incomplete.id to 95), analysis.scoresByItem)
+        assertEquals(98, analysis.overallScore)
+        assertEquals(listOf(HealthActionItem(incomplete.id, HealthRemediation.ADD_TITLE)), analysis.actionItems)
+    }
+
+    @Test
     fun scoreAggregatesAndPrioritizesObservedIssues() = runTest {
         val item = healthInput("account", "password").copy(
             breached = true, insecureHttp = true, sensitiveAccountWithoutTwoFactor = true, expiresAt = TEST_NOW,

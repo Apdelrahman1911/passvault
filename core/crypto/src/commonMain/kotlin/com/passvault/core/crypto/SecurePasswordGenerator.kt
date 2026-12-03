@@ -12,6 +12,8 @@ data class PasswordGenerationOptions(
     val requiredSets: List<String> = emptyList(),
     val forbidden: String = "",
 ) {
+    override fun toString(): String = "PasswordGenerationOptions(length=$length, characterRules=[REDACTED])"
+
     companion object {
         const val DEFAULT_PASSWORD_LENGTH = 16
         const val MIN_PASSWORD_LENGTH = 8

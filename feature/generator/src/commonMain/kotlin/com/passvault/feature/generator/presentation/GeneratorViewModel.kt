@@ -240,7 +240,6 @@ class GeneratorViewModel(
                 includeSymbols = it.includeSymbols,
                 excludeAmbiguous = it.excludeAmbiguous,
                 isPassphraseMode = it.isPassphraseMode,
-                wordSeparator = it.wordSeparator,
             )
         }
     }
@@ -279,7 +278,9 @@ class GeneratorViewModel(
         data class OnIncludeSymbolsChanged(val include: Boolean) : PasswordOptionEvent
         data class OnExcludeAmbiguousChanged(val exclude: Boolean) : PasswordOptionEvent
         data class OnWordCountChanged(val count: Int) : PassphraseOptionEvent
-        data class OnWordSeparatorChanged(val separator: String) : PassphraseOptionEvent
+        data class OnWordSeparatorChanged(val separator: String) : PassphraseOptionEvent {
+            override fun toString() = "OnWordSeparatorChanged([REDACTED])"
+        }
         data object OnGenerateClick : GeneratorEvent
         data object OnCopyClick : GeneratorEvent
         data object OnUseClick : GeneratorEvent

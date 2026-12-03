@@ -90,6 +90,7 @@ class GoogleDriveSyncTransport(namespace: String, private val access: ProviderAc
 
     private suspend fun files(name: String?): List<Pair<String, String>> {
         val entries = mutableListOf<Pair<String, String>>()
+        val visited = mutableSetOf<String>()
         var token: String? = null
         do {
             val query = name?.let { "&q=name%3D%27$it%27" }.orEmpty()
@@ -101,9 +102,9 @@ class GoogleDriveSyncTransport(namespace: String, private val access: ProviderAc
                 val obj = it.jsonObject
                 obj.getValue("id").jsonPrimitive.content to obj.getValue("name").jsonPrimitive.content
             }
-            token = json["nextPageToken"]?.jsonPrimitive?.content
+            token = json["nextPageToken"]?.jsonPrimitive?.content?.also { check(visited.add(it)) }
         } while (token != null)
-        return entries
+        return entries.filter { name == null || it.second == name }
     }
 
     private suspend fun readFile(id: String): SyncResponse? {

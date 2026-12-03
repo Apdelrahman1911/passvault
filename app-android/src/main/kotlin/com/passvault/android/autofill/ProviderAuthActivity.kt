@@ -49,6 +49,10 @@ class ProviderAuthActivity : ComponentActivity() {
                     val (target, form) = structure?.let { verifiedForm(it, vault) } ?: return@launch
                     if (target == ticket.target && form.fields == ticket.fields) release(vault, ticket, form)
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                setResult(RESULT_CANCELED)
             } finally {
                 finish()
             }

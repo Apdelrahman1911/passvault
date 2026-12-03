@@ -234,6 +234,26 @@ final class ProviderTests: XCTestCase {
     }
 
     @MainActor
+    func testSecondUnlockCannotReplaceActiveLease() async throws {
+        let c = coordinator()
+        try prepare(c)
+        let backend = TestVaultBackend()
+        let session = try ProviderSession(backend: backend, coordinator: c)
+        try await session.unlock(method: .masterPassword) { Data([1]) }
+        do {
+            try await session.unlock(method: .masterPassword) {
+                XCTFail("Requested secret for an already open session")
+                return Data()
+            }
+            XCTFail("Accepted second unlock")
+        } catch {
+            XCTAssertEqual(error as? ProviderFailure, .interactionRequired)
+        }
+        session.close()
+        XCTAssertEqual(backend.lease.closeCount, 1)
+    }
+
+    @MainActor
     func testCompletionIsSingleEvenWhenReentered() {
         let completion = RequestCompletion()
         var calls = 0

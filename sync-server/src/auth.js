@@ -20,6 +20,13 @@ export class TokenAuthenticator {
       if (!Array.isArray(record.namespaces) || record.namespaces.length === 0) {
         throw new Error(`Token record ${record.id} must grant at least one namespace`);
       }
+      if (record.scopes !== undefined && !Array.isArray(record.scopes)) {
+        throw new Error('Token scopes must be an array');
+      }
+      const expiresAtMs = record.expiresAt == null ? null : Date.parse(record.expiresAt);
+      if (expiresAtMs !== null && (typeof record.expiresAt !== 'string' || !Number.isFinite(expiresAtMs))) {
+        throw new Error('Invalid token expiry');
+      }
       const scopes = new Set(
         Array.isArray(record.scopes) ? record.scopes.filter((s) => VALID_SCOPES.has(s)) : ['read', 'write'],
       );
@@ -32,7 +39,7 @@ export class TokenAuthenticator {
         namespaces: new Set(record.namespaces),
         scopes,
         revoked: Boolean(record.revoked),
-        expiresAtMs: record.expiresAt ? Date.parse(record.expiresAt) : null,
+        expiresAtMs,
       };
     });
   }

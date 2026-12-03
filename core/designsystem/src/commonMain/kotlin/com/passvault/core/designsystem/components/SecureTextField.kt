@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,17 +60,11 @@ fun SecureTextField(
     revealModifier: Modifier = Modifier,
     generateModifier: Modifier = Modifier,
 ) {
-    var passwordVisible by remember { mutableStateOf(initiallyVisible) }
-    var hasObservedValue by remember { mutableStateOf(false) }
+    var allowInitialReveal by remember { mutableStateOf(initiallyVisible) }
+    var passwordVisible by remember(value) { mutableStateOf(allowInitialReveal) }
+    SideEffect { allowInitialReveal = false }
     val resolvedLeadingIcon = leadingIcon ?: icon
     val hasError = isError || errorMessage != null
-    LaunchedEffect(value) {
-        if (hasObservedValue) {
-            passwordVisible = false
-        } else {
-            hasObservedValue = true
-        }
-    }
     LaunchedEffect(passwordVisible, value) {
         if (passwordVisible) {
             delay(15_000)
@@ -146,7 +141,7 @@ private fun SecureFieldActions(
             modifier = revealModifier,
         ) {
             Icon(
-                imageVector = if (passwordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                 contentDescription = if (passwordVisible) {
                     stringResource(Res.string.secure_field_hide_password)
                 } else {

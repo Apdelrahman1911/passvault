@@ -73,7 +73,7 @@ class IosAppLifecycleBridge internal constructor(
         onRecoveryRequired: () -> Unit,
     ) {
         inactiveEpisode = false
-        if (!protectedDataAvailable || protectedDataPhase != IosProtectedDataPhase.AVAILABLE) return
+        if (!canRevealRuntime()) return
         val applicationScope = resolveApplicationScope()
         if (applicationScope == null) {
             // The native privacy cover is the last security boundary when the
@@ -392,6 +392,7 @@ class IosAppLifecycleBridge internal constructor(
         onRecoveryRequired: () -> Unit,
     ) {
         dispatchToMain {
+            if (!canRevealRuntime()) return@dispatchToMain
             if (outcome == IosBackgroundCleanupOutcome.Succeeded) {
                 if (backgroundCleanupEpisode.completeIfCurrent(completedCleanup)) {
                     cleanupRetryState = IosBackgroundCleanupRetryState()
@@ -438,9 +439,12 @@ class IosAppLifecycleBridge internal constructor(
 
     private fun dispatchReadyWithoutCleanup(onReady: () -> Unit) {
         dispatchToMain {
-            if (!backgroundCleanupEpisode.cleanupRequested) onReady()
+            if (canRevealRuntime() && !backgroundCleanupEpisode.cleanupRequested) onReady()
         }
     }
+
+    private fun canRevealRuntime(): Boolean =
+        !inactiveEpisode && protectedDataAvailable && protectedDataPhase == IosProtectedDataPhase.AVAILABLE
 
     private fun resolveApplicationScope(): CoroutineScope? {
         val koin = KoinPlatform.getKoinOrNull() ?: return null

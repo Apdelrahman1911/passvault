@@ -218,10 +218,33 @@ private fun LazyListScope.overviewItems(
             }
         }
     }
+    if (state.canCheckOffline) {
+        item(key = "health-offline-action") {
+            TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCheckOffline) }) {
+                Text(stringResource(Res.string.health_offline_file))
+            }
+        }
+    }
     val titles = state.credentials.associate { it.id to it.title }
     items(state.actionItems, key = { "${it.action.name}:${it.credential.value}" }) { finding ->
         TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCredentialClick(finding.credential)) }) {
-            Text(stringResource(finding.action.label(), titles[finding.credential].orEmpty()))
+            val title = titles[finding.credential].orEmpty().ifBlank {
+                stringResource(Res.string.ui_untitled_credential)
+            }
+            Text(stringResource(finding.action.label(), title))
+        }
+    }
+    if (state.scoresByItem.isNotEmpty()) {
+        item(key = "health-score-heading") {
+            Text(stringResource(Res.string.health_item_scores), style = MaterialTheme.typography.titleMedium)
+        }
+        items(state.credentials, key = { "score:" + it.id.value }) { credential ->
+            state.scoresByItem[credential.id]?.let { score ->
+                TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCredentialClick(credential.id)) }) {
+                    val title = credential.title.ifBlank { stringResource(Res.string.ui_untitled_credential) }
+                    Text(stringResource(Res.string.health_item_score, title, score))
+                }
+            }
         }
     }
 }
@@ -235,6 +258,7 @@ private fun HealthRemediation.label() = when (this) {
     HealthRemediation.ENABLE_TWO_FACTOR -> Res.string.health_fix_enable_two_factor
     HealthRemediation.RENEW_WITHIN_WEEK -> Res.string.health_fix_renew_within_week
     HealthRemediation.RENEW_WITHIN_MONTH -> Res.string.health_fix_renew_within_month
+    HealthRemediation.ADD_TITLE -> Res.string.health_add_title
     HealthRemediation.UPDATE_STALE -> Res.string.health_fix_update_stale
 }
 

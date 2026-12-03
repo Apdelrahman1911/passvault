@@ -25,6 +25,19 @@ class CoordinatorTest {
     }
 
     @Test
+    fun emptyUrlDoesNotAuthorizeTitleOnlyOverwrite() {
+        val store = TestStore()
+        val coordinator = ImportCoordinator(store)
+        val existing = InterchangeItem("same", password = "original")
+        coordinator.commit(ImportPlan(listOf(existing)))
+        val weakMatch = existing.copy(password = "changed", urls = listOf("   "))
+        assertFailsWith<IllegalArgumentException> {
+            coordinator.commit(ImportPlan(listOf(weakMatch)), ConflictResolutionPolicy.OVERWRITE)
+        }
+        assertEquals(existing, store.snapshot().single().item)
+    }
+
+    @Test
     fun failureRollsBackAllStagedMutations() {
         val store = TestStore()
         val coordinator = ImportCoordinator(store)

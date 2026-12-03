@@ -64,6 +64,27 @@ class RecoveryServiceTest {
     }
 
     @Test
+    fun revocationRequiresFreshAuthenticationAndPreventsRelease() = runTest {
+        val recipient = KeyPairGenerator.getInstance("X25519").generateKeyPair().public
+        val gate = ReauthenticationGate(VaultUiSecurityCoordinator(), { _, _ -> true })
+        val audit = SecurityAuditLog()
+        var now = 0L
+        val service = EmergencyAccessService(crypto, gate, audit) { now }
+        gate.authenticate(SensitiveAction.EMERGENCY_ENROLL, EmergencyAccessService.enrollmentTarget(recipient, 1))
+        val id = service.enroll(recipient, 1)
+        service.request(id)
+        assertFails { service.revoke(id) }
+        gate.authenticate(SensitiveAction.EMERGENCY_REVOKE, id.toString())
+        service.revoke(id)
+        now = 86_400_000L
+        assertEquals(GrantState.REVOKED, service.state(id))
+        assertTrue(service.dueRequests().isEmpty())
+        assertFails { service.release(id, ByteArray(32)) }
+        assertFails { service.request(id) }
+        assertEquals(com.passvault.core.security.audit.SecurityEvent.REVOKE, audit.snapshot().last().event)
+    }
+
+    @Test
     fun emergencyDecisionsAndRecipientDecryption() = runTest {
         val recipient = KeyPairGenerator.getInstance("X25519").generateKeyPair()
         var now = 0L

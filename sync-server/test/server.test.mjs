@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TokenAuthenticator } from '../src/auth.js';
+import { loadConfig } from '../src/config.js';
 import { SyncStorage } from '../src/storage.js';
 import { createSyncServer } from '../src/server.js';
 
@@ -17,6 +18,24 @@ describe('PassVault Self-Hosted Zero-Knowledge Sync Server', () => {
   const rwToken = 'pv_rw_' + crypto.randomBytes(24).toString('hex');
   const roToken = 'pv_ro_' + crypto.randomBytes(24).toString('hex');
   const revokedToken = 'pv_rev_' + crypto.randomBytes(24).toString('hex');
+
+  it('rejects malformed token restrictions and enforces the exact expiry', () => {
+    const record = { id: 'device', namespaces: [ns], tokenSha256: TokenAuthenticator.hashToken(roToken) };
+    assert.throws(() => new TokenAuthenticator([{ ...record, scopes: 'read' }]), /scopes/);
+    for (const expiresAt of ['', 'invalid', false]) {
+      assert.throws(() => new TokenAuthenticator([{ ...record, expiresAt }]), /expiry/);
+    }
+    const auth = new TokenAuthenticator([{ ...record, expiresAt: new Date(1000).toISOString() }]);
+    assert.equal(auth.authenticate('Bearer ' + roToken, ns, 'read', 999).ok, true);
+    assert.equal(auth.authenticate('Bearer ' + roToken, ns, 'read', 1000).code, 'token_expired');
+  });
+
+  it('rejects incomplete TLS configuration even when proxy mode is allowed', () => {
+    for (const name of ['PASSVAULT_SYNC_TLS_CERT_PATH', 'PASSVAULT_SYNC_TLS_KEY_PATH']) {
+      assert.throws(() => loadConfig({ PASSVAULT_SYNC_ALLOW_INSECURE_HTTP: 'true', [name]: 'configured' }),
+        /both a certificate and a private key/);
+    }
+  });
 
   before(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-sync-test-'));

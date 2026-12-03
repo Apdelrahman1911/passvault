@@ -78,13 +78,13 @@ class AndroidBackupFileStore(
             request(PendingRequest.Kind.SAVE) { launcher.launch(safeSuggestedName) }
         }
         return selectedUri.map { uri ->
-            val displayName = withContext(Dispatchers.IO) {
-                displayNameSafely(uri) ?: DEFAULT_BACKUP_NAME
+            withContext(Dispatchers.IO) {
+                val displayName = displayNameSafely(uri) ?: DEFAULT_BACKUP_NAME
+                BackupOutput(
+                    file = BackupFile(uri.toString(), displayName),
+                    sink = AndroidBackupSink(appContext, uri),
+                )
             }
-            BackupOutput(
-                file = BackupFile(uri.toString(), displayName),
-                sink = AndroidBackupSink(appContext, uri),
-            )
         }
     }
 

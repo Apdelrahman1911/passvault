@@ -37,6 +37,8 @@ class MembershipTest {
         assertFails { registry.verify(second.signed, final.signed) }
         val fake = SignedMembership(final.signed.revision, first.signed.signature)
         assertFails { registry.verify(fake, second.signed) }
+        val unsignedPrevious = SignedMembership(second.signed.revision, first.signed.signature)
+        assertFails { registry.revoke(unsignedPrevious, "bob") }
         Unit
     }
 

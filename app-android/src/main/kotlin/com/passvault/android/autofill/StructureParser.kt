@@ -12,7 +12,10 @@ internal enum class FieldRole { USERNAME, EMAIL, CURRENT_PASSWORD, NEW_PASSWORD,
 internal data class ParsedForm(
     val fields: Map<FieldRole, AutofillId>,
     val origins: Set<String>,
-)
+    val topLevelOrigin: String?,
+) {
+    override fun toString() = "ParsedForm([redacted])"
+}
 
 @RequiresApi(26)
 internal object StructureParser {
@@ -39,7 +42,9 @@ internal object StructureParser {
         }
     }
 
-    private data class Position(val node: AssistStructure.ViewNode, val depth: Int, val origin: String?)
+    private data class Position(val node: AssistStructure.ViewNode, val depth: Int, val insideDocument: Boolean) {
+        override fun toString() = "Position([redacted])"
+    }
 
     private fun parseWindow(
         root: AssistStructure.ViewNode,
@@ -49,42 +54,74 @@ internal object StructureParser {
         val origins = mutableSetOf<String>()
         val fieldOrigins = mutableSetOf<String?>()
         val pending = ArrayDeque<Position>()
-        pending.add(Position(root, 0, null))
+        pending.add(Position(root, 0, false))
         var seen = 0
-        var forms = 0
-        var hasWebContent = false
+        val document = DocumentState(root)
         while (pending.isNotEmpty()) {
-            val (node, depth, inherited) = pending.removeLast()
+            val (node, depth, insideDocument) = pending.removeLast()
             checkBounds(depth, ++seen, pending.size, node.childCount)
-            val tag = node.htmlInfo?.tag?.lowercase()
-            if (tag != null || node.className == "android.webkit.WebView") hasWebContent = true
-            require(tag !in setOf("iframe", "frame"))
-            if (tag == "form") require(++forms == 1)
-            val origin = reportedOrigin(node) ?: inherited
+            val (origin, startsDocument) = document.observe(node, insideDocument)
             if (origin != null) origins.add(origin)
             require(origins.size <= 1)
             val importance = importance(node)
             val attributes = attributes(node)
             if (subtreeVisible(node, attributes) && importance != View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS) {
-                enqueueChildren(pending, node, depth, origin, importance)
+                enqueueChildren(pending, node, depth, insideDocument || startsDocument, importance)
                 val role = fieldRole(node, importance, attributes)
                 if (role != null) {
                     onField(addField(fields, role, requireNotNull(node.autofillId)), node)
+                    require(origin == null || insideDocument)
                     fieldOrigins.add(origin)
                 }
             }
         }
-        require(!hasWebContent || origins.size == 1)
+        require(!document.hasWebContent || document.topLevelOrigin != null)
         require(FieldRole.CONFIRM_PASSWORD !in fields || FieldRole.NEW_PASSWORD in fields)
         require(fieldOrigins.size <= 1 && fieldOrigins.filterNotNull().toSet() == origins)
-        return ParsedForm(fields, origins).takeIf { fields.isNotEmpty() }
+        return ParsedForm(fields, fieldOrigins.filterNotNull().toSet(), document.topLevelOrigin)
+            .takeIf { fields.isNotEmpty() }
+    }
+
+    private class DocumentState(private val root: AssistStructure.ViewNode) {
+        private var forms = 0
+        var topLevelOrigin: String? = null
+            private set
+        var hasWebContent = false
+            private set
+
+        fun observe(node: AssistStructure.ViewNode, insideDocument: Boolean): Pair<String?, Boolean> {
+            val tag = node.htmlInfo?.tag?.lowercase()
+            if (tag != null || node.className == "android.webkit.WebView") hasWebContent = true
+            require(tag !in setOf("iframe", "frame"))
+            if (tag == "form") require(++forms == 1)
+            val origin = reportedOrigin(node)
+            val isDocument = !insideDocument && isDocumentNode(node, tag)
+            val startsDocument = isDocument && origin != null
+            if (!insideDocument && (node.className == "android.webkit.WebView" || tag != null)) {
+                require(startsDocument)
+            }
+            if (startsDocument) {
+                require(topLevelOrigin == null)
+                topLevelOrigin = origin
+            }
+            return origin to startsDocument
+        }
+
+        private fun isDocumentNode(node: AssistStructure.ViewNode, tag: String?): Boolean {
+            if (node.autofillType == View.AUTOFILL_TYPE_TEXT || (tag != null && tag != "html")) return false
+            return node === root || node.className == "android.webkit.WebView"
+        }
     }
 
     private fun enqueueChildren(
-        pending: ArrayDeque<Position>, node: AssistStructure.ViewNode, depth: Int, origin: String?, importance: Int,
+        pending: ArrayDeque<Position>,
+        node: AssistStructure.ViewNode,
+        depth: Int,
+        insideDocument: Boolean,
+        importance: Int,
     ) {
         if (importance != View.IMPORTANT_FOR_AUTOFILL_YES_EXCLUDE_DESCENDANTS) {
-            for (i in node.childCount - 1 downTo 0) pending.add(Position(node.getChildAt(i), depth + 1, origin))
+            for (i in node.childCount - 1 downTo 0) pending.add(Position(node.getChildAt(i), depth + 1, insideDocument))
         }
     }
 

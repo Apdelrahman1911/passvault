@@ -20,7 +20,11 @@ import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.model.AttachmentId
 import com.passvault.core.domain.model.Credential
 import com.passvault.core.domain.model.CredentialId
+import com.passvault.core.domain.model.FolderId
+import com.passvault.core.domain.model.TagId
 import com.passvault.core.domain.model.CredentialType
+import com.passvault.core.security.productivity.BulkOperation
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -45,17 +49,21 @@ class VaultItemRepository(
     suspend fun create(item: VaultItem): VaultItem = session.withUnlockedSession { key ->
         database.useWriterConnection { connection ->
             connection.immediateTransaction {
-                val now = now()
-                val fresh = item.copy(
-                    id = CredentialId(uuid()), revision = uuid(), createdAt = now, updatedAt = now,
-                    deletedAt = null, trashPurgeAt = null,
-                )
-                require(fresh.attachments.isEmpty())
-                insertAnchor(fresh, key)
-                dao.insert(encode(fresh, key, ItemPurpose.STATE))
-                fresh
+                createUnlocked(item, CredentialId(uuid()), key)
             }
         }
+    }
+
+    internal suspend fun createUnlocked(item: VaultItem, id: CredentialId, key: ByteArray): VaultItem {
+        val now = now()
+        val fresh = item.copy(
+            id = id, revision = uuid(), createdAt = now, updatedAt = now,
+            deletedAt = null, trashPurgeAt = null,
+        )
+        require(fresh.attachments.isEmpty())
+        insertAnchor(fresh, key)
+        dao.insert(encode(fresh, key, ItemPurpose.STATE))
+        return fresh
     }
 
     suspend fun get(id: CredentialId): VaultItem? = session.withUnlockedSession { key ->
@@ -224,28 +232,97 @@ class VaultItemRepository(
     ): VaultItem = session.withUnlockedSession { key ->
         database.useWriterConnection { connection ->
             connection.immediateTransaction {
-                val typed = dao.state(id.value) != null
-                val previous = requireNotNull(readCurrent(id, key))
-                val next = change(previous, key).copy(revision = uuid(), updatedAt = now())
-                val prior = if (typed) previous else previous.copy(revision = uuid())
-                val history = encode(prior, key, ItemPurpose.HISTORY)
-                dao.insert(ItemHistoryEntity(history.credentialId, history.revisionId, history.nonce, history.payload))
-                dao.trimRevisions(id.value, maxRevisions)
-                val state = encode(next, key, ItemPurpose.STATE)
-                if (typed) {
-                    check(dao.update(state) == 1)
-                } else {
-                    dao.insert(state)
-                    val anchor = requireNotNull(database.credentialDao().getById(id.value))
-                    check(database.credentialDao().update(anchor.copy(type = "pv6:item")) == 1)
-                }
-                val credentials = database.credentialDao()
-                credentials.updateFolderAndCrossReference(id.value, next.folder?.value)
-                credentials.replaceTagsForCredential(id.value, next.tags.map { it.value })
-                next
+                mutateUnlocked(id, key, change)
             }
         }
     }
+
+    internal suspend fun mutateUnlocked(
+        id: CredentialId, key: ByteArray, change: suspend (VaultItem, ByteArray) -> VaultItem,
+    ): VaultItem {
+        val typed = dao.state(id.value) != null
+        val previous = requireNotNull(readCurrent(id, key))
+        val next = change(previous, key).copy(revision = uuid(), updatedAt = now())
+        val prior = if (typed) previous else previous.copy(revision = uuid())
+        val history = encode(prior, key, ItemPurpose.HISTORY)
+        dao.insert(ItemHistoryEntity(history.credentialId, history.revisionId, history.nonce, history.payload))
+        dao.trimRevisions(id.value, maxRevisions)
+        val state = encode(next, key, ItemPurpose.STATE)
+        if (typed) {
+            check(dao.update(state) == 1)
+        } else {
+            dao.insert(state)
+            val anchor = requireNotNull(database.credentialDao().getById(id.value))
+            check(database.credentialDao().update(anchor.copy(type = "pv6:item")) == 1)
+        }
+        val credentials = database.credentialDao()
+        credentials.updateFolderAndCrossReference(id.value, next.folder?.value)
+        credentials.replaceTagsForCredential(id.value, next.tags.map { it.value })
+        return next
+    }
+
+    suspend fun applyBulk(
+        revisions: Map<String, String>,
+        operation: BulkOperation,
+        checkSession: suspend () -> Unit = {},
+    ) {
+        session.withUnlockedSession { key ->
+            database.useWriterConnection { connection ->
+                connection.immediateTransaction {
+                    checkSession()
+                    val timestamp = Clock.System.now()
+                    for ((id, revision) in revisions) {
+                        var decrypted: VaultItem? = null
+                        try {
+                            mutateUnlocked(CredentialId(id), key) { prior, _ ->
+                                decrypted = prior
+                                check(prior.revision == revision) { "Stale item revision" }
+                                check((prior.deletedAt != null) == (operation == BulkOperation.Restore))
+                                when (operation) {
+                                    is BulkOperation.Move -> prior.copy(folder = operation.folder?.let(::FolderId))
+                                    is BulkOperation.AddTag -> prior.copy(tags = prior.tags + TagId(operation.tag))
+                                    is BulkOperation.RemoveTag -> prior.copy(tags = prior.tags - TagId(operation.tag))
+                                    BulkOperation.Trash -> prior.copy(
+                                        deletedAt = timestamp.toEpochMilliseconds(),
+                                        trashPurgeAt = (timestamp + 30.days).toEpochMilliseconds(),
+                                    )
+                                    BulkOperation.Restore -> prior.copy(deletedAt = null, trashPurgeAt = null)
+                                }
+                            }
+                        } finally {
+                            decrypted?.clearSensitiveValues()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun bulkMove(ids: Set<CredentialId>, folder: FolderId?) =
+        bulkEdit(ids) { it.copy(folder = folder) }
+
+    suspend fun bulkTag(ids: Set<CredentialId>, tags: Set<TagId>) =
+        bulkEdit(ids) { it.copy(tags = it.tags + tags) }
+
+    suspend fun bulkTrash(ids: Set<CredentialId>, purgeAt: Long) = bulkEdit(ids) {
+        val deleted = now()
+        require(purgeAt >= deleted)
+        it.copy(deletedAt = deleted, trashPurgeAt = purgeAt)
+    }
+
+    private suspend fun bulkEdit(ids: Set<CredentialId>, change: (VaultItem) -> VaultItem) =
+        session.withUnlockedSession { key ->
+            database.useWriterConnection { connection ->
+                connection.immediateTransaction {
+                    for (id in ids) {
+                        mutateUnlocked(id, key) { prior, _ ->
+                            check(prior.deletedAt == null)
+                            change(prior)
+                        }.clearSensitiveValues()
+                    }
+                }
+            }
+        }
 
     /** Authenticating each row releases its plaintext before advancing the staging cursor. */
     internal suspend fun verifyAll() = session.withUnlockedSession { key ->
@@ -275,13 +352,20 @@ class VaultItemRepository(
         }
     }
 
-    private suspend fun readCurrent(id: CredentialId, key: ByteArray): VaultItem? {
+    internal suspend fun readCurrent(id: CredentialId, key: ByteArray): VaultItem? {
         val anchor = database.credentialDao().getById(id.value) ?: return null
         val row = dao.state(id.value)
         check((row != null) == (anchor.type == "pv6:item")) { "Inconsistent item discriminator" }
         return if (row == null) {
             legacy.decryptCredential(anchor, key).projectLegacyItem(anchor.type)
-        } else decode(row, key)
+        } else {
+            val item = decode(row, key)
+            // Folder and tag deletes can cascade while the encrypted item retains its historical links.
+            item.copy(
+                folder = item.folder?.takeIf { database.folderDao().exists(it.value) },
+                tags = item.tags.filterTo(mutableSetOf()) { database.tagDao().exists(it.value) },
+            )
+        }
     }
 
     private suspend fun encode(item: VaultItem, key: ByteArray, purpose: ItemPurpose): ItemStateEntity {

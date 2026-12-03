@@ -27,6 +27,7 @@ internal class DesktopBrowserProvider(
     private val port: ProviderPort,
     private val vault: VaultRepository,
     private val generator: PasswordGenerator,
+    private val sessions: DesktopBrokerSessions,
 ) {
     private val preferences = Preferences.userNodeForPackage(DesktopBrowserProvider::class.java)
     private val window = PairingWindow()
@@ -100,16 +101,16 @@ internal class DesktopBrowserProvider(
                 endpoint.serveOne { socket, _ ->
                     runCatching {
                         val profile = registration ?: savedRegistration()
-                        val generation = kotlinx.coroutines.runBlocking { requireNotNull(port.session()) }
+                        val binding = kotlinx.coroutines.runBlocking { checkNotNull(sessions.open()) }
                         val channel = NativeConnection(profile, HostIdentity.load(), window, timer, trust)
                         val expiry = timer.schedule({ socket.close() }, 1, TimeUnit.HOURS)
                         try {
                             channel.authenticate(socket).use { encrypted ->
                                 kotlinx.coroutines.runBlocking {
-                                    check(port.session() == generation)
+                                    check(binding.isCurrent())
                                     requests.serve(
                                         Channels.newInputStream(socket), Channels.newOutputStream(socket),
-                                        encrypted, generation,
+                                        encrypted, binding,
                                     )
                                 }
                             }

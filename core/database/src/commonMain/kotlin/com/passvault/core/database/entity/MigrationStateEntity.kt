@@ -75,6 +75,8 @@ data class MigrationStateEntity(
     @ColumnInfo(name = "duration_ms")
     val durationMs: Long? = null,
 ) {
+    override fun toString(): String = "MigrationStateEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean =
         this === other ||
             (other is MigrationStateEntity &&
@@ -142,6 +144,8 @@ data class CurrentVersionInfoEntity(
     @ColumnInfo(name = "is_healthy")
     val isHealthy: Boolean = true,
 ) {
+    override fun toString(): String = "CurrentVersionInfoEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false
@@ -201,6 +205,8 @@ data class CorruptionLogEntity(
     @ColumnInfo(name = "recovery_successful")
     val recoverySuccessful: Boolean? = null,
 ) {
+    override fun toString(): String = "CorruptionLogEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false

@@ -44,7 +44,7 @@ internal fun Credential.projectLegacyItem(storageType: String): VaultItem {
         id = id, revision = "", title = SensitiveText.from(title), body = legacyBody(), notes = notes,
         fields = fields, folder = folderId, tags = tagIds, attachments = attachments.map { it.id },
         favorite = isFavorite, createdAt = createdAt.toEpochMilliseconds(), updatedAt = updatedAt.toEpochMilliseconds(),
-        lastUsedAt = lastUsedAt?.toEpochMilliseconds(),
+        lastUsedAt = lastUsedAt?.toEpochMilliseconds(), expiresAt = expiresAt?.toEpochMilliseconds(),
     )
     val encoded = ItemStateCodec.encode(item)
     return try {

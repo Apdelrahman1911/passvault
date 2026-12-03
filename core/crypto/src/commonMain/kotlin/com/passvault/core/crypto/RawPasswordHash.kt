@@ -11,7 +11,6 @@ internal expect fun rawPasswordHash(
     salt: ByteArray,
     opsLimit: Int,
     memLimit: Int,
-    algorithm: Int,
 ): ByteArray
 
 /**

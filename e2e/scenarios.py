@@ -126,6 +126,32 @@ class UI:
         opts = {"role": "button", "enabled": True, **options}
         for attempt in range(3):
             node = self.wait(key, **opts)
+            if os.environ["PV_ROW"] in ("android", "ios"):
+                # Wait briefly for IME / AnimatedVisibility layout shifts to settle, and scroll
+                # into view if the button is clipped near the bottom edge of a phone viewport.
+                prev_bounds = node.get("bounds")
+                for _ in range(3):
+                    time.sleep(0.2)
+                    refreshed = resolve(self.nodes(), key, self.language, opts.get("role"),
+                                        opts.get("literal", False), opts.get("substitution"),
+                                        unique=opts.get("unique", True))
+                    if refreshed and (opts.get("enabled") is None or refreshed.get("enabled") is opts.get("enabled")):
+                        node = refreshed
+                        cur_bounds = node.get("bounds")
+                        if cur_bounds and cur_bounds == prev_bounds:
+                            break
+                        prev_bounds = cur_bounds
+                bounds = node.get("bounds") or {}
+                vp = self.last_snapshot.get("viewport") or {}
+                vp_h = vp.get("height") or 0
+                if bounds and ((bounds.get("height") or 0) < 40 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.9)):
+                    try:
+                        self.cmd("element.scroll", direction="down", distance=0.45)
+                        time.sleep(0.3)
+                        node = self.wait(key, **opts)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
+                            raise
             try:
                 self.cmd("element.click", **self.target(node))
                 return

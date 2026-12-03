@@ -301,7 +301,9 @@ data class Folder(
     val icon: String?, // Emoji or icon name
     val sortOrder: Int,
     val createdAt: kotlin.time.Instant,
-)
+) {
+    override fun toString(): String = "Folder([REDACTED])"
+}
 
 /**
  * Tag model.
@@ -311,7 +313,9 @@ data class Tag(
     val id: TagId,
     val name: String,
     val color: String?, // Hex color code
-)
+) {
+    override fun toString(): String = "Tag([REDACTED])"
+}
 
 /**
  * Vault metadata.

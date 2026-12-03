@@ -24,6 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
@@ -41,6 +44,7 @@ fun VaultSwitcherBar(
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f, fill = false)) {
             Surface(
+                modifier = Modifier.semantics { role = Role.DropdownList },
                 onClick = { expanded = true }, enabled = vaults.size > 1, shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {

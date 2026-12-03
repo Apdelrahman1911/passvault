@@ -47,6 +47,7 @@ class EntityTest {
             lastUsedAt = null
         )
 
+        assertEquals("CredentialRecordEntity([REDACTED])", entity1.toString())
         assertEquals(entity1, entity2)
         assertEquals(entity1.hashCode(), entity2.hashCode())
     }

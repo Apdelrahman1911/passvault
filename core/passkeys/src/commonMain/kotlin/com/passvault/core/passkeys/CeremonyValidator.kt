@@ -30,8 +30,7 @@ object CeremonyValidator {
         require(input.present) { "missingUP" }
         require(input.verified) { "missingUV" }
         decode(input.challenge, 16..1024)
-        val rp = domain(input.rpId)
-        require(!isPublicSuffix(rp)) { "publicSuffix" }
+        val rp = canonicalRp(input.rpId)
         val origin = canonicalOrigin(input, rp)
         input.osClientDataHash?.let {
             require(it.size == 32)
@@ -41,6 +40,10 @@ object CeremonyValidator {
         val json = """{"type":"$type","challenge":"${input.challenge}","origin":"$origin","crossOrigin":false}"""
             .encodeToByteArray()
         return ValidatedCeremony(rp, json, PasskeySigner.sha256(json))
+    }
+
+    internal fun canonicalRp(raw: String): String = domain(raw).also {
+        require(!isPublicSuffix(it)) { "publicSuffix" }
     }
 
     private fun domain(raw: String): String {

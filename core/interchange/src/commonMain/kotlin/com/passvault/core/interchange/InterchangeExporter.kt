@@ -2,6 +2,7 @@ package com.passvault.core.interchange
 
 import com.passvault.core.interchange.model.InterchangeFormat
 import com.passvault.core.interchange.model.InterchangeItem
+import com.passvault.core.interchange.model.InterchangeItemType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +27,9 @@ object InterchangeExporter {
         return when (format) {
             InterchangeFormat.GENERIC_JSON -> Json.encodeToString(items)
             InterchangeFormat.GENERIC_CSV -> exportCsv(items, neutralizeFormulas)
+            InterchangeFormat.BITWARDEN_CSV, InterchangeFormat.KEEPASS_CSV, InterchangeFormat.GOOGLE_CSV,
+            InterchangeFormat.APPLE_CSV, InterchangeFormat.ONEPASSWORD_CSV ->
+                vendorCsv(items, format, neutralizeFormulas)
             InterchangeFormat.BITWARDEN_JSON -> exportBitwarden(items).toString()
             InterchangeFormat.KEEPASS_XML -> exportKeePass(items)
             else -> error("Unsupported export format")
@@ -33,11 +37,13 @@ object InterchangeExporter {
     }
 }
 
-private fun cell(value: String, neutralize: Boolean): String {
+internal fun needsFormulaProtection(value: String): Boolean {
     val first = value.dropWhile { it <= ' ' }.firstOrNull()
-    val dangerous = first != null && first in "=+-@＝＋－＠" || value.firstOrNull() in listOf('\t', '\r', '\n')
-    val prefix = if (neutralize && dangerous) "'" else ""
-    return "\"" + prefix + value.replace("\"", "\"\"") + "\""
+    return first != null && first in "=+-@＝＋－＠" || value.firstOrNull() in listOf('\t', '\r', '\n')
+}
+
+private fun cell(value: String): String {
+    return "\"" + value.replace("\"", "\"\"") + "\""
 }
 
 private fun exportCsv(items: List<InterchangeItem>, neutralize: Boolean) = buildString {
@@ -45,15 +51,65 @@ private fun exportCsv(items: List<InterchangeItem>, neutralize: Boolean) = build
     for (item in items) {
         val record = Json.encodeToJsonElement(InterchangeItem.serializer(), item) as JsonObject
         val scalarKeys = setOf("title", "type", "urls", "username", "password", "notes", "totp", "folder")
+        val cells = mapOf(
+            "title" to item.title, "type" to item.type.name, "url" to item.urls.firstOrNull(),
+            "username" to item.username, "password" to item.password, "notes" to item.notes,
+            "totp" to item.totp, "folder" to item.folder,
+        )
+        val escaped = cells.filterValues { neutralize && it != null && needsFormulaProtection(it) }.keys
         val extra = buildJsonObject {
             record.filterKeys { it !in scalarKeys }.forEach { (key, value) -> put(key, value) }
+            if (escaped.isNotEmpty()) put("escaped", JsonArray(escaped.map(::JsonPrimitive)))
             put("additionalUrls", JsonArray(item.urls.drop(1).map(::JsonPrimitive)))
             put("present", JsonArray(scalarKeys.filter(record::containsKey).map(::JsonPrimitive)))
         }
-        val row = listOf(item.title, item.type.name, item.urls.firstOrNull(), item.username, item.password,
-            item.notes, item.totp, item.folder, extra.toString())
-        append(row.joinToString(",") { cell(it.orEmpty(), neutralize) }).append("\r\n")
+        val row = cells.map { (name, value) -> if (name in escaped) "'" + value else value.orEmpty() }
+        append((row + extra.toString()).joinToString(",", transform = ::cell)).append("\r\n")
     }
+}
+
+private fun vendorCsv(items: List<InterchangeItem>, format: InterchangeFormat, neutralize: Boolean) = buildString {
+    val headers = vendorHeaders(format)
+    append(headers.joinToString(",")).append("\r\n")
+    for (item in items) {
+        val bitwarden = format == InterchangeFormat.BITWARDEN_CSV
+        require(item.type == InterchangeItemType.Login || bitwarden && item.type == InterchangeItemType.SecureNote) {
+            "Item type cannot be represented in the selected CSV format"
+        }
+        val values = headers.map { header -> vendorValue(item, header.lowercase()).orEmpty() }
+        append(values.joinToString(",") { cell(if (neutralize && needsFormulaProtection(it)) "'" + it else it) })
+        append("\r\n")
+    }
+}
+
+private fun vendorHeaders(format: InterchangeFormat) = when (format) {
+    InterchangeFormat.BITWARDEN_CSV -> listOf("folder", "favorite", "type", "name", "notes", "fields",
+        "reprompt", "login_uri", "login_username", "login_password", "login_totp")
+    InterchangeFormat.KEEPASS_CSV -> listOf("Group", "Title", "Username", "Password", "URL", "Notes", "TOTP")
+    InterchangeFormat.GOOGLE_CSV -> listOf("name", "url", "username", "password", "note")
+    InterchangeFormat.APPLE_CSV -> listOf("Title", "URL", "Username", "Password", "Notes", "OTPAuth")
+    InterchangeFormat.ONEPASSWORD_CSV -> listOf("Title", "Url", "Username", "Password", "Notes", "OTPAuth")
+    else -> error("Unsupported CSV format")
+}
+
+private fun vendorValue(item: InterchangeItem, column: String): String? = when (column) {
+    "title", "name" -> item.title
+    "folder", "group" -> item.folder
+    "url" -> item.urls.firstOrNull()
+    "username", "login_username" -> item.username
+    "password", "login_password" -> item.password
+    "note", "notes" -> item.notes
+    "totp", "otpauth", "login_totp" -> item.totp
+    else -> bitwardenValue(item, column)
+}
+
+private fun bitwardenValue(item: InterchangeItem, column: String): String? = when (column) {
+    "type" -> if (item.type == InterchangeItemType.SecureNote) "note" else "login"
+    "favorite" -> if (item.favorite) "1" else "0"
+    "fields" -> item.customFields.joinToString("\n") { it.name + ": " + it.value }
+    "reprompt" -> item.reprompt?.toString() ?: "0"
+    "login_uri" -> item.urls.joinToString("\n")
+    else -> error("Unsupported CSV column")
 }
 
 private fun exportBitwarden(items: List<InterchangeItem>): JsonObject {

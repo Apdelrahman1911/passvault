@@ -154,6 +154,14 @@ class PasskeyServiceTest {
     }
 
     @Test
+    fun storedRecordsRequireCanonicalRegistrableRp() {
+        val key = PasskeySigner.generate(Algorithm.ES256)
+        for (rp in listOf("EXAMPLE.TEST", "co.uk", "foo.ck", "github.io", "127.0.0.1")) {
+            assertFails { PasskeyRecord(ByteArray(32), rp, user, key, true, true) }
+        }
+    }
+
+    @Test
     fun redactedSecretsAndHandles() {
         assertEquals("SigningKey([redacted])", SigningKey.Software(byteArrayOf(7)).toString())
         assertEquals("SigningKey([redacted])", SigningKey.Hardware("sensitive").toString())

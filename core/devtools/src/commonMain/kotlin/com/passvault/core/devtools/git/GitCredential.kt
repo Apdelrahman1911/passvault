@@ -18,13 +18,7 @@ interface GitBindings {
 
 class GitCredentialHelper(private val bindings: GitBindings) {
     fun execute(operation: String, input: String): String {
-        require(input.encodeToByteArray().size <= 65536)
-        val fields = mutableMapOf<String, String>()
-        for (line in input.removeSuffix("\n\n").removeSuffix("\n").split('\n')) {
-            val key = line.substringBefore('=')
-            require('=' in line && key.matches(Regex("[a-zA-Z][a-zA-Z0-9_-]*")) && line.none(Char::isISOControl))
-            require(fields.put(key, line.substringAfter('=')) == null)
-        }
+        val fields = parseFields(input)
         require(fields["protocol"] == "https" && fields.keys.none { it in setOf("url", "authtype", "credential") })
         val host = requireNotNull(fields["host"]).lowercase()
         val labels = host.substringBefore(':').split('.')
@@ -38,7 +32,7 @@ class GitCredentialHelper(private val bindings: GitBindings) {
         val destination = GitDestination(host.removeSuffix(":443"), path)
         val user = fields["username"]
         return when (operation) {
-            "get" -> bindings.get(destination, user)?.let {
+            "get" -> bindings.get(destination, user)?.takeIf { user == null || user == it.username }?.let {
                 "username=${it.username}\npassword=${it.password}\n\n"
             } ?: ""
             "store" -> {
@@ -51,5 +45,16 @@ class GitCredentialHelper(private val bindings: GitBindings) {
             }
             else -> throw IllegalArgumentException("unknown operation")
         }
+    }
+
+    private fun parseFields(input: String): Map<String, String> {
+        require(input.encodeToByteArray().size <= 65536)
+        val fields = mutableMapOf<String, String>()
+        for (line in input.removeSuffix("\n\n").removeSuffix("\n").split('\n')) {
+            val key = line.substringBefore('=')
+            require('=' in line && key.matches(Regex("[a-zA-Z][a-zA-Z0-9_-]*")) && line.none(Char::isISOControl))
+            require(fields.put(key, line.substringAfter('=')) == null)
+        }
+        return fields
     }
 }

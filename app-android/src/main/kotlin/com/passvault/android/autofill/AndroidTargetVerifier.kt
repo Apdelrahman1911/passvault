@@ -11,6 +11,8 @@ import java.util.Locale
 
 /** Signers are unpadded base64url SHA-256 digests of the installed DER certificates. */
 internal data class InstalledCaller(val packageName: String, val signers: Set<String>) {
+    override fun toString() = "InstalledCaller([redacted])"
+
     fun nativeOrigin(): String? = signers.singleOrNull()?.let { "android:apk-key-hash:$it" }
 }
 
@@ -36,6 +38,17 @@ internal object AndroidTargetVerifier {
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val signers = signatures.map { encoder.encodeToString(sha256.digest(it.toByteArray())) }
         return InstalledCaller(packageName, signers.toSet())
+    }
+
+    fun fillTarget(caller: InstalledCaller, pins: Set<InstalledCaller>, form: ParsedForm): AndroidFillTarget? {
+        if (caller.signers.isEmpty()) return null
+        val document = form.topLevelOrigin
+        return when {
+            document != null -> browserOrigin(caller, pins, document, form.origins)
+                ?.let { AndroidFillTarget(caller, it) }
+            form.origins.isNotEmpty() || pins.any { it.packageName == caller.packageName } -> null
+            else -> AndroidFillTarget(caller, null)
+        }
     }
 
     fun browserOrigin(

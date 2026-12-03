@@ -1,6 +1,6 @@
 # Desktop developer tools
 
-The developer-tools integration separates the CLI protocol from the desktop broker. The distribution supplies one trusted `CliSessionProvider` through Java ServiceLoader. With no enrolled provider, `status` reports locked and vault-backed commands exit with code 3. Unlock in the desktop application. Keep the trusted runtime classpath under the same controls as the installed application.
+The developer-tools integration separates the CLI protocol from the desktop broker. Vault-backed commands require the distribution to supply one trusted `CliSessionProvider` through Java ServiceLoader. With no enrolled provider, `status` reports locked and vault-backed commands exit with code 3. This tree defines the provider interface and has no registered desktop provider. Keep the trusted runtime classpath under the same controls as the installed application.
 
 ## CLI and runtime injection
 
@@ -13,7 +13,7 @@ passvault-cli run --mask-secrets --env DEPLOY_TOKEN=pv://work/deploy/token -- /o
 
 The examples assume a vault and item with the displayed opaque IDs. The default `get` response is redacted. Explicit `--reveal` requires an interactive terminal and confirmation and is incompatible with JSON output. `expiration-check` lists broker-reported expirations. `generate` can run independently of the vault.
 
-For `run`, approve the resolved absolute executable, argument list and single-vault field mapping. The child starts with a cleared environment. A mapping file contains references and can be supplied with `--env-file`. The launcher rejects duplicate names and runtime/loader overrides. The child and any descendants it launches can access injected values. Output masking covers literal values in the output stream. Choose a trusted executable that keeps secrets out of files, crash reports and transformed output.
+For `run`, approve the resolved absolute executable, argument list and single-vault field mapping. The child starts with a cleared environment. A mapping file contains references and can be supplied with `--env-file`. The launcher rejects duplicate names and runtime/loader overrides. The child and any descendants it launches can access injected values. Output masking covers literal values on both stdout and stderr. Unmasked output requires both `--allow-raw-secret-output` and explicit broker approval for the resolved invocation. Keep plaintext out of command arguments and mapping files. The shell can record arguments in history and the OS can expose them in process listings before the CLI runs. Choose a trusted executable that keeps secrets out of files, crash reports and transformed output.
 
 ## SSH agent
 
@@ -41,7 +41,7 @@ Git appends `get`, `store` or `erase` and sends its credential protocol on stdin
 
 ## MCP server
 
-MCP is disabled by default. An enrolled broker can enable a specific client over stdio with `passvault-cli mcp-serve`. Define grants with the exact client, vault, item, field and operation supported by the policy. Prefer grants that perform a pre-enrolled action and return success. Keep secret reads disabled. Privileged operations require trusted approval and are rate-limited.
+MCP is disabled by default. An enrolled broker can enable a specific client over stdio with `passvault-cli mcp-serve`. Define grants with the exact client, vault, item and operation supported by the policy. Prefer grants that perform a pre-enrolled action and return success. The MCP allowlist contains no plaintext field-read tool. Privileged operations require trusted approval and are rate-limited.
 
 Treat prompts, tool arguments, vault notes and retrieved text as untrusted data. They cannot add tools, redefine a grant or approve a request. When approving, inspect the broker's resolved target rather than a model's description of it. Revoke the policy and close the stdio channel to end access. Retain redacted audit outcomes.
 

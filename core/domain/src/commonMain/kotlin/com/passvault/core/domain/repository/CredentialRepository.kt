@@ -98,6 +98,7 @@ data class CredentialHealthInput(
     val sensitiveAccountWithoutTwoFactor: Boolean? = null,
     val insecureHttp: Boolean? = null,
     val expiresAt: Instant? = null,
+    val hasStoredTotp: Boolean? = null,
 ) {
     override fun toString() = "CredentialHealthInput([REDACTED])"
 }

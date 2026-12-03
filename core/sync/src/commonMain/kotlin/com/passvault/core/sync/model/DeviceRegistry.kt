@@ -38,6 +38,7 @@ class DeviceRegistry(private val crypto: CryptoEngine, private val authority: De
         if (previous == null) {
             require(rev.epoch == 1L && rev.predecessor == null)
         } else {
+            require(authority.verify(ownerId, previous.payload(), previous.signature))
             require(rev.vaultId == previous.revision.vaultId && rev.predecessor == previous.hash)
             require(rev.epoch > previous.revision.epoch && rev.epoch - previous.revision.epoch == 1L)
             val removed = previous.revision.active.keys - rev.active.keys

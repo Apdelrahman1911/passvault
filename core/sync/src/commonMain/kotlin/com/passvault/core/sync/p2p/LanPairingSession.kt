@@ -39,6 +39,7 @@ class LanPairingSession private constructor(
         val shared = agreement.agree(requireNotNull(peer.publicKey.decodeBase64()).toByteArray())
         val transcript = listOf(peerQr, qr).sorted().joinToString("|").encodeToByteArray().digest()
         val key = try {
+            require(shared.size == 32 && shared.any { it != 0.toByte() })
             crypto.deriveSubkey(shared, "passvault/lan/v1/$transcript").getOrThrow()
         } finally {
             shared.fill(0)

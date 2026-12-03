@@ -40,11 +40,15 @@ class TagRepositoryImpl(
     override suspend fun getAll(): Result<List<Tag>> {
         return repositoryResult {
             sessionManager.withUnlockedSession { vek ->
-                val projections = tagDao.getAllWithCount()
-                projections.map { projection ->
-                    decryptTag(projection, vek)
-                }
+                listUnlocked(vek)
             }
+        }
+    }
+
+    internal suspend fun listUnlocked(vek: ByteArray): List<Tag> {
+        val projections = tagDao.getAllWithCount()
+        return projections.map { projection ->
+            decryptTag(projection, vek)
         }
     }
 

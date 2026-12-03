@@ -27,6 +27,8 @@ interface CliSession {
     fun canRead(ref: FieldRef): Boolean
     fun resolve(ref: FieldRef): CharArray
     fun approve(command: List<String>, references: Map<String, FieldRef>): Boolean
+    /** Separate consent to relay unmasked stdout and stderr for this exact invocation. */
+    fun approveRawOutput(command: List<String>, references: Map<String, FieldRef>): Boolean = false
     fun expirationCheck(): List<String>
     fun ssh(socket: Path): AgentTransport
     val git: GitCredentialHelper
@@ -40,10 +42,26 @@ fun interface CliSessionProvider {
 
 object PassVaultCliMain {
     @JvmStatic
+    @Suppress("TooGenericExceptionCaught") // Provider failures must not print diagnostics containing broker data.
     fun main(args: Array<String>) {
         val providers = ServiceLoader.load(CliSessionProvider::class.java, CliSessionProvider::class.java.classLoader)
-        val session = providers.singleOrNull()?.connect()
-        exitProcess(PassVaultCli(session).execute(args.toList()))
+        val session = try {
+            providers.singleOrNull()?.connect()
+        } catch (_: java.util.ServiceConfigurationError) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+        val result = try {
+            PassVaultCli(session).execute(args.toList())
+        } finally {
+            try {
+                (session as? AutoCloseable)?.close()
+            } catch (_: Exception) {
+                // Unreachable brokers also expire sessions after five minutes.
+            }
+        }
+        exitProcess(result)
     }
 }
 
@@ -53,6 +71,7 @@ class PassVaultCli(
     private val output: PrintStream = System.out,
     private val errors: PrintStream = System.err,
 ) {
+    @Suppress("TooGenericExceptionCaught") // Broker exceptions can contain secret values.
     fun execute(argv: List<String>): Int {
         val prefix = argv.takeWhile { it != "--" }
         val json = "--json" in prefix
@@ -74,7 +93,7 @@ class PassVaultCli(
             failure("usage", 2, json)
         } catch (_: IllegalStateException) {
             failure("denied", 4, json)
-        } catch (_: java.io.IOException) {
+        } catch (_: Exception) {
             failure("unavailable", 7, json)
         }
     }
@@ -162,8 +181,16 @@ class PassVaultCli(
             }
         }
         require(!(explicitMask && allowRaw))
-        return RuntimeEnvironment(vault::resolve, vault::approve)
-            .run(args.drop(separator + 1), mappings, !allowRaw, output)
+        val runtime = RuntimeEnvironment(
+            resolve = { ref ->
+                check(vault.canRead(ref))
+                vault.resolve(ref)
+            },
+            approve = { command, fields ->
+                vault.approve(command, fields) && (!allowRaw || vault.approveRawOutput(command, fields))
+            },
+        )
+        return runtime.run(args.drop(separator + 1), mappings, !allowRaw, output)
     }
 
     private fun generate(args: List<String>, json: Boolean): Int {
@@ -194,7 +221,9 @@ class PassVaultCli(
     }
 
     private fun failure(code: String, status: Int, json: Boolean): Int {
-        if (json) output.println("""{"version":1,"ok":false,"error":{"code":"$code"}}""") else errors.println(code)
+        if (json) output.println("""{"version":1,"ok":false,"error":{"code":"$code"}}""") else {
+            errors.println(if (code == "locked" || code == "unavailable") "$code. $BROKER_HELP" else code)
+        }
         return status
     }
 

@@ -25,8 +25,8 @@ import kotlin.test.assertTrue
 
 class CredentialFolderForeignKeyMigrationTest {
     @Test
-    fun `every shipped schema migrates to version six without losing the credential graph`() = runTest {
-        for (version in 1..5) {
+    fun `every shipped schema migrates to version seven without losing the credential graph`() = runTest {
+        for (version in 1..6) {
             val directory = Files.createTempDirectory("passvault-room-migration-v$version-")
             val path = directory.resolve("vault.db")
             try {
@@ -69,7 +69,7 @@ class CredentialFolderForeignKeyMigrationTest {
                     database.close()
                 }
 
-                assertEquals(6L, queryLong(path, "PRAGMA user_version"), "source version $version")
+                assertEquals(7L, queryLong(path, "PRAGMA user_version"), "source version $version")
                 assertEquals(
                     exportedForeignKeys(version = 5, tableName = "credential_records"),
                     foreignKeys(path, "credential_records"),
@@ -95,7 +95,7 @@ class CredentialFolderForeignKeyMigrationTest {
                 }
             }
             val database = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(failingMigration, MIGRATION_5_6)
+                .addMigrations(failingMigration, MIGRATION_5_6, MIGRATION_6_7)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -146,7 +146,9 @@ class CredentialFolderForeignKeyMigrationTest {
                 }
             }
             val failedDatabase = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, invalidFinalMigration, MIGRATION_5_6)
+                .addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, invalidFinalMigration, MIGRATION_5_6, MIGRATION_6_7,
+                )
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -171,7 +173,7 @@ class CredentialFolderForeignKeyMigrationTest {
                 assertNull(orphan.folderId)
             }
             val committed = databaseSnapshot(path)
-            assertEquals(6L, committed.version)
+            assertEquals(7L, committed.version)
             assertEquals(0L, queryLong(path, "SELECT COUNT(*) FROM pragma_foreign_key_check"))
 
             val reopenedDatabase = openMigratedDatabase(path)
@@ -193,7 +195,7 @@ class CredentialFolderForeignKeyMigrationTest {
 
     @Suppress("LongMethod") // The fixture documents all encrypted/dependent rows that must survive.
     private fun createDatabaseWithCredentialGraph(path: Path, version: Int) {
-        require(version in 1..5)
+        require(version in 1..6)
         createDatabaseFromSchema(path, version)
         BundledSQLiteDriver().open(path.toString()).use { connection ->
             connection.execSQL("PRAGMA foreign_keys = ON")

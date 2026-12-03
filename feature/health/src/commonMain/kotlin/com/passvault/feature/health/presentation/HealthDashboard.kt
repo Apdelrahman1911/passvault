@@ -10,19 +10,26 @@ import kotlin.time.Instant
 enum class HealthRemediation(val penalty: Int) {
     REPLACE_BREACHED(40), BREAK_REUSE(25), RENEW_EXPIRED(25), STRENGTHEN(20),
     SWITCH_TO_HTTPS(15), ENABLE_TWO_FACTOR(10), RENEW_WITHIN_WEEK(10),
-    RENEW_WITHIN_MONTH(10), UPDATE_STALE(5),
+    RENEW_WITHIN_MONTH(10), UPDATE_STALE(5), ADD_TITLE(5),
 }
 
 data class HealthActionItem(val credential: CredentialId, val action: HealthRemediation)
+
+internal class DashboardScores(
+    val overall: Int,
+    val byItem: Map<CredentialId, Int>,
+    val actions: List<HealthActionItem>,
+)
 
 internal fun healthDashboard(
     items: List<CredentialHealthInput>,
     health: Map<CredentialId, PasswordHealth>,
     now: Instant,
-): Pair<Int, List<HealthActionItem>> {
+): DashboardScores {
     val actions = mutableListOf<HealthActionItem>()
-    val scores = items.map { item ->
+    val scores = items.associate { item ->
         val findings = buildList {
+            if (item.title.isBlank()) add(HealthRemediation.ADD_TITLE)
             val password = health.getValue(item.id)
             if (password.isWeak) add(HealthRemediation.STRENGTHEN)
             if (password.isDuplicate) add(HealthRemediation.BREAK_REUSE)
@@ -39,8 +46,9 @@ internal fun healthDashboard(
             }
         }
         findings.mapTo(actions) { HealthActionItem(item.id, it) }
-        (100 - findings.sumOf { it.penalty }).coerceAtLeast(0)
+        item.id to (100 - findings.sumOf { it.penalty }).coerceAtLeast(0)
     }
     val order = compareByDescending<HealthActionItem> { it.action.penalty }.thenBy { it.credential.value }
-    return (if (scores.isEmpty()) 0 else scores.average().roundToInt()) to actions.sortedWith(order)
+    val overall = if (scores.isEmpty()) 0 else scores.values.average().roundToInt()
+    return DashboardScores(overall, scores, actions.sortedWith(order))
 }

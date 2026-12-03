@@ -43,6 +43,7 @@ class PassVaultAutofillService : AutofillService() {
                 val vault = GlobalContext.get().getOrNull<AutofillVault>() ?: return@runCatching null
                 val structure = request.fillContexts.lastOrNull()?.structure ?: return@runCatching null
                 val (target, form) = verifiedForm(structure, vault) ?: return@runCatching null
+                if (!target.acceptsRequestFlags(request.flags)) return@runCatching null
                 buildResponse(target, form, vault.list(target, form), request)
             }.getOrNull()
             if (!cancellationSignal.isCanceled) callback.onSuccess(response)

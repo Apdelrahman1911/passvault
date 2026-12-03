@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -138,6 +139,7 @@ private fun GeneratorContent(
         val aliases = remember {
             UsernameAndRules { onEvent(GeneratorViewModel.GeneratorEvent.ApplyWebsiteRule(it)) }
         }
+        DisposableEffect(aliases) { onDispose { aliases.clear() } }
         LaunchedEffect(state.websiteRule) { aliases.syncApplied(state.websiteRule) }
         val aliasMode = remember { androidx.compose.runtime.mutableStateOf(false) }
         GeneratorModeSelector(state.isPassphraseMode, onEvent, aliasMode.value) { aliasMode.value = it }

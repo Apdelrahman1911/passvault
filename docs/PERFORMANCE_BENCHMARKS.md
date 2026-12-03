@@ -80,3 +80,9 @@ JDK Flight Recorder ran with the `profile` settings on the database test worker.
 The 5,000-row and 10,000-row summary scans used 7 and 13 repository DAO queries respectively, including the projection. Their median elapsed times were 161 ms and 612 ms. Both scans returned every row. At 100 TOTP accounts a cached tick took 0.054 ms with zero generator calls, compared with 0.747 ms and 100 calls on rollover. The profile and query counts did not isolate an avoidable production bottleneck that would justify a crypto or repository change.
 
 The requested Gradle verification completed in 3 min 41 s. Database and health reported 329 passed, zero failures and zero errors. Four pre-existing cold-provider biometric cases require separate provider processes and were skipped by the standard command. All benchmark cases executed. Both requested Detekt checkstyle reports contained zero findings.
+
+## Issue #222 qualification status
+
+The reference run above predates the integrated candidate. It measures desktop repository and in-memory UI operations. Cold application startup, timed credential CRUD, rendered large-vault scrolling, autofill, extension latency and sync still need candidate measurements. JVM heap deltas and JFR samples give partial memory and CPU evidence.
+
+Release automation and the E2E harness unit tests validate the tooling. Six-platform UI qualification requires passing candidate-matched reports for Android, iOS, macOS ARM64, macOS Intel, Windows and Linux. Browser qualification also requires Chrome, Edge, Firefox and Safari results. Installer and uninstaller checks need the corresponding platform artifacts. Signing, store submission and physical biometric checks remain separate owner/device gates. See the [release enablement checklist](RELEASE_ENABLEMENT_CHECKLIST.md).

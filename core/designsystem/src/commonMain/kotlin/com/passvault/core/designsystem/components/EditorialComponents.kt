@@ -179,7 +179,7 @@ fun EditorialStatusBanner(
                     Text(
                         message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = contentColor.copy(alpha = 0.8f),
+                        color = contentColor,
                     )
                 }
             }

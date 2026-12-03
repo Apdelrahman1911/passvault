@@ -104,7 +104,7 @@ test('passkey broker binds browser options to the verified RP and challenge', ()
         requestId: 7,
         origin: 'https://login.example.com',
         rpId: 'example.com',
-        requestDetailsJson: '{"rpId":"example.com","challenge":"abc"}',
+        requestDetailsJson: '{"rpId":"example.com","challenge":"AAAAAAAAAAAAAAAAAAAAAA"}',
     }
     assert.equal(brokerCeremony(r, true, api).verb, 'ceremony')
     assert.throws(() => brokerCeremony({ ...r, rpId: 'login.example.com' }, true, api))

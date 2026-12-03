@@ -177,9 +177,12 @@ class VaultCatalogRepository(
         }
     }
 
-    suspend fun deleteWithWipe(id: String) = mutex.withLock {
+    suspend fun deleteWithWipe(id: String, password: SensitiveText) = mutex.withLock {
         val catalog = load()
         val removed = catalog.entries.single { it.id == id }
+        val identity = sessions.identify(slot(id), password)
+        check(removed.vaultIdentity == null || removed.vaultIdentity == identity.id.value)
+        check(removed.identityBinding == null || removed.identityBinding == identity.binding)
         sessions.lockAll()
         val remaining = catalog.entries.filterNot { it.id == id }.mapIndexed { index, entry ->
             if (removed.isDefault) entry.copy(isDefault = index == 0) else entry

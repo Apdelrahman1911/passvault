@@ -24,6 +24,13 @@ import javax.net.ssl.SSLContext
 
 private fun digest(bytes: ByteArray) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
+internal class TokenDigest(token: String) {
+    private val bytes = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
+
+    override fun hashCode() = bytes.contentHashCode()
+    override fun equals(other: Any?) = other is TokenDigest && MessageDigest.isEqual(bytes, other.bytes)
+}
+
 class ApiProof(val broker: String, val client: String, private val token: String) {
     fun message(method: String, path: String, nonce: String, timestamp: String, body: ByteArray): ByteArray {
         val fields = listOf(
@@ -57,7 +64,7 @@ class LocalApi(
 ) : AutoCloseable {
     private val operations = ApiOperations(clock, audit)
     private val enrollment = Enrollment(broker)
-    private val sessions = mutableMapOf<String, Session>()
+    private val sessions = mutableMapOf<TokenDigest, Session>()
     private val nonces = mutableMapOf<Pair<String, String>, Long>()
     private val rates = mutableMapOf<String, Bucket>()
     private var server: HttpsServer? = null
@@ -101,7 +108,7 @@ class LocalApi(
         require(sessions.values.count { it.client == client } < 4)
         val random = ByteArray(32).also(SecureRandom()::nextBytes)
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(random)
-        sessions[digest(token.toByteArray())] = Session(client, key, vault, items.toList(), now + 300)
+        sessions[TokenDigest(token)] = Session(client, key, vault, items.toList(), now + 300)
         return token
     }
 
@@ -152,7 +159,7 @@ class LocalApi(
     private fun authenticate(exchange: HttpExchange, body: ByteArray): Pair<Int, String> {
         val token = exchange.requestHeaders["Authorization"]?.singleOrNull()?.takeIf { it.startsWith("Bearer ") }
             ?.substringAfter("Bearer ") ?: return 401 to ""
-        val session = sessions[digest(token.toByteArray())] ?: return 401 to ""
+        val session = sessions[TokenDigest(token)] ?: return 401 to ""
         val now = clock.instant().epochSecond
         val time = exchange.header("Timestamp", "Time")
         val nonce = exchange.header("Nonce", "Nonce")
@@ -172,7 +179,7 @@ class LocalApi(
     private fun authorizedRoute(
         method: String, path: String, session: Session, token: String, body: ByteArray,
     ): Pair<Int, String> {
-        val hash = digest(token.toByteArray())
+        val hash = TokenDigest(token)
         return when {
             path == "/v1/session" && method == "DELETE" && body.isEmpty() -> {
                 sessions.remove(hash)

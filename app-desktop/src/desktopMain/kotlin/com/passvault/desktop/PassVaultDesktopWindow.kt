@@ -38,11 +38,18 @@ import com.passvault.desktop.tray.DesktopSystemTray
 import com.passvault.desktop.tray.DesktopTrayStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
+import com.passvault.feature.vault.presentation.VaultViewModel
+import java.awt.AWTEvent
+import java.awt.event.AWTEventListener
+import java.awt.event.WindowEvent
 import java.awt.Dimension
+import java.awt.KeyboardFocusManager
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Toolkit
@@ -86,9 +93,6 @@ internal fun PassVaultDesktopWindow(
         requestClose,
     )
     DesktopWindowEffects(
-        focusRequester,
-        trayStrings,
-        systemTray,
         windowProtection,
         sessionState,
         securityScope,
@@ -96,7 +100,6 @@ internal fun PassVaultDesktopWindow(
         clipboardService,
         vaultUiSecurityCoordinator,
         biometricHost,
-        requestClose,
     )
     DesktopApplicationWindow(
         windowState,
@@ -106,6 +109,7 @@ internal fun PassVaultDesktopWindow(
         commandDispatcher,
         windowProtection,
         systemTray,
+        trayStrings,
         biometricHost,
         requestClose,
         content,
@@ -130,6 +134,7 @@ private fun DesktopApplicationWindow(
     commandDispatcher: AppCommandDispatcher,
     windowProtection: DesktopWindowProtection,
     systemTray: DesktopSystemTray,
+    trayStrings: DesktopTrayStrings,
     biometricHost: DesktopBiometricHost,
     requestClose: () -> Unit,
     content: @Composable () -> Unit,
@@ -156,6 +161,8 @@ private fun DesktopApplicationWindow(
             }
         }
         BindDesktopNativeWindow(windowProtection, systemTray, biometricHost)
+        BindDesktopQuickAccess(sessionState, windowProtection, commandDispatcher, systemTray, trayStrings, requestClose)
+        LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
         UpdateDesktopWindowTitle(sessionState, windowProtection)
         DesktopWindowMenu(
             commandDispatcher,
@@ -219,30 +226,73 @@ private fun rememberKeyboardShortcuts(
 }
 
 @Composable
-private fun rememberTrayQuickAccess(
+private fun FrameWindowScope.BindDesktopQuickAccess(
+    sessionState: VaultSessionState,
     windowProtection: DesktopWindowProtection,
-    state: () -> VaultSessionState,
-): QuickAccessController {
-    val dispatcher = remember { GlobalContext.get().get<AppCommandDispatcher>() }
-    val latestState by rememberUpdatedState(state)
-    val controller = remember(windowProtection, dispatcher) {
+    dispatcher: AppCommandDispatcher,
+    systemTray: DesktopSystemTray,
+    trayStrings: DesktopTrayStrings,
+    requestClose: () -> Unit,
+) {
+    val owner = window
+    val currentSession by rememberUpdatedState(sessionState)
+    val vault = remember { GlobalContext.get().get<VaultViewModel>() }
+    val controller = remember(owner, dispatcher, windowProtection) {
         QuickAccessController(
-            windowProtection::restoreWindow,
-            { areDesktopSessionActionsEnabled(latestState()) },
-            { dispatcher.dispatch(AppCommand.SEARCH) },
+            restoreWindow = windowProtection::restoreWindow,
+            session = { (currentSession as? VaultSessionState.Unlocked)?.takeUnless { windowProtection.isLocked } },
+            focused = { owner.isFocused },
+            openSearch = { dispatcher.dispatch(AppCommand.SEARCH) },
         )
+    }
+    fun owns(candidate: java.awt.Window?): Boolean =
+        generateSequence(candidate) { it.owner }.any { it === owner }
+
+    fun dismissAndLock() {
+        vault.onEvent(VaultViewModel.VaultEvent.QuickAccess(false))
+        windowProtection.lock()
+    }
+
+    // A queued search command can arrive after an external focus-loss notification.
+    LaunchedEffect(owner, vault) {
+        vault.state.map { it.quickAccessOpen }.distinctUntilChanged().collect { open ->
+            if (open && !owns(KeyboardFocusManager.getCurrentKeyboardFocusManager().focusedWindow)) {
+                dismissAndLock()
+            }
+        }
+    }
+    DisposableEffect(owner, controller) {
+        // Compose dialogs may own native focus while the main frame is inactive.
+        val listener = AWTEventListener { event ->
+            if (event !is WindowEvent || event.id != WindowEvent.WINDOW_LOST_FOCUS) return@AWTEventListener
+            if (owns(event.window) && !owns(event.oppositeWindow)) {
+                controller.cancel()
+                if (vault.state.value.quickAccessOpen) dismissAndLock()
+            }
+        }
+        val toolkit = Toolkit.getDefaultToolkit()
+        toolkit.addAWTEventListener(listener, AWTEvent.WINDOW_FOCUS_EVENT_MASK)
+        onDispose {
+            controller.cancel()
+            toolkit.removeAWTEventListener(listener)
+        }
     }
     LaunchedEffect(controller) {
         runCatching { com.passvault.desktop.quickaccess.GlobalQuickAccessShortcut.listen(controller::open) }
     }
-    return controller
+    LaunchedEffect(trayStrings, systemTray, controller, requestClose) {
+        systemTray.setup(
+            strings = trayStrings,
+            onShow = windowProtection::restoreWindow,
+            onSearch = controller::open,
+            onLock = { if (areDesktopSessionActionsEnabled(currentSession)) windowProtection.lock() },
+            onExit = requestClose,
+        )
+    }
 }
 
 @Composable
 private fun DesktopWindowEffects(
-    focusRequester: FocusRequester,
-    trayStrings: DesktopTrayStrings,
-    systemTray: DesktopSystemTray,
     windowProtection: DesktopWindowProtection,
     sessionState: VaultSessionState,
     securityScope: CoroutineScope,
@@ -250,25 +300,8 @@ private fun DesktopWindowEffects(
     clipboardService: ClipboardService,
     vaultUiSecurityCoordinator: VaultUiSecurityCoordinator,
     biometricHost: DesktopBiometricHost,
-    requestClose: () -> Unit,
 ) {
-    val currentSessionState by rememberUpdatedState(sessionState)
-    val quickAccess = rememberTrayQuickAccess(windowProtection) { currentSessionState }
     BindBiometricPromptFocusPolicy(windowProtection, biometricHost)
-    LaunchedEffect(focusRequester, trayStrings, systemTray, windowProtection, requestClose) {
-        focusRequester.requestFocus()
-        systemTray.setup(
-            strings = trayStrings,
-            onShow = windowProtection::restoreWindow,
-            onSearch = quickAccess::open,
-            onLock = {
-                if (areDesktopSessionActionsEnabled(currentSessionState)) {
-                    windowProtection.lock()
-                }
-            },
-            onExit = requestClose,
-        )
-    }
     val canAutoLock = areDesktopSessionActionsEnabled(sessionState)
     LaunchedEffect(canAutoLock, windowProtection) {
         windowProtection.configureAutoLock(
@@ -339,10 +372,11 @@ private fun FrameWindowScope.BindDesktopNativeWindow(
     DisposableEffect(window, windowProtection, systemTray, biometricHost) {
         windowProtection.attachWindow(window)
         biometricHost.attach(window)
-        val usableBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        val usableBounds = window.graphicsConfiguration.bounds
+        val insets = Toolkit.getDefaultToolkit().getScreenInsets(window.graphicsConfiguration)
         window.minimumSize = Dimension(
-            MIN_WINDOW_WIDTH.coerceAtMost(usableBounds.width.coerceAtLeast(1)),
-            MIN_WINDOW_HEIGHT.coerceAtMost(usableBounds.height.coerceAtLeast(1)),
+            MIN_WINDOW_WIDTH.coerceAtMost((usableBounds.width - insets.left - insets.right).coerceAtLeast(1)),
+            MIN_WINDOW_HEIGHT.coerceAtMost((usableBounds.height - insets.top - insets.bottom).coerceAtLeast(1)),
         )
         onDispose {
             biometricHost.detach(window)
@@ -380,6 +414,7 @@ private fun FrameWindowScope.DesktopWindowMenu(
     requestClose: () -> Unit,
 ) {
     val canLock = areDesktopSessionActionsEnabled(sessionState)
+    val menuScope = androidx.compose.runtime.rememberCoroutineScope()
     DesktopMenuBar(
         sessionActionsEnabled = canLock,
         onNewCredential = { commandDispatcher.dispatch(AppCommand.NEW_CREDENTIAL) },
@@ -388,6 +423,13 @@ private fun FrameWindowScope.DesktopWindowMenu(
         onSettings = { commandDispatcher.dispatch(AppCommand.SETTINGS) },
         onLock = { if (canLock) windowProtection.lock() },
         onSearch = { commandDispatcher.dispatch(AppCommand.SEARCH) },
+        onConfigureLocalApi = {
+            val session = sessionState as? VaultSessionState.Unlocked
+            if (session != null) menuScope.launch {
+                val koin = GlobalContext.get()
+                configureLocalApi(window, session, koin.get(), koin.get())
+            }
+        },
         onPairBrowser = {
             GlobalContext.get().get<com.passvault.desktop.provider.DesktopBrowserProvider>().configure(window)
         },
@@ -459,7 +501,8 @@ private fun rememberPersistentWindowState(): WindowState {
 
 internal fun currentMonitorWorkAreas(): List<Rectangle> = runCatching {
     val toolkit = Toolkit.getDefaultToolkit()
-    GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.mapNotNull { device ->
+    val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
+    environment.screenDevices.sortedBy { it != environment.defaultScreenDevice }.mapNotNull { device ->
         val config = device.defaultConfiguration ?: return@mapNotNull null
         val bounds = config.bounds
         val insets = toolkit.getScreenInsets(config)
@@ -490,15 +533,9 @@ internal fun resolveRestoredWindowBounds(
     val minHeight = MIN_WINDOW_HEIGHT.coerceAtMost(targetArea.height.coerceAtLeast(1))
     val width = savedWidth.coerceIn(minWidth, targetArea.width.coerceAtLeast(1))
     val height = savedHeight.coerceIn(minHeight, targetArea.height.coerceAtLeast(1))
-    val visibleWidth = MIN_VISIBLE_WINDOW_PIXELS.coerceAtMost(width)
-    val visibleHeight = MIN_VISIBLE_WINDOW_PIXELS.coerceAtMost(height)
-    val minX = targetArea.x - width + visibleWidth
-    val maxX = targetArea.x + targetArea.width - visibleWidth
-    val minY = targetArea.y
-    val maxY = (targetArea.y + targetArea.height - visibleHeight).coerceAtLeast(minY)
     return Rectangle(
-        savedX.coerceIn(minX, maxX.coerceAtLeast(minX)),
-        savedY.coerceIn(minY, maxY),
+        savedX.coerceIn(targetArea.x, targetArea.x + targetArea.width - width),
+        savedY.coerceIn(targetArea.y, targetArea.y + targetArea.height - height),
         width,
         height,
     )
@@ -524,6 +561,5 @@ private const val DEFAULT_WINDOW_WIDTH = 1200
 private const val DEFAULT_WINDOW_HEIGHT = 800
 private const val MIN_WINDOW_WIDTH = 480
 private const val MIN_WINDOW_HEIGHT = 360
-private const val MIN_VISIBLE_WINDOW_PIXELS = 80
 private const val DEFAULT_FOCUS_LOCK_DELAY_MS = 30_000L
 private const val MAXIMUM_BIOMETRIC_FOCUS_LOSS_MS = 60_000L

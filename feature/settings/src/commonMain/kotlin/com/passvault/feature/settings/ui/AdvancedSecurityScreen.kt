@@ -57,15 +57,26 @@ sealed interface SecurityCommand {
 
 @Composable
 fun AdvancedSecurityScreen(state: AdvancedSecurityState, onEvent: ((SecurityCommand) -> Unit)?) {
+    AdvancedSecurityScreen(state, onEvent, kdfControls = null)
+}
+
+@Composable
+fun AdvancedSecurityScreen(
+    state: AdvancedSecurityState,
+    onEvent: ((SecurityCommand) -> Unit)?,
+    kdfControls: (@Composable () -> Unit)?,
+) {
     Text(stringResource(Res.string.exp_breach))
     Text(stringResource(Res.string.exp_privacy))
     Switch(state.breachMonitoring, { onEvent?.invoke(SecurityCommand.Monitor(it)) }, enabled = onEvent != null)
     Action(Res.string.exp_offline, onEvent != null) { onEvent?.invoke(SecurityCommand.OfflineBundle) }
     Text(stringResource(Res.string.exp_kdf), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(Res.string.exp_downgrade), color = MaterialTheme.colorScheme.error)
-    ProfileSelector(state.profile, onEvent)
-    Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
-    state.benchmarkMillis?.let { Text(it.toString() + " ms") }
+    if (kdfControls != null) kdfControls() else {
+        ProfileSelector(state.profile, onEvent)
+        Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
+        state.benchmarkMillis?.let { Text(it.toString() + " ms") }
+    }
     RecoveryControls(state, onEvent)
     AuditViewer(state)
     RotationControl(onEvent)

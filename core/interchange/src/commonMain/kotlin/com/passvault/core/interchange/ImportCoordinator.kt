@@ -32,7 +32,7 @@ private fun InterchangeItem.anchors() = urls.map {
     if (scheme in listOf("http", "https")) value.substringAfter("://").takeWhile { c -> c !in "/?#" }
         .substringAfterLast('@').lowercase().removeSuffix(if (scheme == "https") ":443" else ":80")
     else value
-}.ifEmpty { listOf("") }
+}.filter(String::isNotBlank).ifEmpty { listOf("") }
 
 private data class MatchKey(
     val title: String, val username: String?, val type: String, val anchor: String,
@@ -83,7 +83,10 @@ class ImportCoordinator(private val target: ImportTargetStore) {
                     }
                     policy == ConflictResolutionPolicy.SKIP -> skipped++
                     else -> {
-                        require(item.title.isNotBlank() && (item.urls.isNotEmpty() || !item.username.isNullOrBlank()))
+                        require(
+                            item.title.isNotBlank() &&
+                                (item.anchors().any(String::isNotBlank) || !item.username.isNullOrBlank())
+                        )
                         val id = candidates.single()
                         overwrite(id, item)
                         index.add(id, item)

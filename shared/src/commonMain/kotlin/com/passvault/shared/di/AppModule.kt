@@ -39,6 +39,8 @@ import com.passvault.feature.credential.presentation.CredentialViewModel
 import com.passvault.feature.generator.presentation.GeneratorViewModel
 import com.passvault.feature.settings.presentation.SettingsViewModel
 import com.passvault.feature.backup.presentation.BackupViewModel
+import com.passvault.core.security.breach.platformOfflineBreachPicker
+import com.passvault.core.security.breach.platformBreachLookup
 import com.passvault.feature.health.presentation.HealthViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +61,7 @@ object AppModule {
         coreModule,
         databaseModule,
         repositoryModule,
+        expansionModule,
         featureModule,
     )
 
@@ -70,6 +73,9 @@ object AppModule {
         single<CryptoEngine> { LibsodiumCryptoEngine() }
         single<PasswordGenerator> { SecurePasswordGenerator(get()) }
         single { VaultKeyHierarchy(get()) }
+        single {
+            com.passvault.shared.navigation.adapters.ExpansionServices(getOrNull())
+        }
         single { AppCommandDispatcher() }
         single { ExternalNavigationDispatcher() }
         single { VaultUiSecurityCoordinator() }
@@ -122,6 +128,7 @@ object AppModule {
         // Repositories
         single<CredentialRepositoryImpl> {
             CredentialRepositoryImpl(
+                isSensitiveAccountWithHosts = { _, hosts -> isSensitiveAccount(hosts) },
                 credentialDao = get(),
                 folderDao = get(),
                 tagDao = get(),
@@ -132,10 +139,14 @@ object AppModule {
                 attachmentLifecycleManager = get(),
             )
         }
+        single { com.passvault.core.database.item.VaultItemRepository(get(), get(), get(), get(), get()) }
+        single { com.passvault.core.database.item.TemplateRepository(get(), get(), get()) }
+        single { VaultItemAccess(get(), get(), get(), get()) }
         single<CredentialRepository> { get<CredentialRepositoryImpl>() }
         single<CredentialTotpRepository> { get<CredentialRepositoryImpl>() }
 
-        single<FolderRepository> {
+        single<FolderRepository> { get<FolderRepositoryImpl>() }
+        single {
             FolderRepositoryImpl(
                 folderDao = get(),
                 cryptoEngine = get(),
@@ -143,7 +154,8 @@ object AppModule {
             )
         }
 
-        single<TagRepository> {
+        single<TagRepository> { get<TagRepositoryImpl>() }
+        single {
             TagRepositoryImpl(
                 tagDao = get(),
                 cryptoEngine = get(),
@@ -159,6 +171,7 @@ object AppModule {
                 biometricPromptController = get(),
             )
         }
+        single<com.passvault.core.domain.repository.VaultKdfConfiguration> { get<VaultRepositoryImpl>() }
         single<VaultRepository> { get<VaultRepositoryImpl>() }
         single<VaultSessionManager> {
             get<VaultRepositoryImpl>()
@@ -197,7 +210,10 @@ object AppModule {
 
         // App/session-scoped roots. These owners coordinate secure teardown
         // across every navigation entry and intentionally outlive one screen.
-        single { VaultViewModel(get(), get(), get()) }
+        single {
+            val items = get<VaultItemAccess>()
+            VaultViewModel(get(), get(), get(), items::summaries, items::updateFavorite)
+        }
         single { SettingsViewModel(get(), get(), get()) }
         single { BackupViewModel(get(), get(), get()) }
 
@@ -213,6 +229,7 @@ object AppModule {
                 totpService = get(),
                 attachmentRepository = get(),
                 attachmentFileStore = get(),
+                moveToTrash = get<VaultItemAccess>()::trash,
             )
         }
 
@@ -221,7 +238,9 @@ object AppModule {
         }
         // Generator
         lockSensitiveViewModel { GeneratorViewModel(get()) }
-        lockSensitiveViewModel { HealthViewModel(get()) }
+        lockSensitiveViewModel {
+            HealthViewModel(get(), breachSource = platformBreachLookup(), offlinePicker = platformOfflineBreachPicker())
+        }
     }
 }
 

@@ -290,8 +290,9 @@ test(
         assert.equal((await resolved).password, 'fixture-only')
         async function pending(session) {
             const result = assert.rejects(app.route({ type: 'list' }), /Request denied/)
-            assert.equal((await session.request()).verb, 'list')
-            return { result }
+            const query = await session.request()
+            assert.equal(query.verb, 'list')
+            return { result, id: query.id }
         }
         const interrupted = await pending(session)
         await f.stop()
@@ -307,5 +308,35 @@ test(
         await revoked.result
         await app.phase('locked')
         assert.ok(clientKeyBuffers[1].every((byte) => byte === 0))
+
+        await t.test('a pending reply after the inactivity deadline locks the session', async (t) => {
+            const active = await connect(false)
+            const expired = await pending(active)
+            const late = Date.now() + 6 * 60_000
+            t.mock.method(Date, 'now', () => late)
+            active.send({ verb: 'reply', id: expired.id, ok: true, value: {} })
+            await expired.result
+            await app.phase('locked')
+        })
+
+        await t.test('Safari uses one-shot messages and ignores a reply after lock', async () => {
+            globalThis.FAMILY = 'safari'
+            const runtime = globalThis.browser.runtime
+            let reply
+            runtime.connectNative = () => assert.fail('Safari opened a persistent port')
+            runtime.sendNativeMessage = (name, envelope) => {
+                assert.equal(name, HOST)
+                assert.equal(envelope.type, 'noise')
+                return new Promise((resolve) => {
+                    reply = resolve
+                })
+            }
+            await app.route({ type: 'connect' })
+            assert.equal(typeof reply, 'function')
+            await app.route({ type: 'lock' })
+            reply({ type: 'noise', data: '' })
+            await delay(0)
+            await app.phase('locked')
+        })
     },
 )

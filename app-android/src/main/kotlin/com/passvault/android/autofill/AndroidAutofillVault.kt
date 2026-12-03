@@ -30,16 +30,13 @@ internal class AndroidAutofillVault(
 ) : AutofillVault {
     private data class Bound(
         val context: ProviderContext, val handle: String?, val form: ParsedForm,
-    )
+    ) {
+        override fun toString() = "Bound([redacted])"
+    }
     private val selections = OneUseRequests<Bound>(SystemClock::elapsedRealtime)
 
-    override fun verify(caller: InstalledCaller, form: ParsedForm): AndroidFillTarget? {
-        if (form.origins.isEmpty()) return AndroidFillTarget(caller, null).takeUnless { caller in pins }
-        val web = form.origins.singleOrNull()?.let {
-            AndroidTargetVerifier.browserOrigin(caller, pins, it, form.origins)
-        }
-        return web?.let { AndroidFillTarget(caller, it) }
-    }
+    override fun verify(caller: InstalledCaller, form: ParsedForm): AndroidFillTarget? =
+        AndroidTargetVerifier.fillTarget(caller, pins, form)
 
     override suspend fun list(target: AndroidFillTarget, form: ParsedForm): FillSelection {
         val session = port.session() ?: return FillSelection(null, emptyList())

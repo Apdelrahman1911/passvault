@@ -2,8 +2,6 @@ package com.passvault.feature.vault.ui
 
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import com.passvault.core.designsystem.components.AdaptiveVaultWorkspace
-import com.passvault.core.designsystem.components.VaultChoice
-import com.passvault.core.designsystem.components.VaultSwitcherBar
 import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
@@ -66,6 +64,8 @@ import com.passvault.feature.vault.ui.components.CredentialRow
 import com.passvault.feature.vault.ui.components.FolderSidebar
 import com.passvault.feature.vault.ui.components.FilterChips
 import com.passvault.feature.vault.ui.components.TagCloud
+
+val LocalVaultCatalogControls = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -195,6 +195,7 @@ private fun CompactCredentialList(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
+        LocalVaultCatalogControls.current?.invoke()
         CompactListControls(state, onEvent)
         if (state.category != null) CategorySelector(state, onEvent)
         CompactFolderFilters(state, onEvent)
@@ -368,14 +369,12 @@ private fun VaultRail(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize().padding(start = Spacing.sm)) {
-        val scope = VaultChoice(
-            id = "active", name = stringResource(Res.string.ui_encrypted_vault),
-            color = MaterialTheme.colorScheme.primary, locked = false,
-        )
-        VaultSwitcherBar(
-            vaults = listOf(scope), active = scope, onSelect = {},
-            onLockAll = { onEvent(VaultViewModel.VaultEvent.OnLockClick) },
-        )
+        val catalog = LocalVaultCatalogControls.current
+        if (catalog != null) catalog() else {
+            OutlinedButton({ onEvent(VaultViewModel.VaultEvent.OnLockClick) }) {
+                Text(stringResource(Res.string.ui_lock_vault))
+            }
+        }
         FilterChips(
             activeFilter = state.activeFilter,
             onFilterChanged = { onEvent(VaultViewModel.VaultEvent.OnFilterChanged(it)) },

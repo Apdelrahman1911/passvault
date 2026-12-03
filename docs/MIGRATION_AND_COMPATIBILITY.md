@@ -22,7 +22,7 @@ A v1–v5 installation takes every intervening step supported by the receiving b
 |---|---|
 | `.pvault` v1 | Legacy encrypted JSON restore. Retain the passphrase and original encoding. |
 | `.pvault` v2 | Authenticated binary record stream with bounded KDF parameters and ordered attachment chunks. The baseline writes v2 and reads v1/v2. |
-| `.pvault` v3 | The typed-item integration selects v3 when item envelopes exist. It authenticates counts, current state, history and templates and validates credential references. Without item envelopes the writer can use v2. The integrated reader accepts all three. |
+| `.pvault` v3 | The typed-item integration selects v3 when item envelopes or passkey records exist. It authenticates counts, current state, history and templates and validates credential references. With neither present the writer uses v2. The integrated reader accepts all three. |
 
 Choose the reader by the header. Changing the filename cannot convert an archive. A wrong passphrase, unsupported profile, truncated stream or failed authentication must stop the restore. See [Backup format](BACKUP_FORMAT.md) for v1/v2 encoding and passphrase rules.
 

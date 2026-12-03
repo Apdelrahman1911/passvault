@@ -41,4 +41,6 @@ class BackupFileSelectionCancelled : Exception()
 data class BackupFile(
     val path: String,
     val displayName: String,
-)
+) {
+    override fun toString(): String = "BackupFile([REDACTED])"
+}

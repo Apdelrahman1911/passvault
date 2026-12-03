@@ -61,6 +61,21 @@ class VaultKeyHierarchyTest {
     // ==================== VEK Wrapping Tests ====================
 
     @Test
+    fun `wrap and unwrap require a 256 bit VEK even for authenticated input`() = runTest {
+        val kek = ByteArray(32)
+        for (size in listOf(0, 31, 33)) {
+            val malformed = ByteArray(size)
+            assertTrue(keyHierarchy.wrapVEK(malformed, kek).isFailure)
+            val encrypted = cryptoEngine.encrypt(malformed, kek, "VEK_WRAP".encodeToByteArray()).getOrThrow()
+            try {
+                assertTrue(keyHierarchy.unwrapVEK(WrappedKey(encrypted.ciphertext, encrypted.nonce), kek).isFailure)
+            } finally {
+                encrypted.clear()
+            }
+        }
+    }
+
+    @Test
     fun `wrapVEK produces wrapped key with ciphertext and nonce`() = runTest {
         val vek = ByteArray(32) { it.toByte() }
         val kek = ByteArray(32) { (it + 1).toByte() }

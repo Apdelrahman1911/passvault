@@ -3,6 +3,7 @@
 package com.passvault.core.crypto
 
 import com.ionspin.kotlin.crypto.pwhash.PasswordHashingFailed
+import com.ionspin.kotlin.crypto.pwhash.crypto_pwhash_argon2id_ALG_ARGON2ID13
 import com.passvault.core.crypto.rawsodium.passvault_crypto_pwhash
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.reinterpret
@@ -14,11 +15,10 @@ internal actual fun rawPasswordHash(
     salt: ByteArray,
     opsLimit: Int,
     memLimit: Int,
-    algorithm: Int,
 ): ByteArray {
     require(outputLength > 0) { "Password-hash output must not be empty" }
     require(password.isNotEmpty()) { "Password must not be empty" }
-    require(salt.isNotEmpty()) { "Salt must not be empty" }
+    require(salt.size == 16) { "Argon2 salt must be exactly 16 bytes" }
 
     val derived = ByteArray(outputLength)
     var completed = false
@@ -34,7 +34,7 @@ internal actual fun rawPasswordHash(
                         salt = saltPinned.addressOf(0).reinterpret(),
                         opslimit = opsLimit.toULong(),
                         memlimit = memLimit.toULong(),
-                        algorithm = algorithm,
+                        algorithm = crypto_pwhash_argon2id_ALG_ARGON2ID13,
                     )
                 }
             }

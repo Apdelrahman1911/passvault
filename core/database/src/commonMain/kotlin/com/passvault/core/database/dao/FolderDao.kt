@@ -10,10 +10,26 @@ import com.passvault.core.database.entity.FolderSummaryProjection
 /**
  * Encrypted folder persistence used by [com.passvault.core.database.repository.FolderRepositoryImpl].
  */
+// Room needs the individual queries used by the folder hierarchy transactions on this DAO.
+@Suppress("TooManyFunctions")
 @Dao
 interface FolderDao {
     @Upsert
     suspend fun insertOrUpdate(entity: FolderRecordEntity): Long
+
+    @Transaction
+    suspend fun saveInHierarchy(entity: FolderRecordEntity) {
+        val seen = mutableSetOf(entity.id)
+        var parent = entity.parentId
+        while (parent != null) {
+            require(seen.add(parent)) { "Folder hierarchy contains a cycle" }
+            parent = requireNotNull(getById(parent)) { "Parent folder does not exist" }.parentId
+        }
+        require(searchByNameHash(entity.nameHash).none { it.parentId == entity.parentId && it.id != entity.id }) {
+            "A folder with this name already exists"
+        }
+        insertOrUpdate(entity)
+    }
 
     @Query("UPDATE folder_records SET sort_order = :sortOrder WHERE id = :id")
     suspend fun updateSortOrder(id: String, sortOrder: Int)
@@ -21,11 +37,19 @@ interface FolderDao {
     @Transaction
     suspend fun deleteAndMoveCredentialsToRoot(id: String) {
         val folder = getById(id) ?: return
+        for (child in childrenOf(id)) {
+            require(searchByNameHash(child.nameHash).none { it.parentId == folder.parentId && it.id != id }) {
+                "A folder with this name already exists"
+            }
+        }
         reparentChildFolders(id, folder.parentId)
         moveCredentialsToRoot(id)
         removeCredentialFolderReferences(id)
         deleteById(id)
     }
+
+    @Query("SELECT * FROM folder_records WHERE parent_id = :id")
+    suspend fun childrenOf(id: String): List<FolderRecordEntity>
 
     @Query("UPDATE folder_records SET parent_id = :newParentId WHERE parent_id = :deletedId")
     suspend fun reparentChildFolders(deletedId: String, newParentId: String?)

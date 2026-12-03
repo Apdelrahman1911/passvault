@@ -21,8 +21,8 @@
    > *"Independent secure-v2 interoperability validation and a professional cryptographic audit are still pending. The current release candidate must not be represented as independently audited or fully production validated."*
 2. **Trust Boundary Separation**: Even when P2pKit reaches a stable audited release, P2pKit provides **transport & peer identity only** — it explicitly notes that application authorization, vault membership, device revocation, replay/rollback protection, and vault E2EE remain PassVault's sole responsibility.
 3. **PassVault Independent LAN P2P Architecture**:
-   - PassVault's `:core:sync` defines a clean `LanSyncTransport` interface (allowing a future stable P2pKit adapter without changing a single line of sync protocol code).
-   - The shipped production LAN transport runs directly over local-network TCP + mDNS/Bonjour discovery with PassVault's own libsodium X25519 + XChaCha20-Poly1305 authenticated handshake, QR-code invitation binding, 6-word visual comparison code, explicit user approval on both devices, Ed25519 signed manifests, and independent vault E2EE sync roots.
+   - `:core:sync` exposes `LanPeerDiscovery` and its optional `P2pKitTransportAdapter` interface for peer discovery.
+   - `LanPairingSession` verifies signed, expiring QR invitations and derives a session key bound to both invitations. Each device displays a six-digit comparison code, including leading zeros. Both users compare the codes, and each device requires an exact match before releasing its session key.
 
 ## 3. Conditions for Future P2pKit Adoption
 

@@ -164,6 +164,7 @@ final class ProviderSession {
     let marker: ReadyMarker
     private let backend: ProviderVaultBackend
     private var lease: ProviderVaultLease?
+    private var unlocking = false
     private var closed = false
     let context = LAContext()
     private let deadline = ContinuousClock.now.advanced(by: .seconds(30))
@@ -193,6 +194,9 @@ final class ProviderSession {
 
     func unlock(method: ProviderUnlockMethod, source: @escaping () throws -> Data) async throws {
         try checkTime()
+        guard !unlocking, lease == nil else { throw ProviderFailure.interactionRequired }
+        unlocking = true
+        defer { unlocking = false }
         let (coordinator, marker, backend) = (self.coordinator, self.marker, self.backend)
         let opened = try await Task.detached(priority: .userInitiated) {
             var bytes = try source()

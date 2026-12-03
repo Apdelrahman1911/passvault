@@ -42,8 +42,13 @@ class ProviderRepositoryIntegrationTest {
         val secret = SensitiveText.from("Local-Test-Password-1984!")
         try {
             val vault = app.koin.get<VaultRepository>()
+            val sessions = app.koin.get<DesktopBrokerSessions>()
+            assertNull(sessions.open())
             vault.create(secret).getOrThrow()
             vault.unlock(secret).getOrThrow()
+            val binding = requireNotNull(sessions.open())
+            assertEquals(true, binding.isCurrent())
+            assertEquals("DesktopBrokerSessions.Binding([REDACTED])", binding.toString())
             val port = app.koin.get<ProviderPort>()
             val target = Target("https://example.com", false)
             val context = ProviderContext(target, "client", "tab", requireNotNull(port.session()))
@@ -67,7 +72,10 @@ class ProviderRepositoryIntegrationTest {
             assertFailsWith<IllegalStateException> { port.commit(context, update) }
             val stale = port.candidates(context, fields).single()
             vault.lock().getOrThrow()
+            assertNull(sessions.open())
+            assertEquals(false, binding.isCurrent())
             vault.unlock(secret).getOrThrow()
+            assertEquals(false, binding.isCurrent())
             assertFailsWith<RuntimeException> { port.resolve(context, stale.handle, fields) }
         } finally {
             secret.clear()

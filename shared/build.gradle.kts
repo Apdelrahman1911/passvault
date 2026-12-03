@@ -74,6 +74,9 @@ kotlin {
                 api(project(":core:designsystem"))
                 api(project(":core:navigation"))
                 api(project(":core:otp"))
+                implementation(project(":core:interchange"))
+                implementation(project(":core:passkeys"))
+                implementation(project(":core:sync"))
 
                 // Feature modules
                 api(project(":feature:onboarding"))

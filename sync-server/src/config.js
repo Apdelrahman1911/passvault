@@ -42,6 +42,9 @@ export function loadConfig(env = process.env) {
   const tlsCertPath = env.PASSVAULT_SYNC_TLS_CERT_PATH?.trim() || null;
   const tlsKeyPath = env.PASSVAULT_SYNC_TLS_KEY_PATH?.trim() || null;
 
+  if (Boolean(tlsCertPath) !== Boolean(tlsKeyPath)) {
+    throw new Error('TLS requires both a certificate and a private key');
+  }
   if (!allowInsecureHttp && (!tlsCertPath || !tlsKeyPath)) {
     throw new Error(
       'TLS is required by default. Provide PASSVAULT_SYNC_TLS_CERT_PATH and PASSVAULT_SYNC_TLS_KEY_PATH, ' +

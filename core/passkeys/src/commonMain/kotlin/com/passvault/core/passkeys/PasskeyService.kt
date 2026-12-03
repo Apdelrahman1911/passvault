@@ -12,6 +12,7 @@ class PasskeyRecord(
     val backedUp: Boolean = false,
 ) {
     init {
+        require(rpId == CeremonyValidator.canonicalRp(rpId))
         require(id.size == 32 && user.size in 1..64)
         require(!eligible || key.privateKey.kind == PasskeyKeyKind.SOFTWARE)
         require(!backedUp || eligible)

@@ -3,14 +3,25 @@ package com.passvault.android.autofill
 import android.app.Activity
 import android.os.SystemClock
 import android.service.autofill.Dataset
+import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.view.autofill.AutofillId
 import androidx.annotation.RequiresApi
 import java.util.UUID
 
-internal data class AndroidFillTarget(val caller: InstalledCaller, val webOrigin: String?)
-internal data class FillChoice(val maskedAccount: String, val vaultName: String, val handle: String)
-internal data class FillSelection(val session: String?, val choices: List<FillChoice>)
+internal data class AndroidFillTarget(val caller: InstalledCaller, val webOrigin: String?) {
+    fun acceptsRequestFlags(flags: Int): Boolean =
+        flags and FillRequest.FLAG_COMPATIBILITY_MODE_REQUEST == 0 || webOrigin != null
+
+    override fun toString() = "AndroidFillTarget([redacted])"
+}
+
+internal data class FillChoice(val maskedAccount: String, val vaultName: String, val handle: String) {
+    override fun toString() = "FillChoice([redacted])"
+}
+internal data class FillSelection(val session: String?, val choices: List<FillChoice>) {
+    override fun toString() = "FillSelection([redacted])"
+}
 
 /** Vault-process adapter. All releases and writes must recheck both the session and the bound opaque handle. */
 @RequiresApi(26)
@@ -32,10 +43,14 @@ internal data class FillTicket(
     val session: String?,
     val choice: FillChoice?,
     val save: Boolean = false,
-)
+) {
+    override fun toString() = "FillTicket([redacted])"
+}
 
 internal class OneUseRequests<T>(private val now: () -> Long) {
-    private data class Entry<T>(val time: Long, val value: T)
+    private data class Entry<T>(val time: Long, val value: T) {
+        override fun toString() = "Entry([redacted])"
+    }
     private val requests = mutableMapOf<String, Entry<T>>()
 
     private companion object {

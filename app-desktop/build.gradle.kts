@@ -1068,9 +1068,11 @@ kotlin {
             dependencies {
                 implementation(project(":shared"))
                 implementation(project(":core:designsystem"))
+                implementation(project(":core:devtools"))
                 implementation(compose.desktop.currentOs)
                 implementation(libs.compose.components.resources)
                 implementation(libs.koin.core)
+                implementation(libs.lifecycle.viewmodel)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.room.runtime)
@@ -1167,6 +1169,7 @@ compose.desktop {
                 "java.naming",
                 "java.sql",
                 "jdk.accessibility",
+                "jdk.httpserver",
                 "jdk.security.auth",
                 "jdk.crypto.ec",
                 "jdk.unsupported",

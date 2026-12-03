@@ -86,6 +86,8 @@ fun CredentialDetailScreen(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
     onNavigateToEdit: (CredentialId) -> Unit,
     modifier: Modifier = Modifier,
+    itemActions: @Composable () -> Unit = {},
+    encryptedTrash: Boolean = false,
 ) {
     if (state.isLoading) {
         CredentialDetailLoading(modifier)
@@ -96,10 +98,11 @@ fun CredentialDetailScreen(
             onNavigateToEdit = onNavigateToEdit,
             onEvent = onEvent,
             modifier = modifier,
+            itemActions = itemActions,
         )
     }
     if (state.showDeleteConfirmation) {
-        DeleteCredentialDialog(onEvent = onEvent)
+        DeleteCredentialDialog(onEvent = onEvent, encryptedTrash = encryptedTrash)
     }
 }
 
@@ -117,6 +120,7 @@ private fun CredentialDetailContent(
     onNavigateToEdit: (CredentialId) -> Unit,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
     modifier: Modifier,
+    itemActions: @Composable () -> Unit,
 ) {
     Scaffold(
         modifier = modifier,
@@ -156,6 +160,7 @@ private fun CredentialDetailContent(
                 CredentialSensitiveLists(state, onEvent)
                 PasswordHistoryCard(state, onEvent)
                 CredentialHealthCard(state)
+                itemActions()
                 CredentialAttachmentSection(state = state, onEvent = onEvent)
                 Spacer(modifier = Modifier.size(24.dp))
             }
@@ -441,13 +446,28 @@ private fun PasswordHealthStatus(state: CredentialViewModel.CredentialState) {
 
 @Composable
 private fun DeleteCredentialDialog(
+    encryptedTrash: Boolean,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     AlertDialog(
         modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteCredential"),
         onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
-        title = { Text(stringResource(Res.string.ui_delete_credential_permanently)) },
-        text = { Text(stringResource(Res.string.ui_delete_credential_backup_warning)) },
+        title = {
+            val resource = if (encryptedTrash) {
+                Res.string.item_to_trash
+            } else {
+                Res.string.ui_delete_credential_permanently
+            }
+            Text(stringResource(resource))
+        },
+        text = {
+            val resource = if (encryptedTrash) {
+                Res.string.item_trash_notice
+            } else {
+                Res.string.ui_delete_credential_backup_warning
+            }
+            Text(stringResource(resource))
+        },
         confirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),

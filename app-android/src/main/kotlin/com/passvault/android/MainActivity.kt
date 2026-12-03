@@ -1,16 +1,5 @@
 package com.passvault.android
 
-import android.content.Intent
-import com.passvault.android.widget.WidgetAction
-import com.passvault.core.domain.repository.LockReason
-import com.passvault.core.domain.repository.VaultRepository
-import com.passvault.core.domain.repository.lockWithBoundedRetry
-import com.passvault.core.navigation.ExternalNavigationDispatcher
-import com.passvault.core.navigation.ExternalNavigationSource
-import com.passvault.core.navigation.RawExternalNavigationInput
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import java.util.UUID
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -64,8 +53,6 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-
-        if (savedInstanceState == null) handleWidgetAction(intent)
 
         // Enable edge-to-edge display
         enableEdgeToEdge()
@@ -130,28 +117,6 @@ class MainActivity : FragmentActivity() {
             }
         }
 
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleWidgetAction(intent)
-    }
-
-    private fun handleWidgetAction(intent: Intent) {
-        val action = WidgetAction.parse(intent.action, intent.getStringExtra(WidgetAction.EXTRA)) ?: return
-        if (action == WidgetAction.ACTION_LOCK_VAULT) {
-            val scope: CoroutineScope by inject()
-            val repository: VaultRepository by inject()
-            scope.launch { repository.lockWithBoundedRetry(LockReason.Manual) }
-        } else {
-            val dispatcher: ExternalNavigationDispatcher by inject()
-            val path = if (action == WidgetAction.ACTION_QUICK_SEARCH) "search" else "generator"
-            dispatcher.submit(
-                RawExternalNavigationInput(
-                    UUID.randomUUID().toString(), ExternalNavigationSource.PLATFORM_INTENT, listOf(path),
-                ),
-            )
-        }
     }
 
     override fun onResume() {

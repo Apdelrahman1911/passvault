@@ -51,7 +51,7 @@ class McpService(
     fun dispatch(line: String): JsonObject {
         var id: JsonElement = JsonNull
         return try {
-            require(policy.enabled && line.length <= 65536)
+            require(line.length <= 65536 && policy.tools(client).isNotEmpty())
             require(policy.budget.admit(client, clock.millis()))
             val rpc = parseBoundedJson(line)
             require(rpc["jsonrpc"] == JsonPrimitive("2.0"))
@@ -96,6 +96,7 @@ class McpService(
         require(params.keys == setOf("name", "arguments"))
         val args = requireNotNull(params["arguments"]).jsonObject
         require(args.keys == setOf("vault", "item"))
+        require((args.values + params.getValue("name")).all { it is JsonPrimitive && it.isString })
         val op = requireNotNull(params["name"]).jsonPrimitive.content
         val vault = args.getValue("vault").jsonPrimitive.content
         val grant = Grant(client, vault, args.getValue("item").jsonPrimitive.content, op)

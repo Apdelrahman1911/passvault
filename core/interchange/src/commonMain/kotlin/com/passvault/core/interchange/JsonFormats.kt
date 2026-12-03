@@ -8,6 +8,7 @@ import com.passvault.core.interchange.model.InterchangeItemType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import com.passvault.core.interchange.model.InterchangeWarning
@@ -19,7 +20,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 internal fun JsonObject.str(key: String) = this[key]?.jsonPrimitive?.contentOrNull
-internal fun JsonObject.objects(key: String) = (this[key] as? JsonArray).orEmpty().map(JsonElement::jsonObject)
+internal fun JsonObject.objects(key: String): List<JsonObject> = when (val value = this[key]) {
+    null, JsonNull -> emptyList()
+    is JsonArray -> value.map(JsonElement::jsonObject)
+    else -> throw IllegalArgumentException("Invalid collection")
+}
 
 internal fun genericJson(root: JsonElement): ImportPlan {
     val rows = root as? JsonArray ?: root.jsonObject["items"] as JsonArray
@@ -56,7 +61,7 @@ internal fun bitwarden(root: JsonObject): ImportPlan {
     require(root["items"] is JsonArray)
     val items = root.objects("items").map { row ->
         val login = row["login"] as? JsonObject
-        val uris = login?.objects("uris").orEmpty()
+        val uris = login?.objects("uris").orEmpty().filter { it.str("uri") != null }
         val folderId = row.str("folderId")
         InterchangeItem(
             title = requireNotNull(row.str("name")),

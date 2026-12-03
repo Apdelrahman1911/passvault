@@ -39,6 +39,18 @@ class InterchangeTest {
     }
 
     @Test
+    fun vendorCsvExportsUseDetectableHeadersAndProtectPasswordCells() {
+        val entry = InterchangeItem("title", password = "+secret", urls = listOf("https://example.test"))
+        val vendors = listOf(InterchangeFormat.BITWARDEN_CSV, InterchangeFormat.KEEPASS_CSV,
+            InterchangeFormat.GOOGLE_CSV, InterchangeFormat.APPLE_CSV, InterchangeFormat.ONEPASSWORD_CSV)
+        for (format in vendors) {
+            val bytes = InterchangeExporter.export(listOf(entry), format, grant)
+            assertEquals(format, FormatDetector.detect(bytes))
+            assertEquals("'+secret", InterchangeImporter.parse(bytes).items.single().password)
+        }
+    }
+
+    @Test
     fun redaction() {
         for (value in listOf(item, item.customFields.single(), StoredItem("id", item),
             InterchangeFolder("secret"), ImportPlan(listOf(item)))) {
@@ -49,9 +61,13 @@ class InterchangeTest {
     @Test
     fun formulaNeutralization() {
         val text = fixture("adversarial/csv-formula-injection.csv").decodeToString()
-        val items = csvRows(text, ',').drop(1).map { InterchangeItem(it[1]) }.toList()
+        val items = csvRows(text, ',').drop(1).map {
+            InterchangeItem(it[1], password = it[1], notes = "'literal")
+        }.toList()
         val exported = InterchangeExporter.export(items, InterchangeFormat.GENERIC_CSV, grant)
-        assertEquals(items.map { "'" + it.title }, InterchangeImporter.parse(exported).items.map { it.title })
+        val rows = csvRows(exported.decodeToString(), ',').drop(1).toList()
+        assertEquals(items.map { "'" + it.title }, rows.map { it.first() })
+        assertEquals(items, InterchangeImporter.parse(exported).items)
     }
 
     @Test
@@ -64,6 +80,18 @@ class InterchangeTest {
         assertEquals(listOf("a", ""), csvRows("a,", ',').single())
         for (invalid in listOf("title,a\nx", "title\n\"unclosed", "title\n\"x\"tail", "title\nx\"y")) {
             assertFailsWith<IllegalArgumentException> { InterchangeImporter.parse(invalid.encodeToByteArray()) }
+        }
+    }
+
+    @Test
+    fun bitwardenRetainsMatchModesWhenOptionalUrisAreAbsent() {
+        val json = """{"encrypted":false,"items":[{"type":1,"name":"entry","fields":null,
+            "login":{"uris":[{"uri":null,"match":2},{"uri":"https://example.test","match":3}]}}]}"""
+        val parsed = InterchangeImporter.parse(json.encodeToByteArray()).items.single()
+        assertEquals(listOf("https://example.test"), parsed.urls)
+        assertEquals(listOf(3), parsed.uriMatch)
+        assertFailsWith<IllegalArgumentException> {
+            InterchangeImporter.parse(json.replace("\"fields\":null", "\"fields\":{}").encodeToByteArray())
         }
     }
 

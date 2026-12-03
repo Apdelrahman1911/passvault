@@ -49,6 +49,8 @@ data class PasswordHistoryRecordEntity(
     @ColumnInfo(name = "changed_at")
     val changedAt: Long,
 ) {
+    override fun toString(): String = "PasswordHistoryRecordEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false

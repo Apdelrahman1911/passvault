@@ -27,7 +27,10 @@ data class Credential(
     val lastUsedAt: Instant?,
     val passwordHealth: PasswordHealth = PasswordHealth.UNKNOWN,
     val totp: TotpConfiguration? = null,
+    val expiresAt: Instant? = null,
 ) {
+    override fun toString(): String = "Credential([REDACTED])"
+
     /**
      * Destructively clears every mutable secret owned by this credential.
      * Call this only after the owner has finished using the instance because
@@ -57,7 +60,9 @@ sealed interface CredentialType {
     @Serializable data object WiFiCredential : CredentialType
     @Serializable data object Identity : CredentialType
     @Serializable data object PaymentCard : CredentialType
-    @Serializable data class Custom(val id: String) : CredentialType
+    @Serializable data class Custom(val id: String) : CredentialType {
+        override fun toString(): String = "Custom([REDACTED])"
+    }
 }
 
 @Serializable
@@ -85,7 +90,10 @@ sealed interface CredentialSummary {
         override val lastUsedAt: Instant?,
         val createdAt: Instant,
         val updatedAt: Instant,
-    ) : CredentialSummary
+        val expiresAt: Instant? = null,
+    ) : CredentialSummary {
+        override fun toString(): String = "CredentialSummary([REDACTED])"
+    }
 }
 
 @Serializable
@@ -94,7 +102,9 @@ data class CustomField(
     val name: String,
     val value: SensitiveText,
     val isSecret: Boolean,
-)
+) {
+    override fun toString(): String = "CustomField([REDACTED])"
+}
 
 @Serializable
 data class AttachmentMetadata(
@@ -104,7 +114,9 @@ data class AttachmentMetadata(
     val sizeBytes: Long,
     val createdAt: Instant,
     val availability: AttachmentAvailability = AttachmentAvailability.AVAILABLE,
-)
+) {
+    override fun toString(): String = "AttachmentMetadata([REDACTED])"
+}
 
 @Serializable
 enum class AttachmentAvailability {
@@ -152,6 +164,8 @@ enum class PasswordScore {
 
 @Serializable
 data class UrlValue(val value: String) {
+    override fun toString(): String = "UrlValue([REDACTED])"
+
     fun host(): String? {
         val authority = extractUrlAuthority(value) ?: return null
         return parseAuthority(authority)?.removePrefix("www.")

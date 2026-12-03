@@ -54,6 +54,39 @@ class HealthViewModelSensitiveCleanupTest {
     }
 
     @Test
+    fun additionalDashboardFindingsCountAsWarnings() {
+        val id = CredentialId("sample")
+        val findings = listOf(
+            HealthRemediation.REPLACE_BREACHED,
+            HealthRemediation.RENEW_EXPIRED,
+            HealthRemediation.SWITCH_TO_HTTPS,
+            HealthRemediation.ENABLE_TWO_FACTOR,
+        ).map { HealthActionItem(id, it) }
+        val state = HealthViewModel.HealthState(actionItems = findings)
+        assertTrue(state.hasIssues)
+        assertEquals(findings.size, state.warningIssues)
+    }
+
+    @Test
+    fun ordinaryRefreshNeverReusesConsentFromAnOnlineScan() = runTest(dispatcher) {
+        val repository = FakeCredentialRepository().apply { setupCredentials(TestData.loginCredential()) }
+        var requests = 0
+        val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher, breachSource = {
+            requests++
+            false
+        })
+        viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
+        advanceUntilIdle()
+        assertEquals(0, requests)
+        viewModel.onEvent(HealthViewModel.HealthEvent.OnCheckBreaches)
+        advanceUntilIdle()
+        assertEquals(1, requests)
+        viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
+        advanceUntilIdle()
+        assertEquals(1, requests)
+    }
+
+    @Test
     fun `lock during dispatched analysis wipes caller inputs`() = runTest(dispatcher) {
         val queued = mutableListOf<Runnable>()
         val analysis = object : CoroutineDispatcher() {
@@ -93,6 +126,10 @@ class HealthViewModelSensitiveCleanupTest {
     fun `locked and storage failures use distinct messages`() = runTest(dispatcher) {
         val repository = FakeCredentialRepository()
         val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
+        repository.setupCredentials(TestData.loginCredential())
+        viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.credentials.isNotEmpty())
         for ((message, resource) in listOf(
             "Vault not unlocked" to Res.string.error_health_scan_locked,
             "Database is locked" to Res.string.error_health_scan,
@@ -102,6 +139,9 @@ class HealthViewModelSensitiveCleanupTest {
             viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
             runCurrent()
             assertEquals(uiText(resource), viewModel.state.value.errorMessage)
+            assertTrue(viewModel.state.value.credentials.isEmpty())
+            assertTrue(viewModel.state.value.actionItems.isEmpty())
+            assertNull(viewModel.state.value.lastScanAt)
         }
     }
 

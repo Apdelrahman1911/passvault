@@ -11,6 +11,8 @@ import com.passvault.desktop.security.biometric.DesktopBiometricRuntime
 import com.passvault.desktop.backup.DesktopBackupFileStore
 import com.passvault.desktop.attachment.DesktopAttachmentFileStore
 import com.passvault.desktop.settings.DesktopAppSettingsStore
+import com.passvault.core.domain.repository.VaultRepository
+import com.passvault.desktop.DesktopDeveloperToolsHost
 import com.passvault.desktop.AppInfo
 import com.passvault.desktop.tray.DesktopSystemTray
 import com.passvault.feature.backup.BackupFileStore
@@ -25,7 +27,11 @@ import java.util.prefs.Preferences
  */
 val desktopModule = module {
     includes(providerModule)
-    single { com.passvault.desktop.provider.DesktopBrowserProvider(get(), get(), get()) }
+    single {
+        DesktopDeveloperToolsHost(get<VaultRepository>().getSessionState(), get())
+    }
+    single { com.passvault.desktop.provider.DesktopBrokerSessions(get()) }
+    single { com.passvault.desktop.provider.DesktopBrowserProvider(get(), get(), get(), get()) }
 
     // Shared database creation accepts an opaque platform value.
     single<Any> { Unit }

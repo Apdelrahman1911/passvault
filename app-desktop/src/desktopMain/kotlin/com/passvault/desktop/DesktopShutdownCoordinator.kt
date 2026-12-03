@@ -79,6 +79,11 @@ internal class DesktopShutdownCoordinator(
     private fun beginShutdown(): Boolean {
         if (!requested.compareAndSet(false, true)) return false
         try {
+            operations.closeDeveloperTools()
+        } catch (_: Exception) {
+            failures.incrementAndGet()
+        }
+        try {
             operations.cancelBiometricPrompt()
         } catch (_: Exception) {
             failures.incrementAndGet()
@@ -145,6 +150,7 @@ internal data class DesktopShutdownOperations(
     val purgeAttachmentPreviews: suspend () -> Unit,
     val closeBiometricHost: () -> Unit,
     val closeDatabase: suspend () -> Unit,
+    val closeDeveloperTools: () -> Unit,
 )
 
 internal data class DesktopShutdownReport(
@@ -161,6 +167,7 @@ internal fun createDesktopShutdownCoordinator(koin: Koin): DesktopShutdownCoordi
     return DesktopShutdownCoordinator(
         scope = koin.get(),
         operations = DesktopShutdownOperations(
+            closeDeveloperTools = koin.get<DesktopDeveloperToolsHost>()::close,
             cancelBiometricPrompt = biometricHost::cancelActive,
             lockVault = { lockVaultForShutdown(vaultRepository) },
             clearClipboard = { clearClipboardForShutdown(clipboardService) },

@@ -7,6 +7,22 @@ export function validRp(origin: string, rp: string) {
     const host = new URL(verified).hostname
     return host === rp || host.endsWith('.' + rp)
 }
+function validChallenge(value: unknown): boolean {
+    if (
+        typeof value !== 'string' ||
+        value.length < 22 ||
+        value.length > 1366 ||
+        !/^[A-Za-z0-9_-]+$/.test(value)
+    )
+        return false
+    try {
+        const encoded = value.replace(/-/g, '+').replace(/_/g, '/')
+        const bytes = atob(encoded)
+        return bytes.length >= 16 && bytes.length <= 1024 && btoa(bytes).replace(/=+$/, '') === encoded
+    } catch {
+        return false
+    }
+}
 type ProxyAPI = Partial<
     Record<'attach' | 'detach' | 'completeCreateRequest' | 'completeGetRequest', unknown>
 > & {
@@ -49,11 +65,6 @@ export function brokerCeremony(request: Ceremony, enabled: boolean, api: ProxyAP
         throw Error('Invalid request')
     const options = JSON.parse(request.requestDetailsJson)
     const rp = (request.type === 'create' ? options.rp?.id : options.rpId) ?? new URL(request.origin).hostname
-    if (
-        rp !== request.rpId ||
-        typeof options.challenge !== 'string' ||
-        !/^[A-Za-z0-9_-]+$/.test(options.challenge)
-    )
-        throw Error('Unbound request')
+    if (rp !== request.rpId || !validChallenge(options.challenge)) throw Error('Unbound request')
     return { ...request, origin: canonicalOrigin(request.origin), verb: 'ceremony' }
 }

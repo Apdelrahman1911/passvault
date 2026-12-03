@@ -28,7 +28,7 @@ class DesktopWindowBoundsRestorationTest {
     @Test
     fun `falls back to primary monitor when previously saved monitor is disconnected`() {
         val restored = resolveRestoredWindowBounds(3000, 200, 1200, 800, listOf(primary))
-        assertEquals(1920 - 80, restored.x)
+        assertEquals(1920 - 1200, restored.x)
         assertEquals(200, restored.y)
         assertEquals(1200, restored.width)
         assertEquals(800, restored.height)

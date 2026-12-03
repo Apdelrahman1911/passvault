@@ -4,7 +4,7 @@ import com.passvault.core.security.EntrySensitiveStateOwner
 import com.passvault.core.security.VaultUiSecurityCoordinator
 
 enum class SensitiveAction {
-    PLAINTEXT_EXPORT, RECOVERY_EXPORT, ROTATE, EMERGENCY_ENROLL, EMERGENCY_APPROVE, HARDWARE_CHANGE,
+    PLAINTEXT_EXPORT, RECOVERY_EXPORT, ROTATE, EMERGENCY_ENROLL, EMERGENCY_APPROVE, HARDWARE_CHANGE, EMERGENCY_REVOKE,
 }
 
 /** Per-session broker. The composition root supplies a trusted fresh-authentication ceremony. */

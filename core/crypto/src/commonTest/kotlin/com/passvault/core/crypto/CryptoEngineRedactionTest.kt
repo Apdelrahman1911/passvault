@@ -7,6 +7,12 @@ import kotlin.test.assertTrue
 class CryptoEngineRedactionTest {
 
     @Test
+    fun `generation options redact caller supplied character rules`() {
+        val options = PasswordGenerationOptions(requiredSets = listOf("private rule"), forbidden = "private value")
+        assertFalse("private" in options.toString())
+    }
+
+    @Test
     fun `crypto key containers redact sensitive bytes in toString`() {
         val keySentinel = byteArrayOf(0x41, 0x42, 0x43, 0x44)
         val saltSentinel = byteArrayOf(0x51, 0x52, 0x53, 0x54)

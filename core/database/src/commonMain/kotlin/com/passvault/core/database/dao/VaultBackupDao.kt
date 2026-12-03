@@ -155,9 +155,12 @@ interface VaultBackupDao {
         limit: Int,
     ): List<PasswordHistoryRecordEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM passkey_records)")
+    suspend fun hasPasskeys(): Boolean
+
     @Transaction
     suspend fun readSnapshot(): VaultBackupEntities {
-        check(!hasItemEnvelopes()) { "Vault requires backup format 3" }
+        check(!hasItemEnvelopes() && !hasPasskeys()) { "Vault requires backup format 3" }
         return VaultBackupEntities(
             metadata = getVaultMetadata()
                 ?: error("Vault metadata is missing"),
@@ -191,6 +194,9 @@ interface VaultBackupDao {
 
     @Query("DELETE FROM tag_records")
     suspend fun deleteTags()
+
+    @Query("DELETE FROM passkey_records")
+    suspend fun deletePasskeys()
 
     @Query("DELETE FROM vault_metadata")
     suspend fun deleteVaultMetadata()
@@ -239,6 +245,7 @@ interface VaultBackupDao {
         deleteCredentials()
         deleteFolders()
         deleteTags()
+        deletePasskeys()
         deleteVaultMetadata()
         deleteMigrationState()
         deleteCurrentVersionInfo()

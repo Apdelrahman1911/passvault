@@ -19,6 +19,15 @@ internal enum class WidgetAction(val wireName: String) {
     ACTION_QUICK_GENERATOR("com.passvault.widget.GENERATOR"),
     ACTION_LOCK_VAULT("com.passvault.widget.LOCK");
 
+    fun navigationPath(state: VaultSessionState): String? {
+        if (state !is VaultSessionState.Unlocked) return null
+        return when (this) {
+            ACTION_QUICK_SEARCH -> "search"
+            ACTION_QUICK_GENERATOR -> "generator"
+            ACTION_LOCK_VAULT -> null
+        }
+    }
+
     companion object {
         const val EXTRA = "com.passvault.widget.ACTION"
 

@@ -9,6 +9,8 @@ import java.net.URI
 import java.util.UUID
 
 internal data class Target(val value: String, val native: Boolean) {
+    override fun toString() = "Target([REDACTED])"
+
     fun matches(record: Credential): Boolean = if (native) {
         record.customFields.any { field ->
             field.name == NATIVE_BINDING && field.value.withExposed { it.contentEquals(value.toCharArray()) }
@@ -38,8 +40,13 @@ internal data class Target(val value: String, val native: Boolean) {
 
 internal data class ProviderContext(
     val target: Target, val client: String, val document: String, val generation: String,
-)
-internal data class Candidate(val handle: String, val title: String, val maskedUser: String, val favorite: Boolean)
+) {
+    override fun toString() = "ProviderContext([REDACTED])"
+}
+
+internal data class Candidate(val handle: String, val title: String, val maskedUser: String, val favorite: Boolean) {
+    override fun toString() = "Candidate([REDACTED])"
+}
 internal enum class RequestedField { USERNAME, EMAIL, PASSWORD, OTP }
 internal class Resolved(
     val values: Map<RequestedField, CharArray>, val expiresAt: Long?, val updateHandle: String,

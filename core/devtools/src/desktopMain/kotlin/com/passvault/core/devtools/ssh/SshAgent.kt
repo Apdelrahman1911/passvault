@@ -33,9 +33,20 @@ private fun DataInputStream.field(): ByteArray {
 
 enum class KeyPolicy { ALWAYS_CONFIRM, SESSION_ALLOW, LOCKED_DENY }
 
-class AgentKey(publicKey: EdECPublicKey, val privateKey: PrivateKey, val comment: String, val policy: KeyPolicy) {
+class AgentKey(
+    publicKey: EdECPublicKey,
+    private val privateKey: PrivateKey,
+    val comment: String,
+    val policy: KeyPolicy,
+) {
     init {
         require(publicKey.params.name == "Ed25519" && comment.length <= 256 && comment.all { it in ' '..'~' })
+    }
+
+    internal fun sign(challenge: ByteArray): ByteArray = Signature.getInstance("Ed25519").run {
+        initSign(privateKey)
+        update(challenge)
+        sign()
     }
 
     internal val blob = wire {
@@ -112,12 +123,9 @@ class SshAgent(
         return synchronized(this) {
             require(!locked && revision == epoch)
             if (key.policy == KeyPolicy.SESSION_ALLOW) allowed.add(key)
-            val signer = Signature.getInstance("Ed25519")
-            signer.initSign(key.privateKey)
-            signer.update(challenge)
             wire {
                 writeByte(14)
-                field(wire { field(algorithm); field(signer.sign()) })
+                field(wire { field(algorithm); field(key.sign(challenge)) })
             }
         }
     }

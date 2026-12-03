@@ -442,22 +442,38 @@ gradle.projectsEvaluated {
     scopeSpecifications.forEach { (scopeName, projectPath, configurationName) ->
         val targetProject = project(projectPath)
         val configuration = targetProject.configurations.getByName(configurationName)
-        val resolvedArtifacts = configuration.incoming.artifactView {
-            componentFilter { identifier -> identifier is ModuleComponentIdentifier }
-        }.artifacts.resolvedArtifacts
+        val configurationsToInventory = buildList {
+            add(configuration)
+            if (scopeName == "desktop") {
+                add(project(":app-cli").configurations.getByName("runtimeClasspath"))
+            }
+            // These libraries can be built independently of the shared application graph.
+            val expansionLibraries = listOf(":core:interchange", ":core:passkeys", ":core:sync")
+            val libraryGraph = configuration.copyRecursive()
+            expansionLibraries.forEach { path ->
+                libraryGraph.dependencies.add(targetProject.dependencies.project(mapOf("path" to path)))
+            }
+            if (scopeName != "iosArm64") {
+                libraryGraph.dependencies.add(targetProject.dependencies.project(mapOf("path" to ":core:devtools")))
+            }
+            add(libraryGraph)
+        }
         val taskName = "generate${scopeName.replaceFirstChar(Char::uppercaseChar)}ThirdPartyDependencyInventory"
         val scopeTask = targetProject.tasks.register<GenerateThirdPartyDependencyScopeTask>(taskName) {
             group = "reporting"
             description = "Resolves the $scopeName production dependency inventory"
             scope.set(scopeName)
-            coordinates.set(
-                resolvedArtifacts.map { artifacts ->
-                    artifacts.map { artifact ->
+            configurationsToInventory.forEach { dependencyGraph ->
+                val artifacts = dependencyGraph.incoming.artifactView {
+                    componentFilter { identifier -> identifier is ModuleComponentIdentifier }
+                }.artifacts.resolvedArtifacts
+                coordinates.addAll(artifacts.map { resolved ->
+                    resolved.map { artifact ->
                         val identifier = artifact.id.componentIdentifier as ModuleComponentIdentifier
                         "${identifier.group}:${identifier.module}:${identifier.version}"
                     }
-                },
-            )
+                })
+            }
             outputFile.set(
                 targetProject.layout.buildDirectory.file(
                     "reports/legal/$scopeName-production-dependencies.lock",
@@ -529,14 +545,19 @@ tasks.register("test") {
 }
 
 val sharedTestPaths = listOf(
+    ":app-cli:test",
     ":app-desktop:desktopTest",
     ":core:crypto:desktopTest",
     ":core:database:desktopTest",
     ":core:designsystem:desktopTest",
+    ":core:devtools:desktopTest",
     ":core:domain:desktopTest",
     ":core:navigation:jvmTest",
+    ":core:interchange:desktopTest",
     ":core:otp:desktopTest",
+    ":core:passkeys:desktopTest",
     ":core:security:desktopTest",
+    ":core:sync:desktopTest",
     ":core:testing:desktopTest",
     ":feature:backup:desktopTest",
     ":feature:credential:desktopTest",
@@ -554,10 +575,14 @@ val androidHostTestPaths = listOf(
     ":core:crypto:testAndroidHostTest",
     ":core:database:testAndroidHostTest",
     ":core:designsystem:testAndroidHostTest",
+    ":core:devtools:testAndroidHostTest",
     ":core:domain:testAndroidHostTest",
     ":core:navigation:testAndroidHostTest",
+    ":core:interchange:testAndroidHostTest",
     ":core:otp:testAndroidHostTest",
+    ":core:passkeys:testAndroidHostTest",
     ":core:security:testAndroidHostTest",
+    ":core:sync:testAndroidHostTest",
     ":core:testing:testAndroidHostTest",
     ":feature:backup:testAndroidHostTest",
     ":feature:credential:testAndroidHostTest",

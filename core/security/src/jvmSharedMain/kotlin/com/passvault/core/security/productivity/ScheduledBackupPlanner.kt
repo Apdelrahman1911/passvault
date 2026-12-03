@@ -3,7 +3,9 @@ package com.passvault.core.security.productivity
 import java.io.InputStream
 import java.security.MessageDigest
 
-data class VerifiedSnapshot(val id: String, val created: Long)
+data class VerifiedSnapshot(val id: String, val created: Long) {
+    override fun toString() = "VerifiedSnapshot([REDACTED])"
+}
 
 class ScheduledBackupPlanner(
     private val retentionDays: Int,

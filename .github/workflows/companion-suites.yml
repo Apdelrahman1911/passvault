@@ -1,12 +1,6 @@
 name: Companion suites
 on:
   pull_request:
-    paths:
-      - 'browser-extension/**'
-      - 'app-desktop/native-messaging/**'
-      - 'sync-server/**'
-      - 'test-fixtures/**'
-      - '.github/workflows/companion-suites.yml'
   workflow_dispatch:
 
 permissions:
@@ -21,9 +15,14 @@ jobs:
         working-directory: browser-extension
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.20.0
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - run: npm run test:chrome
       - run: npm run package
   native-messaging:
     runs-on: ubuntu-24.04
@@ -33,6 +32,11 @@ jobs:
         working-directory: app-desktop/native-messaging
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.20.0
       - run: node --test test/*.test.mjs
       - run: bash -n installer/install.sh
       - run: bash -n launcher/passvault-native-host
@@ -44,6 +48,11 @@ jobs:
         working-directory: sync-server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.20.0
       - run: npm test
       - run: bash -n ops/backup.sh
       - run: bash -n ops/upgrade.sh
@@ -55,4 +64,7 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: python3 -m unittest discover -s test-fixtures -p "test_*.py" -v
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y python3-cryptography libsodium23 libgcrypt20 libpsl5t64
+      - run: /usr/bin/python3 -m unittest discover -s test-fixtures -p "test_*.py" -v

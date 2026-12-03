@@ -50,11 +50,12 @@ class LocalApiTest {
                 body: String = """{"vaultId":"vault"}""",
                 nonce: String = UUID.randomUUID().toString().replace("-", ""),
                 time: Long = now,
+                signingKey: java.security.PrivateKey = key.private,
             ): HttpResponse<String> {
                 val proof = ApiProof("broker", "client", token)
                 val msg = proof.message("POST", path, nonce, time.toString(), body.toByteArray())
                 val signature = Signature.getInstance("Ed25519")
-                signature.initSign(key.private)
+                signature.initSign(signingKey)
                 signature.update(msg)
                 val request = HttpRequest.newBuilder(url.resolve(path))
                     .header("Authorization", "Bearer $token")
@@ -65,6 +66,8 @@ class LocalApiTest {
                     .POST(HttpRequest.BodyPublishers.ofString(body)).build()
                 return client.send(request, HttpResponse.BodyHandlers.ofString())
             }
+            val other = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+            assertEquals(401, request(signingKey = other.private).statusCode())
             val nonce = "12".repeat(16)
             assertEquals(200, request(nonce = nonce).statusCode())
             assertEquals(401, request(nonce = nonce).statusCode())

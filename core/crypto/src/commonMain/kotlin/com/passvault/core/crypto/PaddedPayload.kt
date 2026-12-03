@@ -10,6 +10,7 @@ package com.passvault.core.crypto
 object PaddedPayload {
     private const val HEADER_BYTES = 8
     private const val MIN_BUCKET_BYTES = 32
+    private const val LARGEST_BUCKET_BYTES = 1 shl 30
     private val MAGIC = byteArrayOf(0x50, 0x56, 0x50, 0x01)
     private val AAD_DOMAIN = "passvault:padded-payload:v1\u0000".encodeToByteArray()
 
@@ -37,9 +38,10 @@ object PaddedPayload {
         maxPlaintextBytes: Int,
     ): Result<EncryptedData> {
         val encoded = encode(plaintext, maxPlaintextBytes)
-        val versionedAssociatedData = versionedAssociatedData(associatedData)
+        var paddedAad: ByteArray? = null
         return try {
-            val result = cryptoEngine.encrypt(encoded, key, versionedAssociatedData)
+            paddedAad = versionedAssociatedData(associatedData)
+            val result = cryptoEngine.encrypt(encoded, key, paddedAad)
             val encrypted = result.getOrNull() ?: return result
             try {
                 val paddedCiphertext = CryptoEnvelope.markPadded(encrypted.ciphertext)
@@ -57,7 +59,7 @@ object PaddedPayload {
             }
         } finally {
             cryptoEngine.secureWipe(encoded)
-            cryptoEngine.secureWipe(versionedAssociatedData)
+            paddedAad?.let(cryptoEngine::secureWipe)
         }
     }
 
@@ -72,6 +74,15 @@ object PaddedPayload {
         maxPlaintextBytes: Int,
     ): Result<ByteArray> {
         val isPadded = CryptoEnvelope.isPaddedPayload(storedCiphertext)
+        if (maxPlaintextBytes < 0) return Result.failure(IllegalArgumentException("Invalid plaintext limit"))
+        val maximumBodySize = if (isPadded) {
+            maximumEncodedSize(maxPlaintextBytes.coerceAtMost(LARGEST_BUCKET_BYTES - HEADER_BYTES))
+        } else {
+            maxPlaintextBytes
+        }
+        if (!CryptoEnvelope.fitsBodyLimit(storedCiphertext, maximumBodySize)) {
+            return Result.failure(IllegalArgumentException("Encrypted payload exceeds the supported limit"))
+        }
         val normalized = CryptoEnvelope.normalize(storedCiphertext)
         val versionedAssociatedData = if (isPadded) versionedAssociatedData(associatedData) else associatedData
         try {
@@ -112,7 +123,8 @@ object PaddedPayload {
         require(encoded.size >= MIN_BUCKET_BYTES && encoded.size.isPowerOfTwo()) {
             "Padded payload has a non-canonical bucket size"
         }
-        require(encoded.size <= maximumEncodedSize(maxPlaintextBytes)) {
+        val boundedMax = maxPlaintextBytes.coerceAtMost(LARGEST_BUCKET_BYTES - HEADER_BYTES)
+        require(encoded.size <= maximumEncodedSize(boundedMax)) {
             "Padded payload exceeds the supported limit"
         }
         val plaintextSize = encoded.readInt(HEADER_BYTES - Int.SIZE_BYTES)
@@ -129,7 +141,10 @@ object PaddedPayload {
     }
 
     private fun versionedAssociatedData(associatedData: ByteArray?): ByteArray =
-        AAD_DOMAIN + (associatedData ?: ByteArray(0))
+        if (associatedData == null) AAD_DOMAIN.copyOf() else {
+            require(associatedData.size <= Int.MAX_VALUE - AAD_DOMAIN.size) { "Associated data is too large" }
+            AAD_DOMAIN + associatedData
+        }
 
     private fun bucketSize(requiredBytes: Long): Int {
         require(requiredBytes in 0..Int.MAX_VALUE.toLong()) { "Padded payload is too large" }

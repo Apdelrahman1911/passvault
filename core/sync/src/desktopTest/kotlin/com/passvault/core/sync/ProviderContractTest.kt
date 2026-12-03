@@ -4,6 +4,7 @@ import com.passvault.core.sync.transport.CloudKitAsset
 import com.passvault.core.sync.transport.CloudKitPage
 import com.passvault.core.sync.transport.CloudKitZoneBridge
 import com.passvault.core.sync.transport.DropboxSyncTransport
+import com.passvault.core.sync.transport.GoogleDriveSyncTransport
 import com.passvault.core.sync.transport.ICloudSyncTransport
 import com.passvault.core.sync.transport.ProviderAccessToken
 import com.passvault.core.sync.transport.SyncRequest
@@ -36,6 +37,23 @@ class ProviderContractTest {
         assertNull(transport.putManifest("bob", byteArrayOf(43), "abc"))
         assertFails { transport.putManifest("bob", byteArrayOf(44), "abc") }
         Unit
+    }
+
+    @Test fun driveDeletesOnlyObjectsMatchingTheRequestedName() = runTest {
+        val id = byteArrayOf(1).digest()
+        val deleted = mutableListOf<String>()
+        val drive = GoogleDriveSyncTransport("vault", ProviderAccessToken { "test" }, { req ->
+            assertEquals("Bearer test", req.headers["Authorization"])
+            if (req.method == "DELETE") {
+                deleted += req.url
+                SyncResponse(204, null, byteArrayOf())
+            } else {
+                val listing = """{"files":[{"name":"vault_obj_$id","id":"object"},{"name":"head","id":"head"}]}"""
+                SyncResponse(200, null, listing.encodeToByteArray())
+            }
+        }, { "head" })
+        drive.deleteObject(id)
+        assertEquals(listOf("https://www.googleapis.com/drive/v3/files/object"), deleted)
     }
 
     @Test fun webDavProbesRealCasAndReadsDavMultistatus() = runTest {

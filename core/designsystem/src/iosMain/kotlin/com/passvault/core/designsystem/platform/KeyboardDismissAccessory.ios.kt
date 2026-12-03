@@ -1,5 +1,8 @@
 package com.passvault.core.designsystem.platform
 
+import com.passvault.core.designsystem.tokens.LocalReducedMotion
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,8 +40,8 @@ actual fun KeyboardDismissButton(modifier: Modifier) {
         modifier = modifier
             .windowInsetsPadding(WindowInsets.ime)
             .padding(end = 16.dp, bottom = 12.dp),
-        enter = fadeIn() + scaleIn(initialScale = 0.92f),
-        exit = fadeOut() + scaleOut(targetScale = 0.92f),
+        enter = if (LocalReducedMotion.current) EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.92f),
+        exit = if (LocalReducedMotion.current) ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.92f),
     ) {
         Surface(
             onClick = {
@@ -46,7 +49,7 @@ actual fun KeyboardDismissButton(modifier: Modifier) {
                 keyboardController?.hide()
             },
             shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.primary,
             border = BorderStroke(
                 width = 1.dp,
@@ -54,8 +57,7 @@ actual fun KeyboardDismissButton(modifier: Modifier) {
             ),
             tonalElevation = 4.dp,
             shadowElevation = 6.dp,
-            modifier = Modifier
-//                .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp),
+            modifier = Modifier.defaultMinSize(minWidth = 64.dp, minHeight = 48.dp),
         ) {
             Text(
                 text = stringResource(Res.string.ui_done),

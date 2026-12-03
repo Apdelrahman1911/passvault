@@ -111,6 +111,10 @@ class GeneratorViewModelTest {
 
         assertEquals("🔐".repeat(4), viewModel.state.value.wordSeparator)
         assertTrue(viewModel.state.value.generatedPassword.contains("🔐".repeat(4)))
+        assertTrue("🔐" !in GeneratorViewModel.GeneratorEvent.OnWordSeparatorChanged("🔐").toString())
+        viewModel.clearForLock()
+        assertEquals("-", viewModel.state.value.wordSeparator)
+        assertEquals("", viewModel.state.value.generatedPassword)
     }
 
     @Test

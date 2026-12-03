@@ -1,63 +1,34 @@
-# PassVault Secure Local API & Optional MCP Server Specification
+# Local API and MCP protocol
 
-> **Default state:** Both the **MCP Server** and the **Secure Local API** ship **DISABLED by default** on fresh installations and after backup restores. Enabling one never enables the other. Both are strictly local-only interfaces governed by the PassVault desktop broker and revoked immediately on vault lock.
+The two services require independent activation by a trusted desktop broker. Both default to disabled. The broker owns client enrollment, lifecycle events and the callbacks that approve and execute operations. The audit trail records the protocol, time and outcome in a keyed hash chain. Durable storage requires a broker-supplied append function and key.
 
----
+## MCP over stdio
 
-## 1. Threat Model & Non-Negotiable Security Guarantees
+The broker supplies the authenticated client identity when it creates the service. Newline-delimited JSON-RPC requests are bounded to 64 KiB with at most eight nesting levels. Initialize the channel with `initialize`, discover granted names with `tools/list`, and invoke a tool with `tools/call`. The call parameters contain exactly `name` and `arguments`. Each tool accepts exactly two string arguments, `vault` and `item`.
 
-- **Untrusted AI & Client Inputs:** Every MCP prompt, tool argument, item label, imported field, and HTTP request body is treated as untrusted input. Model text can never grant consent, widen scope, or construct shell commands.
-- **No Unrestricted Vault Access:** Default-deny ACLs are keyed by `(clientId, vaultId, itemId, operation)` with optional field restrictions, destination constraints, absolute expiration, and use budgets. Wildcard future-item grants are prohibited.
-- **Operation Execution Over Raw Secret Disclosure:** Prefer executing an authorized action on behalf of a client (e.g., signing an SSH challenge, running a pre-enrolled runtime profile with injected environment variables, or saving a newly generated password) rather than returning plaintext secret values.
-- **Immediate Lock & Revocation Propagation:** Transitioning to `Locking` / `Locked`, system sleep, user logout, vault switch, or client revocation immediately revokes active capability tokens, cancels pending approval prompts, closes listeners/channels, and wipes transient buffers.
-- **Tamper-Evident Redacted Audit Log:** Every registration, discovery, tool call, API request, denial, parser rejection, and error is logged with opaque IDs, timestamps, and outcomes — never secret values, request bodies, headers, proofs, search terms, or signatures.
+| Granted tool | Successful text result |
+|---|---|
+| `list_redacted_metadata` | The single authorized opaque item ID |
+| `run_with_secret`, `sign_ssh`, `generate_totp_or_password` | `completed` after broker approval and execution |
 
----
+The allowlist checks the client, vault, item and operation together. Callers cannot supply shell commands, prompts or destinations. Each client sharing a policy instance has rolling budgets of 30 requests per minute, five sensitive operations per minute, ten distinct items per ten minutes and one pending approval. Approval expires after 60 seconds and the grant is checked again after approval. Reuse the same policy across channels to retain the budgets. Revoking it denies subsequent calls.
 
-## 2. Optional MCP Server (Local Stdio Only)
+## Local HTTPS API
 
-- **Transport:** Local stdio newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`). Zero automatic discovery, zero open network ports.
-- **Client Enrollment:** Client generates an Ed25519 signing key in OS-protected storage and registers its public key via PassVault's trusted UI with fingerprint confirmation.
-- **Allowed Tools:**
-  1. `list_redacted_metadata(vaultId, cursor?)` — returns at most 20 ACL-permitted opaque item IDs & types (labels require separate scope; zero secrets).
-  2. `run_with_secret(operationId, parameters)` — runs one pre-enrolled fixed operation profile after human confirmation; returns broker status only (never raw child stdout/stderr).
-  3. `sign_ssh(keyId, context, challenge)` — returns SSH signature only after trusted confirmation and destination/policy verification; private key never leaves broker.
-  4. `generate_totp_or_password(targetId, destinationOperationId)` — delivers directly to an authorized sink or saves a newly generated password after confirmation; returns receipt only.
-- **Anti-Bulk & Rate Limits:** Max 30 requests/min per client, 5 sensitive ops/min, 10 distinct items per 10 minutes, 1 outstanding approval prompt, 60-second single-use approval hash bound to canonical args/revision/session, and persistent rolling budgets across reconnects.
+The broker supplies a TLS context and selects literal loopback address `127.0.0.1` or `::1`. The listener chooses a port. The client must authenticate the broker certificate. The service checks the loopback peer and Host header and rejects query strings, browser Origin, cookies, forwarding and content-encoding headers. POST requests require JSON and bodies are limited to 64 KiB. Responses specify `Cache-Control: no-store`.
 
----
+1. Register an Ed25519 public key, client ID, vault ID and up to 20 opaque item IDs with the broker.
+2. POST `{"clientId":"…"}` to `/v1/challenges`. The response includes `challengeId`, `nonce` and `expiresAt`. Challenges expire after 30 seconds and issuance is limited to ten per minute per listener.
+3. POST `clientId`, `challengeId` and a base64url Ed25519 `signature` to `/v1/sessions`. Sign the ordered strings `pv-session-v1`, challenge ID, nonce, client ID, broker ID and `pv-api-v1`. Each string is UTF-8 with a four-byte big-endian byte-length prefix. Successful enrollment returns a five-minute bearer token and expiry. Each challenge can be used once.
+4. Send the token in `Authorization: Bearer <token>`. Include `X-PV-Nonce` (32 lowercase hex digits), `X-PV-Time` (epoch seconds within 30 seconds of broker time) and `X-PV-Proof` (base64url Ed25519 signature). Use the same length-prefix encoding for `pv-api-v1`, broker ID, client ID, lowercase hex SHA-256 of the token, HTTP method, raw path, nonce, timestamp and lowercase hex SHA-256 of the exact body bytes. The broker consumes each accepted nonce within the proof validity window. A per-client bucket holds 30 requests and refills at one every two seconds.
 
-## 3. Optional Secure Local HTTP API (`v1`)
+| Route | Request | Response |
+|---|---|---|
+| POST /v1/metadata | `vaultId` | Enrolled item IDs in `items` |
+| POST /v1/operations | `vaultId`, `operation`, `itemId`, `parameters` | 202 with `requestId` and `expiresAt` |
+| POST /v1/results | `requestId` | 202 pending, 200 completed, or 403 denied |
+| DELETE /v1/session | Empty body | 204 and session revocation |
 
-### Transport Binding
-- Disabled by default. User explicitly selects a private owner-only Unix domain socket (`0600`), owner-only Windows Named Pipe (current logon SID DACL), or loopback-only `127.0.0.1` with TLS pinned during local enrollment.
-- Rejects non-loopback peers, browser `Origin` headers, CORS, cookies, `X-Forwarded-*` headers, redirects, and compressed bodies. All responses set `Cache-Control: no-store`.
+Operations require a broker-enrolled profile matching the client and target and fresh approval. Parameters carry a UUID `operationId`. Only `read_field` accepts and requires `fieldId`, restricted to `password` or `api_token`. A successful read or signature can return a value. Other operations return status only. Results are session-bound, single-use and available for at most 30 seconds after completion. The broker's lock method clears enrollments, sessions and pending operations and stops the listener.
 
-### Authentication & Replay Protection
-1. **Challenge:** `POST /v1/challenges` `{ "clientId": "<uuid>" }` → `200` `{ "challengeId", "nonce" (32 random bytes), "expiresAt" (+30s) }` (single-use; max 10/min/profile).
-2. **Session:** `POST /v1/sessions` `{ "clientId", "challengeId", "signature" }` (Ed25519 proof over domain `"pv-session-v1"`, challengeId, nonce, clientId, brokerId, audience) → `200` `{ "token", "expiresAt" (<= 5 min) }`.
-3. **Per-Request Proof Headers:**
-   - `Authorization: Bearer <token>`
-   - `X-PV-Nonce: <128-bit random hex/base64url>` (atomically consumed per client for replay window)
-   - `X-PV-Time: <unix epoch seconds>` (must be within ±30 seconds)
-   - `X-PV-Proof: <base64url Ed25519 signature over length-prefixed ["pv-api-v1", brokerId, clientId, sha256(token), method, path, nonce, time, sha256(body)]>`
-
-### Endpoints (`application/json`, max 64 KiB body, max depth 8, strict schema — unknown/duplicate keys rejected)
-
-| Method & Route | Request Body | Response |
-| --- | --- | --- |
-| `POST /v1/metadata` | `{ "vaultId", "cursor"? }` | `200` `{ "items": [...], "nextCursor"? }` (redacted ACL-filtered page) |
-| `POST /v1/operations` | `{ "vaultId", "operation", "itemId", "parameters" }` | `202` `{ "requestId", "expiresAt" }` (`read_field` requires explicit field ACL + fresh human approval; forbids SSH private keys, OTP seeds, master/session material) |
-| `POST /v1/results` | `{ "requestId" }` | `202` pending or `200` single-use result (expires after 30s or lock) |
-| `DELETE /v1/session` | `{}` | `204` immediately revokes current session token |
-
-### Error Envelope & Status Codes
-Errors return `{ "code": "<enum>", "requestId": "<uuid>" }` with standard HTTP statuses:
-- `400` schema/validation error
-- `401` invalid proof, expired/revoked session, or replayed nonce
-- `403` scope/ACL denied
-- `404` missing or inaccessible resource
-- `409` revision or duplicate operation conflict
-- `413` body > 64 KiB
-- `429` rate/bulk budget exceeded
-- `503` vault locked or API disabled
+Errors return `{"code":"denied"}`. HTTP status distinguishes malformed input (400), invalid or replayed proofs (401), denied scope or operation (403), missing route/result (404), reused operation ID (409), oversized body (413), rate limit (429) and locked service (503).

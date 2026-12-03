@@ -182,12 +182,12 @@ class VaultBackupUnicodePaginationTest {
             }
             // The producer's Room connection and unlocked session are closed BEFORE copying its encrypted rows.
             // This is current production crypto in genuine exported schema1, not a historical application binary.
-            for (version in 2..5) {
+            for (version in 2..6) {
                 val file = Files.createDirectory(root.resolve("origin-$version")).resolve("synthetic.db")
                 copyEncryptedSeedIntoSchema(seedPath, file, version)
                 withHistoricalDatabase(file) { migrated ->
                     withPassword(MASTER_PASSWORD) { migrated.vault.unlock(it).getOrThrow() }
-                    assertEquals(6L, historicalFixtureVersion(migrated))
+                    assertEquals(7L, historicalFixtureVersion(migrated))
                     migrated.assertContents(ids, includeAttachments = false)
                     assertEquals(
                         canonicalHistoricalSnapshot(original),
@@ -198,7 +198,7 @@ class VaultBackupUnicodePaginationTest {
             copyEncryptedSeedIntoSchema(seedPath, originPath, 1)
             val created = withHistoricalDatabase(originPath) { migrated ->
                 withPassword(MASTER_PASSWORD) { migrated.vault.unlock(it).getOrThrow() }
-                assertEquals(6L, historicalFixtureVersion(migrated))
+                assertEquals(7L, historicalFixtureVersion(migrated))
                 migrated.assertContents(ids, includeAttachments = false)
                 assertEquals(canonicalHistoricalSnapshot(original),
                     canonicalHistoricalSnapshot(migrated.database.vaultBackupDao().readSnapshot()))
@@ -235,7 +235,7 @@ class VaultBackupUnicodePaginationTest {
             // A new Room instance and repository must recover the source key using only restored, persisted metadata.
             withHistoricalDatabase(targetPath) { reopened ->
                 withPassword(MASTER_PASSWORD) { reopened.vault.unlock(it).getOrThrow() }
-                assertEquals(6L, historicalFixtureVersion(reopened))
+                assertEquals(7L, historicalFixtureVersion(reopened))
                 reopened.assertContents(ids, includeAttachments = false)
                 val restored = reopened.database.vaultBackupDao().readSnapshot()
                 assertEquals(ids.size, restored.metadata.entryCount)

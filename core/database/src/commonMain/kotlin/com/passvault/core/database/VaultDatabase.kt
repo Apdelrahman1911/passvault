@@ -1,6 +1,8 @@
 package com.passvault.core.database
 
 import com.passvault.core.database.dao.ItemEnvelopeDao
+import com.passvault.core.database.dao.PasskeyDao
+import com.passvault.core.database.entity.PasskeyRecordEntity
 import androidx.room.ConstructedBy
 import androidx.room.Database
 import androidx.room.RoomDatabase
@@ -33,6 +35,7 @@ import kotlin.time.Instant
 @Database(
     entities = [
         VaultMetadataEntity::class,
+        PasskeyRecordEntity::class,
         CredentialRecordEntity::class,
         FolderRecordEntity::class,
         TagRecordEntity::class,
@@ -47,13 +50,14 @@ import kotlin.time.Instant
         CurrentVersionInfoEntity::class,
         CorruptionLogEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(VaultDatabaseConverters::class)
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class VaultDatabase : RoomDatabase() {
     abstract fun vaultMetadataDao(): VaultMetadataDao
+    abstract fun passkeyDao(): PasskeyDao
     abstract fun credentialDao(): CredentialDao
     abstract fun folderDao(): FolderDao
     abstract fun tagDao(): TagDao

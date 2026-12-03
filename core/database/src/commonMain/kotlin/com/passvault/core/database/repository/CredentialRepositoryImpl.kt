@@ -64,6 +64,7 @@ import kotlinx.serialization.json.Json
     "TooManyFunctions",
 ) // Keeping authenticated decoding, validation, and secret cleanup in one boundary limits plaintext ownership.
 class CredentialRepositoryImpl(
+    private val isSensitiveAccountWithHosts: (CredentialId, Set<String>) -> Boolean,
     private val credentialDao: CredentialDao,
     private val folderDao: FolderDao,
     private val tagDao: TagDao,
@@ -73,6 +74,22 @@ class CredentialRepositoryImpl(
     private val sessionManager: VaultSessionManager,
     private val attachmentLifecycleManager: AttachmentLifecycleManager = DatabaseOnlyAttachmentLifecycleManager,
 ) : CredentialRepository, CredentialTotpRepository {
+
+    constructor(
+        credentialDao: CredentialDao,
+        folderDao: FolderDao,
+        tagDao: TagDao,
+        attachmentDao: AttachmentDao,
+        passwordHistoryDao: PasswordHistoryDao,
+        cryptoEngine: CryptoEngine,
+        sessionManager: VaultSessionManager,
+        attachmentLifecycleManager: AttachmentLifecycleManager = DatabaseOnlyAttachmentLifecycleManager,
+        isSensitiveAccount: (CredentialId) -> Boolean = { false },
+    ) : this(
+        { id, _ -> isSensitiveAccount(id) },
+        credentialDao, folderDao, tagDao, attachmentDao, passwordHistoryDao, cryptoEngine,
+        sessionManager, attachmentLifecycleManager,
+    )
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -87,6 +104,7 @@ class CredentialRepositoryImpl(
         val usernameHint: String?,
         val emailHint: String?,
         val passwordHealth: SerializedPasswordHealth = SerializedPasswordHealth(),
+        val expiresAtEpochMillis: Long? = null,
     ) {
         override fun toString(): String = "SummaryPayload([REDACTED])"
     }
@@ -114,6 +132,7 @@ class CredentialRepositoryImpl(
      */
     @Serializable
     private data class HealthSecretPayload(
+        val totp: TotpPresence? = null,
         val urls: List<String> = emptyList(),
         val username: String? = null,
         val email: String? = null,
@@ -121,6 +140,11 @@ class CredentialRepositoryImpl(
         val passwordChangedAtEpochMillis: Long? = null,
     ) {
         override fun toString(): String = "HealthSecretPayload([REDACTED])"
+    }
+
+    @Serializable
+    private class TotpPresence {
+        override fun toString(): String = "TotpPresence([REDACTED])"
     }
 
     /** Narrow decoder for the all-accounts authenticator screen. */
@@ -414,6 +438,8 @@ class CredentialRepositoryImpl(
                     for (batch in entities.chunked(TAG_LOOKUP_BATCH_SIZE)) {
                         appendHealthBatch(batch, vek, inputs)
                     }
+                    appendExpiringSummaries(vek, inputs)
+                    appendTypedHealth(credentialDao, cryptoEngine, vek, inputs, isSensitiveAccountWithHosts)
                     rememberScan(owner, entities)
                     inputs
                 }
@@ -452,6 +478,27 @@ class CredentialRepositoryImpl(
             return result
         } finally {
             if (!returnedSuccessfully) lease?.clear()
+        }
+    }
+
+    private suspend fun appendExpiringSummaries(vek: ByteArray, inputs: MutableList<CredentialHealthInput>) {
+        var after = ""
+        while (true) {
+            val page = credentialDao.nonLoginHealthPage(after, TAG_LOOKUP_BATCH_SIZE)
+            if (page.isEmpty()) return
+            val tags = credentialDao.getTagCrossRefsForCredentials(page.map { it.id }).groupBy { it.credentialId }
+            for (row in page) {
+                val summary = decryptSummary(row, vek, tags[row.id].orEmpty().mapTo(mutableSetOf()) { TagId(it.tagId) })
+                val expiry = summary.expiresAt ?: continue
+                inputs += CredentialHealthInput(
+                    id = summary.id, type = summary.type, title = summary.title,
+                    username = null, email = null, password = null, isFavorite = summary.isFavorite,
+                    folderId = summary.folderId, tagIds = summary.tagIds, createdAt = summary.createdAt,
+                    updatedAt = summary.updatedAt, lastUsedAt = summary.lastUsedAt,
+                    passwordHealth = summary.passwordHealth, passwordChangedAt = null, expiresAt = expiry,
+                )
+            }
+            after = page.last().id
         }
     }
 
@@ -532,6 +579,7 @@ class CredentialRepositoryImpl(
                     if (firstScanSession != null) return@withUnlockedSession
                     error("Credential not found")
                 }
+                if (entity.type == "pv6:item") return@withUnlockedSession
                 val data = sessionData()
                 val version = data.version(id.value) to entity.updatedAt
                 val current = when {
@@ -770,6 +818,7 @@ class CredentialRepositoryImpl(
         usernameHint = username?.toStringUnsafe(),
         emailHint = email?.toStringUnsafe(),
         passwordHealth = passwordHealth.toSerialized(),
+        expiresAtEpochMillis = expiresAt?.toEpochMilliseconds(),
     )
 
     private fun Credential.toSecretPayload(passwordChangedAtEpochMillis: Long?): SecretPayload = SecretPayload(
@@ -929,6 +978,7 @@ class CredentialRepositoryImpl(
         lastUsedAt = entity.lastUsedAt?.let(Instant::fromEpochMilliseconds),
         passwordHealth = summary.passwordHealth.toDomain(),
         totp = totp,
+        expiresAt = summary.expiresAtEpochMillis?.let(Instant::fromEpochMilliseconds),
     )
 
     private suspend fun decryptPasswordState(
@@ -1001,9 +1051,14 @@ class CredentialRepositoryImpl(
                 password = password,
                 tagIds = tagIds,
                 passwordChangedAtEpochMillis = passwordChangedAt,
-            ).copy(insecureHttp = secret.urls.any { url ->
-                url.startsWith("http://", ignoreCase = true) && UrlValue(url).host() != null
-            }).also(::validateHealthInput)
+            ).copy(
+                insecureHttp = secret.urls.any(::isInsecureHttp),
+                expiresAt = summary.expiresAtEpochMillis?.let(Instant::fromEpochMilliseconds),
+                hasStoredTotp = secret.totp != null,
+                sensitiveAccountWithoutTwoFactor = isSensitiveAccountWithHosts(
+                    CredentialId(entity.id), secret.urls.mapNotNullTo(mutableSetOf(), ::healthUrlHost),
+                ) && secret.totp == null,
+            ).also(::validateHealthInput)
         } catch (error: Exception) {
             username?.clear()
             email?.clear()
@@ -1127,6 +1182,7 @@ class CredentialRepositoryImpl(
                 type = projection.type.toCredentialType(),
                 title = summary.title,
                 displayUsername = summary.usernameHint ?: summary.emailHint,
+                expiresAt = summary.expiresAtEpochMillis?.let(Instant::fromEpochMilliseconds),
                 isFavorite = projection.isFavorite,
                 folderId = projection.folderId?.let(::FolderId),
                 tagIds = tagIds,

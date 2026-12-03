@@ -19,7 +19,7 @@ class EmergencyEnvelope(val ephemeralKey: PublicKey, val wrapped: EncryptedData)
     override fun toString() = "EmergencyEnvelope([REDACTED])"
 }
 
-enum class GrantState { ENROLLED, REQUESTED, DENIED, RELEASED }
+enum class GrantState { ENROLLED, REQUESTED, DENIED, RELEASED, REVOKED }
 
 private class Grant(val recipient: PublicKey, val delayDays: Int) {
     var deadline = 0L
@@ -54,6 +54,14 @@ class EmergencyAccessService(
         grant.deadline = Math.addExact(monotonicMillis(), grant.delayDays * 86_400_000L)
         grant.state = GrantState.REQUESTED
         record(SecurityEvent.EMERGENCY_REQUEST, id)
+    }
+
+    suspend fun revoke(id: UUID) = mutex.withLock {
+        val grant = grants.getValue(id)
+        check(grant.state == GrantState.ENROLLED || grant.state == GrantState.REQUESTED)
+        gate.consume(SensitiveAction.EMERGENCY_REVOKE, id.toString())
+        grant.state = GrantState.REVOKED
+        record(SecurityEvent.REVOKE, id)
     }
 
     suspend fun deny(id: UUID) = mutex.withLock {

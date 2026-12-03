@@ -1,6 +1,11 @@
 package com.passvault.desktop.provider
 
+import com.passvault.core.domain.model.SessionId
+import com.passvault.core.domain.model.VaultSessionState
 import com.passvault.desktop.quickaccess.QuickAccessController
+import com.passvault.provider.Candidate
+import com.passvault.provider.ProviderContext
+import com.passvault.provider.Target
 import com.ionspin.kotlin.crypto.LibsodiumInitializer
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertContentEquals
@@ -36,13 +41,46 @@ class DesktopProviderBrokerTest {
     @Test
     fun lockedQuickAccessOnlyRestoresTheVaultWindow() {
         val events = mutableListOf<String>()
-        var unlocked = false
-        val controller = QuickAccessController({ events.add("restore") }, { unlocked }, { events.add("search") })
+        var session: VaultSessionState.Unlocked? = null
+        val controller = QuickAccessController(
+            { events.add("restore") },
+            { session },
+            { true },
+            { events.add("search") },
+        )
         controller.open()
         assertEquals(listOf("restore"), events)
-        unlocked = true
+        session = VaultSessionState.Unlocked(SessionId("s"))
         controller.open()
         assertEquals(listOf("restore", "restore", "search"), events)
+    }
+
+    @Test
+    fun quickAccessRequiresNativeFocusAndTheOriginalSession() {
+        val unlocked = VaultSessionState.Unlocked(SessionId("first"))
+        var session = unlocked
+        val events = mutableListOf<String>()
+        javax.swing.SwingUtilities.invokeAndWait {
+            val unfocused = QuickAccessController({}, { session }, { false }, { events.add("search") })
+            unfocused.open()
+            unfocused.cancel()
+            val switched = QuickAccessController(
+                { session = VaultSessionState.Unlocked(SessionId("second")) },
+                { session }, { true }, { events.add("search") },
+            )
+            switched.open()
+        }
+        assertEquals(emptyList(), events)
+    }
+
+    @Test
+    fun providerDiagnosticsRedactVaultMetadataAndHandles() {
+        val target = Target("private-origin", false)
+        val context = ProviderContext(target, "private-client", "private-document", "private-session")
+        val candidate = Candidate("private-handle", "private-title", "private-user", true)
+        assertEquals("Target([REDACTED])", target.toString())
+        assertEquals("ProviderContext([REDACTED])", context.toString())
+        assertEquals("Candidate([REDACTED])", candidate.toString())
     }
 
     @Test

@@ -23,12 +23,18 @@ for (const type of ['create', 'get']) {
             requestId: 7,
             origin,
             rpId,
-            requestDetailsJson: JSON.stringify({ challenge: 'abc', ...rp }),
+            requestDetailsJson: JSON.stringify({ challenge: 'AAAAAAAAAAAAAAAAAAAAAA', ...rp }),
         }
     }
     test(type + ' binds a secure origin, registrable RP and browser options', () => {
         const origin = 'https://login.example.co.uk'
         assert.equal(brokerCeremony(ceremony(origin, 'example.co.uk'), true, proxy).origin, origin)
+        for (const challenge of ['abc', 'A'.repeat(21) + 'B', 'A'.repeat(1367)]) {
+            const request = ceremony(origin, 'example.co.uk')
+            const options = JSON.parse(request.requestDetailsJson)
+            request.requestDetailsJson = JSON.stringify({ ...options, challenge })
+            assert.throws(() => brokerCeremony(request, true, proxy), /Unbound request/)
+        }
         for (const [site, rp] of [
             ['http://login.example.co.uk', 'example.co.uk'],
             [origin, 'co.uk'],

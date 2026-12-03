@@ -41,12 +41,13 @@ class ICloudSyncTransport(private val bridge: CloudKitZoneBridge) : CloudSyncPro
 
     override suspend fun listObjects(): List<String> {
         val result = mutableSetOf<String>()
+        val visited = mutableSetOf<String>()
         var cursor: String? = null
         do {
             val page = bridge.listAssetNames("obj_", cursor)
             result += page.recordNames.filter { it.startsWith("obj_") }.map { it.removePrefix("obj_") }
                 .filter(HASH::matches)
-            cursor = page.cursor
+            cursor = page.cursor?.also { check(visited.add(it)) }
         } while (cursor != null)
         return result.sorted()
     }

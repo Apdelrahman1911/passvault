@@ -1,6 +1,8 @@
 package com.passvault.core.security.productivity
 
 import java.io.InputStream
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /** Per-vault storage port. runExclusive must serialize publishers as well as pruning. */
 interface EncryptedBackupStore {
@@ -31,7 +33,7 @@ class ScheduledEncryptedBackup(
                     store.authenticateAndValidate(staging)
                     store.publish(staging, now)
                 } finally {
-                    store.discardStaging(staging)
+                    withContext(NonCancellable) { store.discardStaging(staging) }
                 }
                 planner.prune(store.verifiedVersions(), now).forEach { store.removeVerified(it) }
             }

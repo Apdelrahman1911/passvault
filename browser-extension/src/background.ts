@@ -63,18 +63,21 @@ browser.runtime.onConnect.addListener((p) => {
     p.onDisconnect.addListener(() => popupPorts.delete(p))
 })
 function post(type: string, data: unknown) {
-    if (!port) throw Error('Disconnected')
-    const current = port
+    if (!channel) throw Error('Disconnected')
+    const epoch = generation
     if (FAMILY === 'safari') {
         void browser.runtime
             .sendNativeMessage(HOST, { type, data })
             .then(async (reply) => {
-                if (current === port && reply) await receive(reply)
+                if (epoch === generation && reply) await receive(reply)
             })
             .catch(() => {
-                if (current === port) store.lock()
+                if (epoch === generation) store.lock()
             })
-    } else port.postMessage({ type, data })
+    } else {
+        if (!port) throw Error('Disconnected')
+        port.postMessage({ type, data })
+    }
 }
 async function ready() {
     if (!pendingSeed || !approved || !channel) return
@@ -115,6 +118,10 @@ async function receive(msg: any) {
         pendingSeed = unbase64(msg.data)
         await ready()
     } else if (msg.type === 'frame' && phase === 'ready') {
+        if (Date.now() >= store.deadline) {
+            store.lock()
+            return
+        }
         const result = channel.open(msg.data)
         if (result.verb === 'locked') {
             store.lock()
@@ -149,21 +156,23 @@ async function connect() {
             return
         }
         channel = new NativeProtocol(true, identity, FAMILY, browser.runtime.id, pin)
-        const current = browser.runtime.connectNative(HOST)
-        port = current
-        let queue = Promise.resolve()
-        current.onMessage.addListener((msg) => {
-            queue = queue
-                .then(async () => {
-                    if (current === port) await receive(msg)
-                })
-                .catch(() => {
-                    if (current === port) store.lock()
-                })
-        })
-        current.onDisconnect.addListener(() => {
-            if (current === port) store.lock()
-        })
+        if (FAMILY !== 'safari') {
+            const current = browser.runtime.connectNative(HOST)
+            port = current
+            let queue = Promise.resolve()
+            current.onMessage.addListener((msg) => {
+                queue = queue
+                    .then(async () => {
+                        if (current === port) await receive(msg)
+                    })
+                    .catch(() => {
+                        if (current === port) store.lock()
+                    })
+            })
+            current.onDisconnect.addListener(() => {
+                if (current === port) store.lock()
+            })
+        }
         timeout = setTimeout(() => store.lock(), 90000)
         post('noise', base64(channel.handshake()!))
     } catch (err) {
@@ -330,6 +339,7 @@ async function route(m: any, s: browser.Runtime.MessageSender) {
         vault: m.vault,
     })
     const after = await documentContext()
+    if (phase === 'ready' && Date.now() >= store.deadline) store.lock()
     if (
         nav !== navigation ||
         after.documentToken !== context.documentToken ||

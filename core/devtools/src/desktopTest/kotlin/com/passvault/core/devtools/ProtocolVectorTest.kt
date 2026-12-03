@@ -143,6 +143,21 @@ class ProtocolVectorTest {
     }
 
     @Test
+    fun metadataBudgetPersistsAcrossChannels() {
+        val grants = (0..10).map { Grant("c", "v", "item$it", "list_redacted_metadata") }
+        val policy = McpPolicy(true, grants.toSet())
+        val audit = AuditTrail()
+        for ((index, grant) in grants.withIndex()) {
+            val channel = McpService(policy, "c", { false }, { true }, audit)
+            channel.dispatch("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+            val args = """{"vault":"v","item":"${grant.item}"}"""
+            val params = """{"name":"list_redacted_metadata","arguments":$args}"""
+            val call = """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":$params}"""
+            assertEquals(index < 10, "result" in channel.dispatch(call))
+        }
+    }
+
+    @Test
     fun scopedMcpGrantsRejectHostileLabelsAndCrossClientCalls() {
         for (entry in vectors.getValue("mcp").jsonArray) {
             val row = entry.jsonObject

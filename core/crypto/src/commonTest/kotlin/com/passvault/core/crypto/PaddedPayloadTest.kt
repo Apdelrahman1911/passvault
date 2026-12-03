@@ -11,6 +11,24 @@ import kotlin.test.assertTrue
 
 class PaddedPayloadTest {
     @Test
+    fun `oversized envelope fails before decryption`() = runTest {
+        val engine = object : FakeCryptoEngine() {
+            override suspend fun decrypt(
+                ciphertext: ByteArray,
+                nonce: ByteArray,
+                key: ByteArray,
+                associatedData: ByteArray?,
+            ): Result<ByteArray> = error("Oversized input reached decryption")
+        }
+        val body = ByteArray(128)
+        for (version in listOf(2, 3)) {
+            byteArrayOf(0x50, 0x56, version.toByte(), 0).copyInto(body)
+            val result = PaddedPayload.decrypt(engine, body, ByteArray(24), ByteArray(32), maxPlaintextBytes = 8)
+            assertTrue(result.isFailure)
+        }
+    }
+
+    @Test
     fun `lengths in the same bucket encode to the same size`() {
         assertEquals(32, PaddedPayload.encode(ByteArray(4), MAX_BYTES).size)
         assertEquals(32, PaddedPayload.encode(ByteArray(24), MAX_BYTES).size)

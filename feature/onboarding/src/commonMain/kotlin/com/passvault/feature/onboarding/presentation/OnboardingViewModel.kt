@@ -40,10 +40,12 @@ class OnboardingViewModel(
     val effect: SharedFlow<OnboardingEffect> = _effect.asSharedFlow()
 
     private val createMutex = Mutex()
+    private var setupVerified = false
     private var createJob: Job? = null
     private var pendingMasterPassword: SensitiveText? = null
 
     fun onEvent(event: OnboardingEvent) {
+        if (_state.value.isLoading) return
         when (event) {
             is OnboardingEvent.OnPasswordChanged -> updateMasterPassword(event.password)
             is OnboardingEvent.OnConfirmPasswordChanged -> updateConfirmation(event.password)
@@ -272,6 +274,7 @@ class OnboardingViewModel(
                 val unlockResult = vaultRepository.unlock(password)
                 currentCoroutineContext().ensureActive()
                 if (unlockResult.isSuccess) {
+                    setupVerified = true
                     _state.update { it.copy(isLoading = false, errorMessage = null) }
                     _effect.tryEmit(OnboardingEffect.NavigateToSecurityExplanation)
                 } else {
@@ -294,11 +297,19 @@ class OnboardingViewModel(
     }
 
     private fun completeOnboarding() {
+        if (!setupVerified) return
+        setupVerified = false
         clearPasswordInputs()
         _effect.tryEmit(OnboardingEffect.NavigateToVault)
     }
 
+    override fun onCleared() {
+        clearForLock()
+        super.onCleared()
+    }
+
     fun clearForLock() {
+        setupVerified = false
         createJob?.cancel()
         createJob = null
         clearPasswordInputs()

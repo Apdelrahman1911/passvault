@@ -85,11 +85,22 @@ class IosBiometricEnrollmentStateTest {
     }
 
     @Test
-    fun `reconciliation removes accounts that do not belong to the active vault`() {
+    fun `checking one vault preserves another vault enrollment`() {
         val fixture = Fixture(marked = false, accounts = setOf(ACTIVE_VAULT, ORPHAN_VAULT))
         fixture.marker.mark(ORPHAN_VAULT)
 
         assertTrue(fixture.state.contains(ACTIVE_VAULT).getOrThrow())
+        assertTrue(fixture.state.contains(ORPHAN_VAULT).getOrThrow())
+        assertTrue(fixture.keychain.deletions.isEmpty())
+        assertTrue(fixture.marker.isMarked(ORPHAN_VAULT))
+    }
+
+    @Test
+    fun `reconciliation removes accounts that do not belong to the active vault`() {
+        val fixture = Fixture(marked = false, accounts = setOf(ACTIVE_VAULT, ORPHAN_VAULT))
+        fixture.marker.mark(ORPHAN_VAULT)
+
+        assertTrue(fixture.state.reconcile(ACTIVE_VAULT).isSuccess)
 
         assertEquals(listOf(ORPHAN_VAULT), fixture.keychain.deletions)
         assertFalse(fixture.marker.isMarked(ORPHAN_VAULT))
@@ -102,8 +113,8 @@ class IosBiometricEnrollmentStateTest {
         fixture.keychain.deleteResults += Result.failure(IllegalStateException("temporarily unavailable"))
         fixture.keychain.deleteResults += Result.success(Unit)
 
-        assertTrue(fixture.state.contains(ACTIVE_VAULT).getOrThrow())
-        assertTrue(fixture.state.contains(ACTIVE_VAULT).getOrThrow())
+        assertTrue(fixture.state.reconcile(ACTIVE_VAULT).isFailure)
+        assertTrue(fixture.state.reconcile(ACTIVE_VAULT).isSuccess)
 
         assertEquals(listOf(ORPHAN_VAULT, ORPHAN_VAULT), fixture.keychain.deletions)
         assertTrue(fixture.keychain.accounts == setOf(ACTIVE_VAULT))

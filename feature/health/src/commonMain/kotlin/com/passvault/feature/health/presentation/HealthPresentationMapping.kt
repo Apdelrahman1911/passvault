@@ -41,6 +41,7 @@ internal fun HealthViewModel.HealthState.withAnalysis(
     oldPasswords = analysis.oldPasswords,
     overallScore = analysis.overallScore,
     actionItems = analysis.actionItems,
+    scoresByItem = analysis.scoresByItem,
     breachCheckedCount = analysis.breachCheckedCount,
     totalAnalyzed = analysis.totalAnalyzed,
     lastScanAt = scannedAt,

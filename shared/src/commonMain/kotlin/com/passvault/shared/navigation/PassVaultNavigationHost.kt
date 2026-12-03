@@ -40,6 +40,7 @@ import com.passvault.core.domain.repository.LockReason
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.domain.repository.lockWithBoundedRetry
 import com.passvault.core.navigation.AppCommand
+import com.passvault.core.navigation.AppNavigator
 import com.passvault.core.navigation.AppCommandDispatcher
 import com.passvault.core.navigation.AuthRoute
 import com.passvault.core.navigation.BackDisposition
@@ -107,8 +108,9 @@ private fun rememberNavigationHostRuntime(
     val unlockViewModel: UnlockViewModel = koinInject()
     val credentialRepository: CredentialRepository = koinInject()
     val folderRepository: FolderRepository = koinInject()
-    val validator = remember(credentialRepository, folderRepository) {
-        RestoredNavigationValidator(credentialRepository, folderRepository)
+    val items = koinInject<com.passvault.shared.di.VaultItemAccess>()
+    val validator = remember(credentialRepository, folderRepository, items) {
+        RestoredNavigationValidator(credentialRepository, folderRepository, items::exists)
     }
     val backCoordinator = remember(composition.navigator) {
         NavigationBackCoordinator(composition.navigator)
@@ -163,10 +165,7 @@ internal fun PassVaultNavigationHost(
     var previousSessionObservation by remember { mutableStateOf(SessionCleanupObservation()) }
     var pendingSecurityAcknowledgement by remember { mutableLongStateOf(0L) }
 
-    DisposableEffect(navigator, hostResumed) {
-        navigator.setHostResumed(hostResumed)
-        onDispose { navigator.setHostResumed(false) }
-    }
+    ObserveHostResumed(navigator, hostResumed)
     DisposableEffect(userActivitySignal) { onDispose(userActivitySignal::close) }
 
     ObserveAuthenticationNavigationEffects(context)
@@ -208,7 +207,9 @@ internal fun PassVaultNavigationHost(
         userActivitySignal = userActivitySignal,
     )
 
-    NavigationDisplay(context, userActivitySignal, hostResumed)
+    com.passvault.shared.navigation.adapters.SessionExpansionBindings(sessionState) {
+        NavigationDisplay(context, userActivitySignal, hostResumed)
+    }
 }
 
 @Composable
@@ -650,5 +651,13 @@ private fun ObserveAutoLock(
                 onLockFailed = { context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnLockFailed) },
             ).run()
         }
+    }
+}
+
+@Composable
+private fun ObserveHostResumed(navigator: AppNavigator, hostResumed: Boolean) {
+    DisposableEffect(navigator, hostResumed) {
+        navigator.setHostResumed(hostResumed)
+        onDispose { navigator.setHostResumed(false) }
     }
 }

@@ -87,12 +87,23 @@ class KeyManagementTest {
         val gate = ReauthenticationGate(VaultUiSecurityCoordinator(), { _, _ -> true })
         val policy = HardwareKeyPolicy(adapter, crypto) { gate.consume(SensitiveAction.HARDWARE_CHANGE, it) }
         assertFails { policy.enroll("key", "passvault.example") }
-        gate.authenticate(SensitiveAction.HARDWARE_CHANGE, "key")
+        gate.authenticate(
+            SensitiveAction.HARDWARE_CHANGE,
+            HardwareKeyPolicy.enrollmentTarget("key", "passvault.example"),
+        )
         policy.enroll("key", "passvault.example")
         val first = policy.deriveUnlockKey("key", ByteArray(32))
         assertFalse(first.contentEquals(policy.deriveUnlockKey("key", ByteArray(32) { 1 })))
-        gate.authenticate(SensitiveAction.HARDWARE_CHANGE, "key")
+        gate.authenticate(SensitiveAction.HARDWARE_CHANGE, HardwareKeyPolicy.revocationTarget("key"))
+        assertFails { policy.revoke("key") }
+        gate.authenticate(
+            SensitiveAction.HARDWARE_CHANGE,
+            HardwareKeyPolicy.enrollmentTarget("backup", "passvault.example"),
+        )
+        policy.enroll("backup", "passvault.example")
+        gate.authenticate(SensitiveAction.HARDWARE_CHANGE, HardwareKeyPolicy.revocationTarget("key"))
         policy.revoke("key")
+        assertEquals(setOf("backup"), policy.enrolledIds())
         assertFails { policy.deriveUnlockKey("key", ByteArray(32)) }
     }
 }

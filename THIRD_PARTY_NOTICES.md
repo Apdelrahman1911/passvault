@@ -15,6 +15,8 @@ installed application package must contain all three top-level legal documents
 and that directory. GitHub Releases keep the three documents as sidecars and
 publish the exact directory as `THIRD_PARTY_LICENSES.zip`.
 
+The companion browser extensions generate their own `THIRD_PARTY_NOTICES.txt` for each browser bundle from the actual esbuild inputs. Each includes the MIT license for the vendored Noise implementation from `@libp2p/noise` 17.0.9. The extension package lock records npm versions independently of the application inventory.
+
 ## Direct production dependencies
 
 | Project | Runtime artifact(s) | Version | License | Upstream |

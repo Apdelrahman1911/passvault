@@ -85,6 +85,7 @@ fun CredentialEditScreen(
     state: CredentialViewModel.CredentialState,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
     modifier: Modifier = Modifier,
+    typeSelector: @Composable () -> Unit = {},
 ) {
     if (state.isLoading) {
         CredentialEditLoading(modifier)
@@ -93,6 +94,7 @@ fun CredentialEditScreen(
             state = state,
             onEvent = onEvent,
             modifier = modifier,
+            typeSelector = typeSelector,
         )
     }
 
@@ -113,6 +115,7 @@ private fun CredentialEditContent(
     state: CredentialViewModel.CredentialState,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
     modifier: Modifier,
+    typeSelector: @Composable () -> Unit,
 ) {
     Scaffold(
         modifier = modifier,
@@ -138,6 +141,7 @@ private fun CredentialEditContent(
             ) {
                 CredentialEditTopBar(state, onEvent)
                 CredentialEditHeader(state)
+                typeSelector()
                 CredentialFormPanel(state, onEvent)
                 CredentialEditError(state, onEvent)
                 Spacer(modifier = Modifier.height(24.dp))

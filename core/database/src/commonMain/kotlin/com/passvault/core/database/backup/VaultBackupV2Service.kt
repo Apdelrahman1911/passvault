@@ -326,6 +326,7 @@ internal class VaultBackupV2Service(
     private suspend fun writeExtensions(
         writer: BackupV2Writer, order: BackupDatabaseTextOrder, validator: BackupStreamValidator,
     ): PasskeyBackupCounts {
+        check(!backupDao.hasPasskeys() || (writer.version == 3 && passkeyAdapter != null))
         if (writer.version == 3) return v3.write(writer, order, validator.typedAnchorIds)
         check(!backupDao.hasItemEnvelopes())
         check((passkeyAdapter?.counts() ?: PasskeyBackupCounts()) == PasskeyBackupCounts())
@@ -550,6 +551,7 @@ internal class VaultBackupV2Service(
         backupDao.deleteMigrationState()
         backupDao.deleteCurrentVersionInfo()
         passkeyAdapter?.clearPortableRecords()
+        backupDao.deletePasskeys()
         backupDao.deleteItemTemplates()
         backupDao.deleteCorruptionLogs()
     }

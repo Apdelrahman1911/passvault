@@ -185,6 +185,30 @@ class DesktopClipboardServiceTest {
         }
     }
 
+    @Test
+    fun `unavailable clipboard stays sensitive and clear reports pending`() = runBlocking {
+        var unavailable = false
+        val clipboard = object : Clipboard("test") {
+            override fun getContents(requestor: Any?): Transferable? {
+                if (unavailable) throw IllegalStateException("Busy")
+                return super.getContents(requestor)
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val service = testService(scope, clipboard)
+        try {
+            service.copySensitive("secret")
+            unavailable = true
+            assertTrue(service.containsSensitive())
+            assertFailsWith<IllegalStateException> { service.clear() }
+            unavailable = false
+            service.clear()
+            assertFalse(service.containsSensitive())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun testService(
         scope: CoroutineScope,
         clipboard: Clipboard,

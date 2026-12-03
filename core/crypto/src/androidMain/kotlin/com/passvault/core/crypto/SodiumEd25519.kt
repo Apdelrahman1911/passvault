@@ -3,6 +3,7 @@
 package com.passvault.core.crypto
 
 import com.ionspin.kotlin.crypto.LibsodiumInitializer
+import com.ionspin.kotlin.crypto.signature.InvalidSignatureException
 import com.ionspin.kotlin.crypto.signature.Signature
 import kotlinx.coroutines.runBlocking
 
@@ -22,10 +23,14 @@ object SodiumEd25519 {
     }
 
     fun verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
-        require(publicKey.size == 32 && signature.size == 64)
+        if (publicKey.size != 32 || signature.size != 64) return false
         ready
-        Signature.verifyDetached(signature.asUByteArray(), message.asUByteArray(), publicKey.asUByteArray())
-        return true
+        return try {
+            Signature.verifyDetached(signature.asUByteArray(), message.asUByteArray(), publicKey.asUByteArray())
+            true
+        } catch (_: InvalidSignatureException) {
+            false
+        }
     }
 
     fun sign(seed: ByteArray, message: ByteArray): ByteArray {

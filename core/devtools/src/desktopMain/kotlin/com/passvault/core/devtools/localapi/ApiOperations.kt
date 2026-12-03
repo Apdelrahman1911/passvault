@@ -24,7 +24,7 @@ class ApprovedOperation(
     val execute: () -> CharArray?,
 )
 
-private class Pending(val client: String, val tokenHash: String, var expires: Long) {
+private class Pending(val client: String, val tokenHash: TokenDigest, var expires: Long) {
     var task: java.util.concurrent.Future<*>? = null
     var done = false
     var success = false
@@ -50,7 +50,7 @@ internal class ApiOperations(private val clock: Clock, private val audit: AuditT
     }
 
     @Synchronized
-    fun submit(session: Session, tokenHash: String, body: String): Pair<Int, String> {
+    fun submit(session: Session, tokenHash: TokenDigest, body: String): Pair<Int, String> {
         val args = parseBoundedJson(body)
         require(args.keys == setOf("vaultId", "operation", "itemId", "parameters"))
         val parameters = args.getValue("parameters").jsonObject
@@ -65,7 +65,7 @@ internal class ApiOperations(private val clock: Clock, private val audit: AuditT
     }
 
     private fun schedule(
-        profile: ApprovedOperation, tokenHash: String, operationId: String, expires: Long,
+        profile: ApprovedOperation, tokenHash: TokenDigest, operationId: String, expires: Long,
     ): Pair<Int, String> {
         val now = clock.instant().epochSecond
         cleanup(now)
@@ -100,8 +100,12 @@ internal class ApiOperations(private val clock: Clock, private val audit: AuditT
                 val value = profile.execute()
                 synchronized(this) {
                     val returnsValue = profile.scope.operation in setOf("read_field", "sign_ssh")
-                    if (returnsValue && pending[id] === record) record.value = value else value?.fill('\u0000')
-                    record.success = !returnsValue || value != null
+                    if (returnsValue && pending[id] === record && clock.instant().epochSecond < record.expires) {
+                        record.value = value
+                    } else {
+                        value?.fill('\u0000')
+                    }
+                    record.success = !returnsValue || record.value != null
                 }
             }
         } catch (_: Exception) {
@@ -109,14 +113,14 @@ internal class ApiOperations(private val clock: Clock, private val audit: AuditT
         } finally {
             synchronized(this) {
                 record.done = true
-                record.expires = clock.instant().epochSecond + 30
+                record.expires = minOf(record.expires, clock.instant().epochSecond + 30)
                 audit.record(AuditEvent.API, record.success)
             }
         }
     }
 
     @Synchronized
-    fun result(tokenHash: String, body: String): Pair<Int, String> {
+    fun result(tokenHash: TokenDigest, body: String): Pair<Int, String> {
         val args = parseBoundedJson(body)
         require(args.keys == setOf("requestId"))
         cleanup(clock.instant().epochSecond)
@@ -140,7 +144,7 @@ internal class ApiOperations(private val clock: Clock, private val audit: AuditT
     }
 
     @Synchronized
-    fun revoke(tokenHash: String) = discard { it.tokenHash == tokenHash }
+    fun revoke(tokenHash: TokenDigest) = discard { it.tokenHash == tokenHash }
 
     @Synchronized
     fun close() {

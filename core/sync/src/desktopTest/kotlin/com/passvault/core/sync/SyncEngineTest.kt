@@ -5,10 +5,12 @@ import com.passvault.core.sync.crypto.AttachmentChunks
 import com.passvault.core.sync.crypto.JcaAgreementKey
 import com.passvault.core.sync.crypto.JcaDeviceIdentity
 import com.passvault.core.sync.crypto.ObjectContext
+import com.passvault.core.sync.crypto.SyncWire
 import com.passvault.core.sync.crypto.SyncKeyHierarchy
 import com.passvault.core.sync.model.ResolutionPolicy
 import com.passvault.core.sync.model.SyncDeltaOperation
 import com.passvault.core.sync.model.SyncMembership
+import com.passvault.core.sync.model.SyncVaultManifest
 import com.passvault.core.sync.model.resolve
 import com.passvault.core.sync.p2p.LanChannel
 import com.passvault.core.sync.p2p.LanPairingSession
@@ -16,6 +18,8 @@ import com.passvault.core.sync.p2p.LanSyncPeerTransport
 import com.passvault.core.sync.sharing.EncryptedShareEnvelope
 import com.passvault.core.sync.sharing.ItemSharing
 import com.passvault.core.sync.transport.InMemorySyncTransport
+import com.passvault.core.sync.transport.digest
+import okio.ByteString.Companion.toByteString
 import java.io.EOFException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -48,6 +52,26 @@ class SyncEngineTest {
     private val a = f.engine("alice")
     private val b = f.engine("bob")
     private val initial = mapOf("item" to mapOf("name" to "a", "password" to "secret"))
+
+    @Test fun readsLegacyHeadAndConcealsSignerOnNextWrite() = runBlocking {
+        val old = SyncVaultManifest(epoch = 1, manifestRevision = 1, author = "alice",
+            vector = mapOf("alice" to 1L), activeDevices = f.group.active, revokedDevices = emptySet(),
+            objects = emptyMap(), tombstones = emptyMap(), previousHash = null)
+        val ctx = ObjectContext("vault", "manifest", 1, SyncDeltaOperation.UPSERT_FOLDER)
+        val ciphertext = f.keys.encrypt(f.keys.manifestKey(f.group.epochRoot), ctx, SyncWire.encode(old)).bytes
+        val signature = f.identity("alice").sign("passvault/manifest/sign/v1/vault/1/${ciphertext.digest()}"
+            .encodeToByteArray())
+        val legacy = SyncWire.encode(mapOf("author" to "alice", "body" to ciphertext.toByteString().base64(),
+            "signature" to signature.toByteString().base64()))
+        val head = "passvault_shared_head_v1"
+        f.store.putManifest(head, legacy, null)
+        val pin = a.sync(null, emptyMap(), 1).checkpoint
+        assertEquals(1L, requireNotNull(pin).revision)
+        a.sync(pin, initial, 2)
+        val wire = requireNotNull(f.store.getManifest(head)).bytes
+        assertFalse(wire.decodeToString().contains("alice"))
+        assertEquals(initial, b.sync(pin, emptyMap(), 3).items)
+    }
 
     @Test fun offlineMergeAndDelete() = runBlocking {
         val base = a.sync(null, initial, 1)

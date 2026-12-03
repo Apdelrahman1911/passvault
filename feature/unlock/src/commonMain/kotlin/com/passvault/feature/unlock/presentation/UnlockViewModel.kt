@@ -61,7 +61,10 @@ class UnlockViewModel(
             vaultRepository.getSessionState().collect { sessionState ->
                 when (sessionState) {
                     is VaultSessionState.Unlocked -> {
-                        _state.update { it.copy(password = "", isLoading = false, isBiometricLoading = false) }
+                        lockoutResetJob?.cancel()
+                        _state.update {
+                            it.copy(password = "", isLoading = false, isBiometricLoading = false, failedAttempts = 0)
+                        }
                         val sessionId = sessionState.sessionId.value
                         if (lastNavigatedSession != sessionId) {
                             lastNavigatedSession = sessionId
@@ -109,6 +112,7 @@ class UnlockViewModel(
     fun onEvent(event: UnlockEvent) {
         when (event) {
             is UnlockEvent.OnPasswordChanged -> {
+                if (_state.value.isLoading || unlockMutex.isLocked) return
                 val password = event.password.takeCodePoints(MasterPasswordPolicy.MAX_LENGTH + 1)
                 _state.update {
                     it.copy(
@@ -276,9 +280,7 @@ class UnlockViewModel(
             try {
                 val result = biometricUnlockService.unlock()
                 currentCoroutineContext().ensureActive()
-                if (result !is BiometricOperationResult.Success) {
-                    _state.update { it.afterBiometricResult(result) }
-                }
+                _state.update { it.afterBiometricResult(result) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -305,8 +307,7 @@ class UnlockViewModel(
         unlockJob = null
         biometricStatusJob?.cancel()
         biometricStatusJob = null
-        lockoutResetJob?.cancel()
-        _state.value = UnlockState()
+        _state.update { UnlockState(failedAttempts = it.failedAttempts) }
         loadBiometricStatus()
     }
 
@@ -398,7 +399,7 @@ private fun UnlockViewModel.UnlockState.biometricUnlockError(): UiText? = when {
 private fun UnlockViewModel.UnlockState.afterBiometricResult(
     result: BiometricOperationResult,
 ): UnlockViewModel.UnlockState = when (result) {
-    BiometricOperationResult.Success -> this
+    BiometricOperationResult.Success -> copy(isLoading = false, isBiometricLoading = false)
     BiometricOperationResult.Cancelled -> copy(
         isLoading = false,
         isBiometricLoading = false,

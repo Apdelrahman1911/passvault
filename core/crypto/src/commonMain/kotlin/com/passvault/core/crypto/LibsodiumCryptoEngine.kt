@@ -44,10 +44,10 @@ class LibsodiumCryptoEngine : CryptoEngine {
         require(salt.size == ARGON2_SALT_BYTES) {
             "Argon2 salt must be exactly $ARGON2_SALT_BYTES bytes"
         }
-        require(opsLimit in ARGON2_MIN_OPS..ARGON2_MAX_OPS) {
+        require(opsLimit in Argon2Parameters.MINIMUM.opsLimit..ARGON2_MAX_OPS) {
             "Argon2 operations limit is outside the supported range"
         }
-        require(memLimit in ARGON2_MIN_MEMORY_BYTES..ARGON2_MAX_MEMORY_BYTES) {
+        require(memLimit in Argon2Parameters.MINIMUM.memLimit..ARGON2_MAX_MEMORY_BYTES) {
             "Argon2 memory limit is outside the supported range"
         }
         val nativeSalt = salt.copyOf()
@@ -62,7 +62,6 @@ class LibsodiumCryptoEngine : CryptoEngine {
                     salt = nativeSalt,
                     opsLimit = opsLimit,
                     memLimit = memLimit,
-                    algorithm = ARGON2ID_13_ALGORITHM_ID,
                 )
             }
             val keyCopy = try {
@@ -71,7 +70,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
                 nativeDerivedBytes.fill(0)
             }
             ownedKey = keyCopy
-            val saltCopy = salt.copyOf()
+            val saltCopy = nativeSalt.copyOf()
             ownedSalt = saltCopy
             DerivedKey(
                 key = keyCopy,
@@ -108,6 +107,10 @@ class LibsodiumCryptoEngine : CryptoEngine {
     ): Result<EncryptedData> = cryptoOperation(EncryptedData::clear) {
         ensureInitialized()
         require(key.size == KEY_BYTES) { "XChaCha20-Poly1305 keys must be 32 bytes" }
+        val envelopeOverhead = AEAD_ENVELOPE_MAGIC.size + crypto_aead_xchacha20poly1305_ietf_ABYTES
+        require(plaintext.size <= Int.MAX_VALUE - envelopeOverhead) {
+            "Plaintext exceeds the supported limit"
+        }
         val nonce = LibsodiumRandom.buf(crypto_aead_xchacha20poly1305_ietf_NPUBBYTES)
         try {
             val ciphertextAndTag =
@@ -236,14 +239,8 @@ class LibsodiumCryptoEngine : CryptoEngine {
         }
     }
 
-    override suspend fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean {
-        if (a.size != b.size) return false
-        var result = 0
-        for (i in a.indices) {
-            result = result or (a[i].toInt() xor b[i].toInt())
-        }
-        return result == 0
-    }
+    override suspend fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean =
+        a.constantTimeContentEquals(b)
 
     override fun secureWipe(data: ByteArray) {
         data.fill(0)
@@ -262,7 +259,6 @@ class LibsodiumCryptoEngine : CryptoEngine {
                 salt = testSalt,
                 opsLimit = crypto_pwhash_OPSLIMIT_INTERACTIVE,
                 memLimit = crypto_pwhash_MEMLIMIT_INTERACTIVE,
-                algorithm = ARGON2ID_13_ALGORITHM_ID,
             )
             val duration = start.elapsedNow().inWholeMilliseconds
             selectArgon2Parameters(duration)
@@ -319,12 +315,7 @@ internal fun selectArgon2Parameters(durationMilliseconds: Long): Argon2Parameter
 
 private const val KEY_BYTES = 32
 private const val ARGON2_SALT_BYTES = 16
-// Explicit libsodium crypto_pwhash_ALG_ARGON2ID13 ABI constant (2), avoiding
-// crypto_pwhash_ALG_DEFAULT which upstream libsodium reserves the right to change.
-private const val ARGON2ID_13_ALGORITHM_ID = 2
-private const val ARGON2_MIN_OPS = 1
 private const val ARGON2_MAX_OPS = 10
-private const val ARGON2_MIN_MEMORY_BYTES = 8 * 1024
 private const val ARGON2_MAX_MEMORY_BYTES = 1024 * 1024 * 1024
 private const val FAST_ARGON2_BENCHMARK_MILLISECONDS = 50L
 private const val FAST_DEVICE_OPS_LIMIT = 4

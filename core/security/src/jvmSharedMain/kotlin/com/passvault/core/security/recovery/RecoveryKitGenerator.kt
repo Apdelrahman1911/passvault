@@ -16,6 +16,7 @@ data class RecoverySlot(val vault: UUID, val epoch: Long, val id: UUID) {
 }
 
 class RecoverySheet internal constructor(private val vault: UUID, private val key: CharArray) : AutoCloseable {
+    @Synchronized
     fun renderHtml(output: java.io.Writer) {
         check(key.first() != '\u0000')
         try {
@@ -28,6 +29,7 @@ class RecoverySheet internal constructor(private val vault: UUID, private val ke
         }
     }
 
+    @Synchronized
     override fun close() = key.fill('\u0000')
     override fun toString() = "RecoverySheet([REDACTED])"
 }
@@ -37,12 +39,14 @@ class RecoveryKit internal constructor(
     val envelope: EncryptedData,
     private val key: CharArray,
 ) : AutoCloseable {
+    @Synchronized
     fun printableSheet(gate: ReauthenticationGate): RecoverySheet {
         gate.consume(SensitiveAction.RECOVERY_EXPORT, slot.binding())
         check(key.first() != '\u0000')
         return RecoverySheet(slot.vault, key.copyOf())
     }
 
+    @Synchronized
     override fun close() = key.fill('\u0000')
     override fun toString() = "RecoveryKit([REDACTED])"
 }
@@ -53,16 +57,21 @@ class RecoveryKitGenerator(private val crypto: CryptoEngine) {
         val raw = crypto.generateRandom(32).getOrThrow()
         try {
             val formatted = RecoveryKeyCodec.format(raw)
-            val envelope = withKek(raw, slot) { kek ->
-                crypto.encrypt(vek, kek, slot.binding().encodeToByteArray()).getOrThrow()
-            }
-            val verified = recover(slot, formatted, envelope)
+            var transferred = false
             try {
-                check(crypto.constantTimeEquals(vek, verified))
+                val envelope = withKek(raw, slot) { kek ->
+                    crypto.encrypt(vek, kek, slot.binding().encodeToByteArray()).getOrThrow()
+                }
+                val verified = recover(slot, formatted, envelope)
+                try {
+                    check(crypto.constantTimeEquals(vek, verified))
+                } finally {
+                    verified.fill(0)
+                }
+                return RecoveryKit(slot, envelope, formatted).also { transferred = true }
             } finally {
-                verified.fill(0)
+                if (!transferred) formatted.fill('\u0000')
             }
-            return RecoveryKit(slot, envelope, formatted)
         } finally {
             raw.fill(0)
         }

@@ -7,7 +7,7 @@ import okio.Inflater
 import okio.inflate
 import kotlinx.serialization.json.JsonObject
 
-private data class Member(
+private class Member(
     val name: String, val size: Int, val packed: Int, val crc: Long, val method: Int, val flags: Int, val offset: Int,
 )
 

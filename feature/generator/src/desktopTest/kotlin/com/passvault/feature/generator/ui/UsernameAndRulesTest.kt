@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.passvault.core.designsystem.theme.PassVaultTheme
 import java.util.Locale
 import kotlin.test.Test
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class UsernameAndRulesTest {
@@ -40,7 +39,7 @@ class UsernameAndRulesTest {
                     }
                 }
                 onNodeWithText(if (arabic) "إنشاء اسم مستعار" else "Generate alias").performClick()
-                assertTrue(holder.alias.result.isNotEmpty())
+                waitUntil(timeoutMillis = 5_000) { holder.alias.result.isNotEmpty() }
                 onNodeWithText(if (arabic) "حفظ القاعدة" else "Save rule").assertIsNotEnabled()
             }
         } finally {

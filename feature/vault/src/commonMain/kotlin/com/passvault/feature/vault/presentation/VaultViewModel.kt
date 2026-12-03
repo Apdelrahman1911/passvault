@@ -39,6 +39,8 @@ class VaultViewModel(
     private val credentialRepository: CredentialRepository,
     private val folderRepository: FolderRepository,
     private val tagRepository: TagRepository,
+    private val typedSummaries: suspend () -> List<CredentialSummary.Decrypted> = { emptyList() },
+    private val updateTypedFavorite: suspend (CredentialId, Boolean) -> Boolean = { _, _ -> false },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(VaultState(isLoading = true))
@@ -71,7 +73,7 @@ class VaultViewModel(
                     )
                 }
                 try {
-                    val credentials = credentialRepository.getAllSummaries().getOrThrow()
+                    val credentials = credentialRepository.getAllSummaries().getOrThrow() + typedSummaries()
                     currentCoroutineContext().ensureActive()
                     val folders = folderRepository.getAll().getOrThrow()
                     currentCoroutineContext().ensureActive()
@@ -436,7 +438,8 @@ class VaultViewModel(
         while (true) {
             val targetFavorite = favoriteTargets[credentialId] ?: return
             val succeeded = try {
-                credentialRepository.updateFavorite(credentialId, targetFavorite).isSuccess
+                updateTypedFavorite(credentialId, targetFavorite) ||
+                    credentialRepository.updateFavorite(credentialId, targetFavorite).isSuccess
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -504,6 +507,8 @@ class VaultViewModel(
         val isDeletingFolder: Boolean = false,
         internal val searchKeys: Map<CredentialId, List<String>> = credentials.searchKeys(),
     ) {
+        override fun toString() = "VaultState([REDACTED])"
+
         val hasCredentials: Boolean get() = credentials.isNotEmpty()
         val isEmpty: Boolean get() = filteredCredentials.isEmpty() && !isLoading
         val credentialCount: Int get() = credentials.size
@@ -515,7 +520,9 @@ class VaultViewModel(
     }
 
     sealed interface VaultEvent {
-        data class OnSearchQueryChanged(val query: String) : VaultEvent
+        data class OnSearchQueryChanged(val query: String) : VaultEvent {
+            override fun toString() = "OnSearchQueryChanged([REDACTED])"
+        }
         data class OnFolderSelected(val folderId: String?) : VaultEvent
         data class OnTagSelected(val tagId: String?) : VaultEvent
         data class OnCredentialClick(val credentialId: CredentialId) : VaultEvent
@@ -535,7 +542,9 @@ class VaultViewModel(
         data object OnRefresh : VaultEvent
         data object OnDismissError : VaultEvent
         data object OnNewFolderClick : VaultEvent
-        data class OnNewFolderNameChanged(val name: String) : VaultEvent
+        data class OnNewFolderNameChanged(val name: String) : VaultEvent {
+            override fun toString() = "OnNewFolderNameChanged([REDACTED])"
+        }
         data object OnCreateFolderClick : VaultEvent
         data object OnDismissNewFolder : VaultEvent
         data class OnDeleteFolderClick(val folderId: FolderId) : VaultEvent

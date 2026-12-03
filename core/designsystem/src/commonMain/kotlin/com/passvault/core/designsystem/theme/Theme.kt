@@ -263,6 +263,17 @@ internal fun colorSchemeFor(
     )
 }
 
+internal fun extendedColorsFor(dark: Boolean, highContrast: Boolean): ExtendedColorScheme {
+    val base = if (dark) DarkExtendedColors else LightExtendedColors
+    if (!highContrast) return base
+    val paper = if (dark) Color.Black else Color.White
+    val ink = if (dark) Color.White else Color.Black
+    return base.copy(
+        success = ink, onSuccess = paper, successContainer = paper, onSuccessContainer = ink,
+        warning = ink, onWarning = paper, warningContainer = paper, onWarningContainer = ink,
+    )
+}
+
 /**
  * CompositionLocal for accessing extended colors.
  */
@@ -287,7 +298,7 @@ val MaterialTheme.extendedColors: ExtendedColorScheme
 fun PassVaultTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accent: PassVaultAccent = PassVaultAccent.NEUTRAL,
-    highContrast: Boolean = false,
+    highContrast: Boolean = com.passvault.core.designsystem.platform.systemHighContrast(),
     reducedMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -296,7 +307,7 @@ fun PassVaultTheme(
     val motionScale = scope.coroutineContext[androidx.compose.ui.MotionDurationScale]
     val instant = reducedMotion || motionScale?.scaleFactor == 0f
     val colorScheme = colorSchemeFor(darkTheme, accent, highContrast)
-    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
+    val extendedColors = extendedColorsFor(darkTheme, highContrast)
 
     CompositionLocalProvider(
         LocalPassVaultExtendedColors provides securityColors(darkTheme),

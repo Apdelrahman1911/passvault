@@ -30,9 +30,10 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class WorkspaceTest {
-    @Test fun expanded() = checkWorkspace(1280, 800)
-    @Test fun medium() = checkWorkspace(840, 800)
-    @Test fun compact() = checkWorkspace(390, 844)
+    @Test fun expanded() = checkWorkspace(1024, 800)
+    @Test fun medium() = checkWorkspace(600, 800)
+    @Test fun belowExpanded() = checkWorkspace(1023, 800)
+    @Test fun compact() = checkWorkspace(599, 844)
     @Test fun arabicExpanded() = checkWorkspace(1280, 800, rtl = true)
 
     private fun checkWorkspace(width: Int, height: Int, rtl: Boolean = false) =
@@ -46,7 +47,7 @@ class WorkspaceTest {
                     )
                 }
             }
-            if (width < 680) {
+            if (width < 600) {
                 onNodeWithText("Mobile").assertIsDisplayed()
                 onNodeWithText("Rail").assertDoesNotExist()
                 onNodeWithText("Index").assertDoesNotExist()
@@ -55,7 +56,7 @@ class WorkspaceTest {
                 onNodeWithText("Index").assertIsDisplayed()
                 onNodeWithText("Mobile").assertDoesNotExist()
             }
-            if (width >= 1080) {
+            if (width >= 1024) {
                 val rail = onNodeWithText("Rail").fetchSemanticsNode().boundsInRoot
                 val items = onNodeWithText("Index").fetchSemanticsNode().boundsInRoot
                 val detail = onNodeWithText("Inspector").assertIsDisplayed().fetchSemanticsNode().boundsInRoot

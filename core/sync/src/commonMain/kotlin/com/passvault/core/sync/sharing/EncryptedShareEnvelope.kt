@@ -35,15 +35,12 @@ class ItemSharing(private val crypto: CryptoEngine, private val identity: Device
             crypto.generateRandom(32).getOrThrow().toByteString().hex(), expiresAt,
             requireNotNull(identity.fingerprint(identity.deviceId)))
         val aad = Json.encodeToString(header).encodeToByteArray()
-        val key = shareKey(ephemeralKey, recipient, aad)
-        val plain = Json.encodeToString(fields.filterKeys { it in selected }).encodeToByteArray()
-        val dek = crypto.generateMasterKey().getOrThrow()
-        val (wrap, blob) = try {
-            sealBytes(dek, key, aad) to sealBytes(plain, dek, aad)
-        } finally {
-            crypto.secureWipe(plain)
-            crypto.secureWipe(dek)
-            crypto.secureWipe(key)
+        val (wrap, blob) = shareKey(ephemeralKey, recipient, aad).useAndWipe { key ->
+            crypto.generateMasterKey().getOrThrow().useAndWipe { dek ->
+                Json.encodeToString(fields.filterKeys { it in selected }).encodeToByteArray().useAndWipe { plain ->
+                    sealBytes(dek, key, aad) to sealBytes(plain, dek, aad)
+                }
+            }
         }
         return EncryptedShareEnvelope(header, blob.toByteString().base64(),
             identity.sign(transcript(aad, wrap, blob)).toByteString().base64(), wrap.toByteString().base64())
@@ -87,9 +84,16 @@ class ItemSharing(private val crypto: CryptoEngine, private val identity: Device
         }
     }
 
+    private inline fun <T> ByteArray.useAndWipe(block: (ByteArray) -> T): T =
+        try {
+            block(this)
+        } finally {
+            crypto.secureWipe(this)
+        }
+
     private suspend fun sealBytes(plain: ByteArray, key: ByteArray, aad: ByteArray): ByteArray {
         val box = crypto.encrypt(plain, key, aad).getOrThrow()
-        return (box.nonce + box.ciphertext).also { box.clear() }
+        return try { box.nonce + box.ciphertext } finally { box.clear() }
     }
 
     private suspend fun openBytes(blob: ByteArray, key: ByteArray, aad: ByteArray): ByteArray {

@@ -1,6 +1,6 @@
 # PassVault V2 architecture
 
-The baseline mobile app opens Room v5 databases and restores v1/v2 backups. V2 adds the following components across integration branches. Check the distribution's module list and installed platform targets before relying on a companion feature.
+The integrated app uses Room schema v6 and reads v1/v2/v3 backup containers. The version catalog selects Kotlin 2.4.21, Compose Multiplatform 1.12.2 and `androidx.sqlite:sqlite-bundled:2.6.2`. Issue #241 pins the driver to retain the macOS Intel JNI library. Check the distribution's module list and installed platform targets before relying on a companion feature.
 
 ## From unlock to an item operation
 

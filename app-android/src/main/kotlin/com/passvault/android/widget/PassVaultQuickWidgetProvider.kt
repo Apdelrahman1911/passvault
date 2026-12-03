@@ -7,11 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import com.passvault.android.MainActivity
+import com.passvault.android.ShortcutActivity
 import com.passvault.android.R
 import com.passvault.core.domain.repository.VaultRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -22,18 +23,30 @@ class PassVaultQuickWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        internal val clickActivity = ShortcutActivity::class.java
+
         private var badge = WidgetPresentationPolicy.LOCKED
 
         internal fun observe(context: Context, repository: VaultRepository, scope: CoroutineScope) {
             scope.launch(Dispatchers.Main.immediate) {
-                repository.getSessionState().map(WidgetPresentationPolicy::fromSession).distinctUntilChanged().collect {
-                    badge = it
-                    val manager = AppWidgetManager.getInstance(context)
-                    val provider = ComponentName(context, PassVaultQuickWidgetProvider::class.java)
-                    if (manager.getAppWidgetIds(provider).isNotEmpty()) {
-                        manager.updateAppWidget(provider, views(context))
-                    }
+                try {
+                    repository.getSessionState()
+                        .map(WidgetPresentationPolicy::fromSession)
+                        .distinctUntilChanged()
+                        .catch { emit(WidgetPresentationPolicy.LOCKED) }
+                        .collect { publish(context, it) }
+                } finally {
+                    publish(context, WidgetPresentationPolicy.LOCKED)
                 }
+            }
+        }
+
+        private fun publish(context: Context, state: WidgetPresentationPolicy) {
+            badge = state
+            val manager = AppWidgetManager.getInstance(context)
+            val provider = ComponentName(context, PassVaultQuickWidgetProvider::class.java)
+            if (manager.getAppWidgetIds(provider).isNotEmpty()) {
+                manager.updateAppWidget(provider, views(context))
             }
         }
 
@@ -48,10 +61,9 @@ class PassVaultQuickWidgetProvider : AppWidgetProvider() {
                 R.id.widget_generator to WidgetAction.ACTION_QUICK_GENERATOR,
                 R.id.widget_lock to WidgetAction.ACTION_LOCK_VAULT,
             ).forEach { (id, action) ->
-                val intent = Intent(context, MainActivity::class.java)
+                val intent = Intent(context, clickActivity)
                     .setAction(action.wireName)
                     .putExtra(WidgetAction.EXTRA, action.wireName)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 val click = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE)
                 setOnClickPendingIntent(id, click)
             }

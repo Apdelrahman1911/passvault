@@ -9,6 +9,8 @@ data class WebsiteRule(
     val required: String = "",
     val forbidden: String = "",
 ) {
+    override fun toString() = "WebsiteRule([REDACTED])"
+
     val valid: Boolean get() {
         val low = minimum.toIntOrNull() ?: return false
         val high = maximum.toIntOrNull() ?: return false

@@ -141,16 +141,18 @@ class AndroidAttachmentFileStore(
         } else {
             null
         }
-        Result.success(
-            AndroidPreparedAttachmentOutput(
-                appContext = appContext,
-                destination = destination,
-                attachment = attachment.copy(fileName = safeName),
-                action = action,
-                cleanupScope = cleanupScope,
-                plaintextCleanupScheduler = plaintextCleanupScheduler,
-            ),
-        )
+        withContext(Dispatchers.IO) {
+            Result.success(
+                AndroidPreparedAttachmentOutput(
+                    appContext = appContext,
+                    destination = destination,
+                    attachment = attachment.copy(fileName = safeName),
+                    action = action,
+                    cleanupScope = cleanupScope,
+                    plaintextCleanupScheduler = plaintextCleanupScheduler,
+                ),
+            )
+        }
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (error: AttachmentException) {

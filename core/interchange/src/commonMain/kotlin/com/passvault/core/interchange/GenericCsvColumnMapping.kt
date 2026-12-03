@@ -90,21 +90,7 @@ internal fun csvImport(input: String, mapping: GenericCsvColumnMapping): ImportP
         val type = field("type")
         val record = field("passvault_extra")
         val item = if (record != null) {
-            val extra = boundedJson(record) as JsonObject
-            val present = (extra.getValue("present") as JsonArray).map { it.jsonPrimitive.content }
-            val json = buildJsonObject {
-                val other = extra - "present" - "additionalUrls"
-                other.forEach { (key, value) -> put(key, value) }
-                for (key in present) {
-                    if (key == "urls") {
-                        val additional = extra.getValue("additionalUrls") as JsonArray
-                        put(key, JsonArray(listOf(JsonPrimitive(field("url"))) + additional))
-                    } else {
-                        put(key, requireNotNull(field(key)))
-                    }
-                }
-            }
-            Json.decodeFromJsonElement(InterchangeItem.serializer(), json)
+            decodeCsvRecord(record) { key -> field(key) }
         } else {
             InterchangeItem(
                 title = requireNotNull(field("title", "name")),
@@ -131,4 +117,29 @@ internal fun csvImport(input: String, mapping: GenericCsvColumnMapping): ImportP
     }
     val warnings = if (extras == 0) emptyList() else listOf(InterchangeWarning("EXTRA_COLUMNS_PRESERVED", extras))
     return ImportPlan(items, warnings = warnings)
+}
+
+private fun decodeCsvRecord(record: String, field: (String) -> String?): InterchangeItem {
+    val extra = boundedJson(record) as JsonObject
+    val present = (extra.getValue("present") as JsonArray).map { it.jsonPrimitive.content }
+    val escaped = (extra["escaped"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet()
+    fun scalar(key: String): String {
+        val value = requireNotNull(field(key))
+        if (key !in escaped) return value
+        require(value.startsWith("'") && needsFormulaProtection(value.substring(1)))
+        return value.substring(1)
+    }
+    val json = buildJsonObject {
+        val other = extra - "present" - "additionalUrls" - "escaped"
+        other.forEach { (key, value) -> put(key, value) }
+        for (key in present) {
+            if (key == "urls") {
+                val additional = extra.getValue("additionalUrls") as JsonArray
+                put(key, JsonArray(listOf(JsonPrimitive(scalar("url"))) + additional))
+            } else {
+                put(key, scalar(key))
+            }
+        }
+    }
+    return Json.decodeFromJsonElement(InterchangeItem.serializer(), json)
 }

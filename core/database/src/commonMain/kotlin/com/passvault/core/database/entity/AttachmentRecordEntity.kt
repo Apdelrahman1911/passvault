@@ -67,6 +67,8 @@ data class AttachmentRecordEntity(
     @ColumnInfo(name = "storage_state", defaultValue = "'LEGACY'")
     val storageState: String = STORAGE_STATE_LEGACY,
 ) {
+    override fun toString(): String = "AttachmentRecordEntity([REDACTED])"
+
     @Suppress("CyclomaticComplexMethod") // Explicit field equality is required for ByteArray content semantics.
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

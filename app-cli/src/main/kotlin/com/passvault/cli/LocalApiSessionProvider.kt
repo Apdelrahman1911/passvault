@@ -1,0 +1,222 @@
+package com.passvault.cli
+
+import com.passvault.core.devtools.env.FieldRef
+import com.passvault.core.devtools.localapi.ApiProof
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.net.ProxySelector
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermission
+import java.security.KeyFactory
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.spec.PKCS8EncodedKeySpec
+import java.time.Duration
+import java.time.Instant
+import java.util.Base64
+import java.util.UUID
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+
+private val identifier = Regex("[A-Za-z0-9_-]{1,128}")
+internal const val BROKER_HELP =
+    "Start and unlock PassVault Desktop, enable its Local API, and check the CLI enrollment settings."
+
+class LocalApiSessionProvider internal constructor(private val setting: (String) -> String?) : CliSessionProvider {
+    constructor() : this(System::getenv)
+
+    override fun connect(): CliSession? {
+        if (setting("PASSVAULT_CLI_ENABLED") != "1") return null
+        return brokerCall {
+            fun config(name: String) = requireNotNull(setting("PASSVAULT_CLI_$name"))
+            fun id(name: String) = config(name).also { require(identifier.matches(it)) }
+            val port = config("PORT").toInt().also { require(it in 1..65535) }
+            val host = setting("PASSVAULT_CLI_HOST") ?: "127.0.0.1"
+            require(host in setOf("127.0.0.1", "::1"))
+            val base = URI("https", null, host, port, null, null, null)
+            val trust = KeyStore.getInstance("PKCS12").apply {
+                load(null, null)
+                Files.newInputStream(Path.of(config("CERT"))).use {
+                    setCertificateEntry("broker", CertificateFactory.getInstance("X.509").generateCertificate(it))
+                }
+            }
+            val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(trust)
+            }
+            val tls = SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
+            val http = HttpClient.newBuilder().sslContext(tls).proxy(ProxySelector.of(null))
+                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(3)).build()
+            val path = Path.of(config("KEY"))
+            require(Files.isRegularFile(path))
+            Files.getFileAttributeView(path, PosixFileAttributeView::class.java)?.let {
+                val privatePermissions = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
+                require(privatePermissions.containsAll(it.readAttributes().permissions()))
+            }
+            val bytes = Files.newInputStream(path).use { it.readNBytes(4097) }
+            val key = try {
+                require(bytes.size <= 4096)
+                KeyFactory.getInstance("Ed25519").generatePrivate(PKCS8EncodedKeySpec(bytes))
+            } finally {
+                bytes.fill(0)
+            }
+            BrokerSession(http, base, id("BROKER"), id("CLIENT"), id("VAULT"), key).apply { enroll() }
+        }
+    }
+}
+
+@Suppress("TooGenericExceptionCaught") // No transport, parser or key-provider diagnostics cross the CLI boundary.
+private inline fun <T> brokerCall(block: () -> T): T = try {
+    block()
+} catch (_: InterruptedException) {
+    Thread.currentThread().interrupt()
+    throw BrokerUnavailable()
+} catch (_: BrokerDenied) {
+    throw BrokerDenied()
+} catch (_: Exception) {
+    throw BrokerUnavailable()
+}
+
+internal class BrokerUnavailable : Exception(BROKER_HELP)
+private class BrokerDenied : IllegalStateException("Broker denied access.")
+
+private class BrokerSession(
+    private val http: HttpClient,
+    private val base: URI,
+    private val broker: String,
+    private val client: String,
+    private val scope: String,
+    private val key: PrivateKey,
+) : CliSession, AutoCloseable {
+    private var token: String? = null
+
+    fun enroll() {
+        val challenge = post("/v1/challenges", buildJsonObject { put("clientId", client) }).second
+        val id = UUID.fromString(challenge.string("challengeId")).toString()
+        val nonce = challenge.string("nonce").also { require(it.matches(Regex("[A-Za-z0-9_-]{43}"))) }
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { stream ->
+            for (field in listOf("pv-session-v1", id, nonce, client, broker, "pv-api-v1")) {
+                val encoded = field.toByteArray()
+                stream.writeInt(encoded.size)
+                stream.write(encoded)
+            }
+        }
+        token = post("/v1/sessions", buildJsonObject {
+            put("clientId", client)
+            put("challengeId", id)
+            put("signature", sign(bytes.toByteArray()))
+        }).second.string("token").also { require(it.matches(Regex("[A-Za-z0-9_-]{43}"))) }
+    }
+
+    private fun sign(bytes: ByteArray): String = Signature.getInstance("Ed25519").run {
+        initSign(key)
+        update(bytes)
+        Base64.getUrlEncoder().withoutPadding().encodeToString(sign())
+    }
+
+    private fun request(path: String, body: ByteArray, method: String): HttpRequest {
+        val builder = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(5))
+            .header("Content-Type", "application/json")
+        token?.let { bearer ->
+            val nonce = UUID.randomUUID().toString().replace("-", "")
+            val time = Instant.now().epochSecond.toString()
+            val proof = ApiProof(broker, client, bearer).message(method, path, nonce, time, body)
+            builder.header("Authorization", "Bearer $bearer").header("X-PV-Time", time)
+                .header("X-PV-Nonce", nonce).header("X-PV-Proof", sign(proof))
+        }
+        return builder.method(method, HttpRequest.BodyPublishers.ofByteArray(body)).build()
+    }
+
+    private fun post(path: String, data: JsonObject): Pair<Int, JsonObject> = brokerCall {
+        val req = request(path, data.toString().toByteArray(), "POST")
+        val response = http.send(req, HttpResponse.BodyHandlers.ofInputStream())
+        response.body().use { stream ->
+            val status = response.statusCode()
+            if (status in setOf(401, 403)) throw BrokerDenied()
+            check(status == 200 || status == 202)
+            val bytes = stream.readNBytes(65537)
+            try {
+                require(bytes.size <= 65536)
+                status to Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
+            } finally {
+                bytes.fill(0)
+            }
+        }
+    }
+
+    override fun close() {
+        if (token == null) return
+        try {
+            brokerCall {
+                val req = request("/v1/session", byteArrayOf(), "DELETE")
+                http.send(req, HttpResponse.BodyHandlers.discarding())
+            }
+        } finally {
+            token = null
+        }
+    }
+
+    override fun list(vault: String?, type: String?): List<String> = brokerCall {
+        if ((vault != null && vault != scope) || type != null) throw BrokerDenied()
+        post("/v1/metadata", buildJsonObject { put("vaultId", scope) }).second.getValue("items").jsonArray
+            .also { require(it.size <= 20) }.map { item ->
+                item.jsonPrimitive.content.also { require(item.jsonPrimitive.isString && identifier.matches(it)) }
+            }
+    }
+
+    override fun canRead(ref: FieldRef) =
+        ref.vault == scope && ref.field in setOf("password", "api_token") && ref.item in list(scope, null)
+
+    override fun resolve(ref: FieldRef): CharArray = brokerCall {
+        if (!canRead(ref)) throw BrokerDenied()
+        val (submitted, response) = post("/v1/operations", buildJsonObject {
+            put("vaultId", scope)
+            put("itemId", ref.item)
+            put("operation", "read_field")
+            put("parameters", buildJsonObject {
+                put("fieldId", ref.field)
+                put("operationId", UUID.randomUUID().toString())
+            })
+        })
+        check(submitted == 202)
+        val requestId = UUID.fromString(response.string("requestId")).toString()
+        val query = buildJsonObject { put("requestId", requestId) }
+        val deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos()
+        while (System.nanoTime() < deadline) {
+            val (status, result) = post("/v1/results", query)
+            if (status == 200) {
+                check(result.string("status") == "completed")
+                return@brokerCall result.string("value").toCharArray()
+            }
+            Thread.sleep(2000)
+        }
+        throw BrokerDenied()
+    }
+
+    // The Local API cannot authorize arbitrary CLI commands or relay these protocols.
+    override fun approve(command: List<String>, references: Map<String, FieldRef>) = false
+    override fun expirationCheck(): Nothing = throw BrokerDenied()
+    override fun ssh(socket: Path): Nothing = throw BrokerDenied()
+    override val git: Nothing get() = throw BrokerDenied()
+    override val mcp: Nothing get() = throw BrokerDenied()
+}
+
+private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.let {
+    require(it.isString)
+    it.content
+}

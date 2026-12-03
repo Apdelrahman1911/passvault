@@ -63,7 +63,14 @@ class MultiVaultCatalogTest {
             catalog.switch(second.id)
             assertTrue(sessions.unlockedVaults().isEmpty())
             assertEquals(second.id, catalog.selected()?.id)
-            catalog.deleteWithWipe(second.id)
+            val incorrect = SensitiveText.from("incorrect vault password")
+            try {
+                kotlin.test.assertFails { catalog.deleteWithWipe(second.id, incorrect) }
+                assertEquals(second.id, catalog.selected()?.id)
+            } finally {
+                incorrect.clear()
+            }
+            catalog.deleteWithWipe(second.id, password)
             assertEquals(listOf(legacy.id), catalog.list().map { it.id })
         } finally {
             sessions.lockAll()
