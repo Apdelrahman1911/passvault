@@ -64,37 +64,53 @@ internal class LiveSyncDevicesController(
     private val store: PersistentSyncStateStore,
     private val leaseVaultKey: suspend () -> ByteArray,
     private val requireCurrent: suspend () -> Unit,
-    private val host: SyncMembershipHost,
+    private val host: SyncMembershipHost?,
     private val registry: DeviceRegistry,
     private val runtime: SyncRuntimeFactory,
     private val vaultId: String,
     providers: Set<SyncProvider>,
     private val clock: Clock = Clock.System,
     private val audit: ExpansionAudit? = null,
+    private val localDeviceId: String = requireNotNull(host).localDeviceId,
 ) : SyncDeviceActions {
     private val supported = providers + SyncProvider.Off
     private val mutex = Mutex()
     private var conflict: ConflictProgress? = null
     private val screens = MutableStateFlow(SyncDeviceState(supported = supported))
     private val details = MutableStateFlow(SyncDetails())
+    val canManageMembership = host != null
+    val requiresServerToken = host == null
     val state = screens.asStateFlow()
     val status = details.asStateFlow()
 
     fun refresh() = act { load(::display) }
     fun syncNow() = act(ExpansionEvent.SyncRun) { sync(null) }
 
-    fun configure(provider: SyncProvider, endpoint: String, namespace: String) = act(ExpansionEvent.SyncConfigured) {
-        require(provider in supported)
-        require(provider == SyncProvider.Off || validSyncNamespace(namespace))
-        require(provider == SyncProvider.Off || validSyncEndpoint(provider, endpoint))
+    fun configure(
+        provider: SyncProvider, endpoint: String, namespace: String, token: String = "",
+    ) = act(ExpansionEvent.SyncConfigured) {
+        validateConfiguration(provider, endpoint, namespace, token)
         update {
             val previous = it.provider?.options.orEmpty()
-            val saved = if (provider == SyncProvider.Off) previous else previous + (NAMESPACE to namespace)
+            val saved = if (provider == SyncProvider.Off) previous else previous + (SYNC_NAMESPACE to namespace)
+            val options = if (token.isBlank()) saved else saved + (SYNC_TOKEN to token)
+            require(!requiresServerToken || provider != SyncProvider.Server || !options[SYNC_TOKEN].isNullOrEmpty())
             val address = if (provider == SyncProvider.Off) it.provider?.endpoint else endpoint.ifBlank { null }
-            it.copy(provider = SyncProviderConfiguration(provider.name, address, saved))
+            if (it.checkpoint != null) {
+                require(address == it.provider?.endpoint && saved[SYNC_NAMESPACE] == previous[SYNC_NAMESPACE])
+            }
+            it.copy(provider = SyncProviderConfiguration(provider.name, address, options))
         }
         clearConflict()
         load(::display)
+    }
+
+    private fun validateConfiguration(provider: SyncProvider, endpoint: String, namespace: String, token: String) {
+        require(provider in supported)
+        require(provider == SyncProvider.Off || validSyncNamespace(namespace))
+        require(provider == SyncProvider.Off || validSyncEndpoint(provider, endpoint))
+        require(!requiresServerToken || provider != SyncProvider.Server || namespace.length in 16..128)
+        require(token.isEmpty() || token.length <= 2048 && token.all { character -> character.code in 33..126 })
     }
 
     override fun select(provider: SyncProvider) {
@@ -103,12 +119,13 @@ internal class LiveSyncDevicesController(
     }
 
     override fun pair() {
+        val host = host ?: return
         act {
             check(details.value.provider != SyncProvider.Off)
             val device = host.verifiedPairing() ?: return@act
             load { state ->
                 val membership = state.membershipHistory.last()
-                require(host.localDeviceId in membership.revision.active)
+                require(localDeviceId in membership.revision.active)
                 host.publish(registry.enroll(vaultId, membership, device))
             }
             clearConflict()
@@ -118,8 +135,9 @@ internal class LiveSyncDevicesController(
     }
 
     override fun revoke(id: String) {
+        val host = host ?: return
         act(ExpansionEvent.SyncRevoked) {
-            require(id != host.localDeviceId)
+            require(id != localDeviceId)
             load { state -> host.publish(registry.revoke(state.membershipHistory.last(), id)) }
             clearConflict()
             load(::display)
@@ -210,13 +228,13 @@ internal class LiveSyncDevicesController(
         val names = state.membershipHistory.lastOrNull()?.revision?.active.orEmpty()
         screens.value = screens.value.copy(
             provider = provider,
-            devices = names.values.filter { it.id != host.localDeviceId }.sortedBy { it.id }.map { device ->
+            devices = names.values.filter { it.id != localDeviceId }.sortedBy { it.id }.map { device ->
                 SyncDevice(device.id, device.id, "—", "—", device.signingFingerprint)
             },
         )
         details.value = details.value.copy(
             provider = provider, endpoint = config?.endpoint.orEmpty(),
-            namespace = config?.options?.get(NAMESPACE).orEmpty(), lastSync = last,
+            namespace = config?.options?.get(SYNC_NAMESPACE).orEmpty(), lastSync = last,
         )
     }
 
@@ -282,7 +300,6 @@ internal class LiveSyncDevicesController(
 
     private companion object {
         const val LAST_SYNC = "lastSyncMillis"
-        const val NAMESPACE = "namespace"
     }
 }
 
@@ -295,9 +312,12 @@ internal fun validSyncNamespace(namespace: String): Boolean = Regex("[A-Za-z0-9_
 internal fun validSyncEndpoint(provider: SyncProvider, endpoint: String): Boolean = when (provider) {
     SyncProvider.Off -> true
     SyncProvider.Lan -> endpoint.isEmpty() || HTTPS_ENDPOINT.matches(endpoint)
-    SyncProvider.Server, SyncProvider.WebDav -> HTTPS_ENDPOINT.matches(endpoint)
+    SyncProvider.Server -> HTTPS_ORIGIN.matches(endpoint)
+    SyncProvider.WebDav -> HTTPS_ENDPOINT.matches(endpoint)
     else -> false
 }
+
+private val HTTPS_ORIGIN = Regex("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?/?")
 
 private val HTTPS_ENDPOINT = Regex("https://[A-Za-z0-9.\\-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9/._~%\\-]*)?")
 
@@ -306,3 +326,6 @@ private fun SyncResolution.decision(): ConflictDecision = when (this) {
     SyncResolution.Remote -> ConflictDecision(ResolutionPolicy.KEEP_REMOTE)
     SyncResolution.Both -> ConflictDecision(ResolutionPolicy.KEEP_BOTH_COPY, copyId = Uuid.random().toString())
 }
+
+internal const val SYNC_TOKEN = "token"
+internal const val SYNC_NAMESPACE = "namespace"

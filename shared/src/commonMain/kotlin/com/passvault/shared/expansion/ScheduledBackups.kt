@@ -238,11 +238,18 @@ private class ScheduledBackupSink(
 
 
 /** Run in the provider's unlocked session scope so lock cancels the schedule worker. */
+@Suppress("TooGenericExceptionCaught") // A failed run can be retried without disabling other session capabilities.
 internal suspend fun monitorScheduledBackups(services: LiveExpansionPanels) {
     val controller = services.backups ?: return
     while (true) {
         services.requireCurrent()
-        controller.runIfDue()?.lastOutcome?.let { services.audit?.record(ExpansionEvent.Backup, it) }
+        try {
+            controller.runIfDue()?.lastOutcome?.let { services.audit?.record(ExpansionEvent.Backup, it) }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // The schedule remains available to retry from the panel.
+        }
         delay(1.minutes)
     }
 }

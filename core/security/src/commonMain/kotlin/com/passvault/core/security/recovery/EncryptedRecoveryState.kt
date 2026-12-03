@@ -44,7 +44,8 @@ class EncryptedRecoveryState(
 
     private suspend fun readFile(): ByteArray? = withContext(Dispatchers.Default) {
         val metadata = fileSystem.metadataOrNull(path) ?: return@withContext null
-        require(metadata.isRegularFile && (metadata.size ?: 0L) in (NONCE_BYTES + 20).toLong()..MAX_FILE_BYTES)
+        require(metadata.symlinkTarget == null && metadata.isRegularFile)
+        require((metadata.size ?: 0L) in (NONCE_BYTES + 20).toLong()..MAX_FILE_BYTES)
         val key = keyProvider()
         try {
             require(key.size == 32)

@@ -1,6 +1,7 @@
 package com.passvault.desktop
 
 import com.passvault.core.devtools.AuditTrail
+import com.passvault.core.devtools.AuditEvent
 import com.passvault.core.devtools.localapi.BrokerOperation
 import com.passvault.core.devtools.localapi.BrokerOperationKind
 import com.passvault.core.devtools.localapi.BrokerOperationRequest
@@ -56,6 +57,7 @@ internal class DesktopDeveloperToolsHost(
     private var epoch = 0L
     private var bound: VaultSessionState.Unlocked? = null
     private var api: LocalApi? = null
+    private var listenerAudit: AuditTrail? = null
     private val listenerState = MutableStateFlow<LocalApiStatus?>(null)
     val status = listenerState.asStateFlow()
 
@@ -95,7 +97,8 @@ internal class DesktopDeveloperToolsHost(
         session: VaultSessionState.Unlocked, enrollment: LocalApiEnrollment, expected: Long,
     ): InetSocketAddress? {
         if (epoch != expected || !canEnable(session)) return null
-        val listener = LocalApi(BROKER, enabled = true, audit = auditTrail())
+        val trail = auditTrail()
+        val listener = LocalApi(BROKER, enabled = true, audit = trail)
         return try {
             listener.register(CLIENT, enrollment.key, enrollment.vault, enrollment.items)
             registerOperations(listener, session, enrollment)
@@ -104,6 +107,8 @@ internal class DesktopDeveloperToolsHost(
                 listener.close()
                 null
             } else {
+                trail.record(AuditEvent.API_LISTENER_START, true)
+                listenerAudit = trail
                 bound = session
                 api = listener
                 listenerState.value = LocalApiStatus(session, endpoint, enrollment.vault, enrollment.items.toList())
@@ -151,6 +156,8 @@ internal class DesktopDeveloperToolsHost(
     fun disable() {
         epoch++
         val listener = api
+        val trail = listenerAudit
+        listenerAudit = null
         api = null
         listenerState.value = null
         bound = null
@@ -159,6 +166,7 @@ internal class DesktopDeveloperToolsHost(
                 runCatching { listener.revokeClient(CLIENT) }
             } finally {
                 listener.lock()
+                runCatching { trail?.record(AuditEvent.API_LISTENER_STOP, true) }
             }
         }
     }

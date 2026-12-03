@@ -203,11 +203,29 @@ internal fun SharingPanel(controller: EncryptedSharing, services: LiveExpansionP
     var importing by remember { mutableStateOf(false) }
     LoadPanel(task) { choices = controller.choices() }
     ExpansionDialog(Res.string.settings_encrypted_sharing, dismiss, task) {
+        controller.trust?.let { ShareTrustControls(it, task, services.copySensitive) }
         PanelButton(if (importing) Res.string.live_share_create else Res.string.live_share_import, !task.busy) {
             importing = !importing
         }
         if (importing) SharingImport(controller, task) { choices = controller.choices() }
         else SharingCreate(controller, choices, task, services.copySensitive)
+    }
+}
+
+@Composable
+private fun ShareTrustControls(trust: SharingTrust, task: PanelTask, copy: suspend (String) -> Unit) {
+    var card by remember { mutableStateOf("") }
+    Text(stringResource(Res.string.live_share_verify_peer))
+    PanelButton(Res.string.live_share_copy_identity, !task.busy) { task.run { copy(trust.local.card) } }
+    PanelButton(Res.string.live_share_copy_key, !task.busy) { task.run { copy(trust.ownKey()) } }
+    PanelInput(card, { card = it.take(128) }, Res.string.live_share_identity)
+    PanelButton(Res.string.live_share_pin, !task.busy && card.isNotBlank()) {
+        val submitted = card
+        task.run {
+            trust.pin(submitted)
+            card = ""
+            task.notify(Res.string.live_ok)
+        }
     }
 }
 

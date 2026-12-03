@@ -2,6 +2,7 @@ package com.passvault.core.security.recovery
 
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.EncryptedData
+import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.security.rotation.ReauthenticationGate
 import com.passvault.core.security.rotation.SensitiveAction
 import java.security.MessageDigest
@@ -41,6 +42,13 @@ class RecoveryKit internal constructor(
     private val key: CharArray,
 ) : AutoCloseable {
     @Synchronized
+    fun exportCode(gate: ReauthenticationGate): SensitiveText {
+        gate.consume(SensitiveAction.RECOVERY_EXPORT, slot.binding())
+        check(key.first() != '\u0000')
+        return SensitiveText.from(key)
+    }
+
+    @Synchronized
     fun printableSheet(gate: ReauthenticationGate): RecoverySheet {
         gate.consume(SensitiveAction.RECOVERY_EXPORT, slot.binding())
         check(key.first() != '\u0000')
@@ -59,9 +67,26 @@ class RecoveryKitGenerator(
     suspend fun activeSlot(): RecoverySlot? {
         val stored = persistence?.read() ?: return null
         return try {
-            readSlot(Buffer().write(stored))
+            readSlot(Buffer().write(stored)).takeIf { stored.size > SLOT_HEADER_BYTES }
         } finally {
             stored.fill(0)
+        }
+    }
+
+    suspend fun nextEpoch(): Long {
+        val stored = persistence?.read() ?: return 1
+        return try {
+            Math.addExact(readSlot(Buffer().write(stored)).epoch, 1)
+        } finally {
+            stored.fill(0)
+        }
+    }
+
+    suspend fun revokeActive() {
+        requireNotNull(persistence).update { previous ->
+            val stored = requireNotNull(previous)
+            require(stored.size > SLOT_HEADER_BYTES)
+            stored.copyOf(SLOT_HEADER_BYTES) to Unit
         }
     }
 
@@ -149,6 +174,8 @@ class RecoveryKitGenerator(
         }
     }
 }
+
+private const val SLOT_HEADER_BYTES = 40
 
 internal object RecoveryKeyCodec {
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"

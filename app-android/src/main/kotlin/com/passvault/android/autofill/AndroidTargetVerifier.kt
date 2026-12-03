@@ -6,8 +6,8 @@ import androidx.annotation.RequiresApi
 import java.net.IDN
 import java.net.URI
 import java.security.MessageDigest
-import java.util.Base64
 import java.util.Locale
+import kotlin.io.encoding.Base64
 
 /** Signers are unpadded base64url SHA-256 digests of the installed DER certificates. */
 internal data class InstalledCaller(val packageName: String, val signers: Set<String>) {
@@ -35,8 +35,8 @@ internal object AndroidTargetVerifier {
         }
         if (signatures.isNullOrEmpty()) return null
         val sha256 = MessageDigest.getInstance("SHA-256")
-        val encoder = Base64.getUrlEncoder().withoutPadding()
-        val signers = signatures.map { encoder.encodeToString(sha256.digest(it.toByteArray())) }
+        val encoder = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+        val signers = signatures.map { encoder.encode(sha256.digest(it.toByteArray())) }
         return InstalledCaller(packageName, signers.toSet())
     }
 

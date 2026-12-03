@@ -57,6 +57,7 @@ data class ExpansionBindings(
     val developerActions: DeveloperActions? = null,
     val rotateVaultKey: (suspend (SensitiveText, SensitiveText) -> Unit)? = null,
     val compareVaultHealth: (suspend () -> List<VaultHealthSummary>)? = null,
+    val syncControls: (@Composable () -> Unit)? = null,
     val panels: Map<ExpansionPanel, @Composable (dismiss: () -> Unit) -> Unit> = emptyMap(),
 )
 
@@ -117,6 +118,7 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
             ExpansionPage.Sync -> {
                 val openSharing = opener(ExpansionPanel.EncryptedSharing)
                 SyncAndDevicesScreen(bindings.devices, bindings.deviceActions, onOpenEncryptedSharing = openSharing)
+                bindings.syncControls?.invoke()
                 if (openSharing == null && bindings.createEncryptedShare != null) {
                     ItemAction(Res.string.exp_envelope) { bindings.createEncryptedShare.invoke() }
                 }
@@ -170,6 +172,20 @@ internal class VaultHealthComparison(val load: suspend () -> List<VaultHealthSum
 internal fun ExpansionBindings.withSharedFallback(shared: ExpansionBindings) = copy(
     createEncryptedFile = createEncryptedFile ?: shared.createEncryptedFile,
     rotateVaultKey = rotateVaultKey ?: shared.rotateVaultKey,
+    catalog = catalog ?: shared.catalog,
+    configureScheduledBackup = configureScheduledBackup ?: shared.configureScheduledBackup,
+    createEncryptedShare = createEncryptedShare ?: shared.createEncryptedShare,
+    migration = migration ?: shared.migration,
+    devices = chooseExpansionState(devices, SyncDeviceState(), deviceActions, shared.devices),
+    deviceActions = deviceActions ?: shared.deviceActions,
+    syncControls = syncControls ?: shared.syncControls,
+    security = chooseExpansionState(security, AdvancedSecurityState(), securityAction, shared.security),
+    securityAction = securityAction ?: shared.securityAction,
+    developer = chooseExpansionState(developer, DeveloperState(), developerActions, shared.developer),
+    developerActions = developerActions ?: shared.developerActions,
     compareVaultHealth = compareVaultHealth ?: shared.compareVaultHealth,
     panels = shared.panels + panels,
 )
+
+private fun <T> chooseExpansionState(state: T, default: T, actions: Any?, fallback: T): T =
+    if (actions != null || state != default) state else fallback

@@ -3,6 +3,10 @@
 package com.passvault.core.database.item
 
 import androidx.room.immediateTransaction
+import androidx.room.deferredTransaction
+import androidx.room.useReaderConnection
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
 import androidx.room.useWriterConnection
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.CryptoEnvelope
@@ -17,6 +21,7 @@ import com.passvault.core.database.repository.CredentialRepositoryImpl
 import com.passvault.core.database.repository.VaultSessionManager
 import com.passvault.core.domain.item.ItemPayload
 import com.passvault.core.domain.item.VaultItem
+import com.passvault.core.domain.item.VaultItemType
 import com.passvault.core.domain.model.AttachmentId
 import com.passvault.core.domain.model.Credential
 import com.passvault.core.domain.model.CredentialId
@@ -67,6 +72,112 @@ class VaultItemRepository(
         insertAnchor(fresh, key)
         insertState(fresh, key)
         return fresh
+    }
+
+    suspend fun syncSnapshot(requireCurrent: suspend () -> Unit): Map<String, String> =
+        session.withUnlockedSession { key ->
+            requireCurrent()
+            database.useReaderConnection { connection ->
+                connection.deferredTransaction { syncRecords(key) }
+            }
+        }
+
+    suspend fun applySyncSnapshot(
+        expected: Map<String, String>,
+        replacement: Map<String, String>,
+        requireCurrent: suspend () -> Unit,
+    ): Boolean = session.withUnlockedSession { key ->
+        requireCurrent()
+        database.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                if (syncRecords(key) != expected) return@immediateTransaction false
+                (expected.keys - replacement.keys).forEach { id ->
+                    updateFromSync(CredentialId(id), key, null)
+                }
+                replacement.forEach { (id, encoded) ->
+                    if (expected[id] != encoded) applySyncRecord(id, encoded, key)
+                }
+                requireCurrent()
+                true
+            }
+        }
+    }
+
+    private suspend fun syncRecords(key: ByteArray): Map<String, String> = buildMap {
+        var after = ""
+        while (true) {
+            val rows = database.vaultBackupDao().getCredentialPage(after, 8)
+            if (rows.isEmpty()) break
+            for (row in rows) {
+                val item = try {
+                    requireNotNull(readCurrent(CredentialId(row.id), key))
+                } catch (_: UnsupportedItemFormatException) {
+                    continue
+                }
+                try {
+                    if (item.deletedAt == null && item.body.type != VaultItemType.ENCRYPTED_FILE && SYNC_ID.matches(row.id)) {
+                        val bytes = ItemStateCodec.encode(item.copy(
+                            id = syncPlaceholder, revision = SYNC_REVISION, folder = null, tags = emptySet(),
+                            attachments = emptyList(), createdAt = 0, updatedAt = 0, lastUsedAt = null,
+                        ))
+                        try {
+                            put(row.id, bytes.toByteString().base64())
+                        } finally {
+                            bytes.fill(0)
+                        }
+                    }
+                } finally {
+                    item.clearSensitiveValues()
+                }
+            }
+            after = rows.last().id
+        }
+    }
+
+    private suspend fun applySyncRecord(id: String, encoded: String, key: ByteArray) {
+        require(SYNC_ID.matches(id))
+        require(encoded.length <= MAX_SYNC_RECORD)
+        val bytes = requireNotNull(encoded.decodeBase64()).toByteArray()
+        val item = try {
+            ItemStateCodec.decode(bytes, syncPlaceholder.value, SYNC_REVISION).copy(id = CredentialId(id))
+        } finally {
+            bytes.fill(0)
+        }
+        try {
+            require(item.body.type != VaultItemType.ENCRYPTED_FILE && item.deletedAt == null && item.trashPurgeAt == null)
+            require(item.attachments.isEmpty() && item.folder == null && item.tags.isEmpty())
+            if (database.credentialDao().getById(id) == null) {
+                createUnlocked(item, item.id, key).clearSensitiveValues()
+            } else {
+                updateFromSync(item.id, key, item)
+            }
+        } finally {
+            item.clearSensitiveValues()
+        }
+    }
+
+    private suspend fun updateFromSync(id: CredentialId, key: ByteArray, item: VaultItem?) {
+        var previous: VaultItem? = null
+        try {
+            mutateUnlocked(id, key) { prior, _ ->
+                previous = prior
+                require(prior.body.type != VaultItemType.ENCRYPTED_FILE)
+                if (item == null) {
+                    val whenDeleted = clock.now()
+                    prior.copy(
+                        deletedAt = whenDeleted.toEpochMilliseconds(),
+                        trashPurgeAt = (whenDeleted + 30.days).toEpochMilliseconds(),
+                    )
+                } else {
+                    item.copy(
+                        createdAt = prior.createdAt, folder = prior.folder, tags = prior.tags,
+                        attachments = prior.attachments, lastUsedAt = prior.lastUsedAt,
+                    )
+                }
+            }.clearSensitiveValues()
+        } finally {
+            previous?.clearSensitiveValues()
+        }
     }
 
     suspend fun get(id: CredentialId): VaultItem? = session.withUnlockedSession { key ->
@@ -523,3 +634,9 @@ class VaultItemRepository(
         const val SUMMARY_PAGE_LIMIT = 128
     }
 }
+
+private const val SYNC_REVISION = "sync-item-v1"
+private const val MAX_SYNC_RECORD = 2 * 1024 * 1024
+private val syncPlaceholder = CredentialId("00000000-0000-0000-0000-000000000000")
+
+private val SYNC_ID = Regex("[A-Za-z0-9_-]{1,128}")

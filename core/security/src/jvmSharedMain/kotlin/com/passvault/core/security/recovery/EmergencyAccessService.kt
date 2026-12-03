@@ -2,17 +2,18 @@ package com.passvault.core.security.recovery
 
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.EncryptedData
+import com.passvault.core.crypto.SodiumRuntime
+import com.passvault.core.crypto.SodiumX25519
 import com.passvault.core.security.audit.SecurityAuditLog
 import com.passvault.core.security.audit.SecurityEvent
 import com.passvault.core.security.rotation.ReauthenticationGate
 import com.passvault.core.security.rotation.SensitiveAction
 import java.security.MessageDigest
 import java.security.KeyFactory
-import java.security.KeyPairGenerator
 import java.security.PublicKey
+import java.security.NoSuchAlgorithmException
 import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
-import javax.crypto.KeyAgreement
 import kotlinx.coroutines.delay
 import okio.Buffer
 import kotlinx.coroutines.sync.Mutex
@@ -22,7 +23,11 @@ class EmergencyEnvelope(val ephemeralKey: PublicKey, val wrapped: EncryptedData)
     override fun toString() = "EmergencyEnvelope([REDACTED])"
 }
 
-enum class GrantState { ENROLLED, REQUESTED, DENIED, RELEASED, REVOKED }
+enum class GrantState { ENROLLED, REQUESTED, DENIED, RELEASED, REVOKED, CANCELLED }
+
+data class EmergencyGrantSummary(
+    val id: UUID, val fingerprint: String, val delayDays: Int, val state: GrantState, val deadline: Long,
+)
 
 private class Grant(val recipient: PublicKey, val delayDays: Int) {
     var requestedAt = 0L
@@ -63,9 +68,7 @@ class EmergencyAccessService private constructor(
                         val days = input.readInt()
                         val keySize = input.readInt()
                         require(days in 1..30 && keySize in 1..128)
-                        val key = KeyFactory.getInstance("X25519").generatePublic(
-                            X509EncodedKeySpec(input.readByteArray(keySize.toLong())),
-                        )
+                        val key = recipientKey(input.readByteArray(keySize.toLong()))
                         val grant = Grant(key, days)
                         grant.requestedAt = input.readLong()
                         grant.deadline = input.readLong()
@@ -124,6 +127,22 @@ class EmergencyAccessService private constructor(
         grants.getValue(id).state
     }
 
+    suspend fun contacts(): List<EmergencyGrantSummary> = mutex.withLock {
+        load()
+        grants.map { (id, grant) ->
+            EmergencyGrantSummary(id, fingerprint(grant.recipient), grant.delayDays, grant.state, grant.deadline)
+        }
+    }
+
+    suspend fun cancel(id: UUID) = mutex.withLock {
+        load()
+        val grant = grants.getValue(id)
+        check(grant.state == GrantState.REQUESTED)
+        grant.state = GrantState.CANCELLED
+        save()
+        record(SecurityEvent.EMERGENCY_DENY, id)
+    }
+
     suspend fun request(id: UUID) = mutex.withLock {
         load()
         val grant = grants.getValue(id)
@@ -164,11 +183,13 @@ class EmergencyAccessService private constructor(
         } else {
             check(monotonicMillis() >= grant.deadline)
         }
-        val ephemeral = KeyPairGenerator.getInstance("X25519").generateKeyPair()
-        val shared = KeyAgreement.getInstance("X25519").run {
-            init(ephemeral.private)
-            doPhase(grant.recipient, true)
-            generateSecret()
+        SodiumRuntime.ensureInitialized()
+        val secret = crypto.generateRandom(32).getOrThrow()
+        val (ephemeral, shared) = try {
+            val key = recipientKey(X25519_SPKI + SodiumX25519.publicKey(secret))
+            key to SodiumX25519.agree(secret, rawPublicKey(grant.recipient.encoded))
+        } finally {
+            secret.fill(0)
         }
         val context = "PV-EMERGENCY-1:$id"
         val kek = try {
@@ -187,7 +208,7 @@ class EmergencyAccessService private constructor(
             save()
             if (approveNow) record(SecurityEvent.EMERGENCY_APPROVE, id)
             record(SecurityEvent.EMERGENCY_RELEASE, id)
-            EmergencyEnvelope(ephemeral.public, wrapped).also { transferred = true }
+            EmergencyEnvelope(ephemeral, wrapped).also { transferred = true }
         } finally {
             if (!transferred) wrapped.clear()
         }
@@ -230,11 +251,34 @@ class EmergencyAccessService private constructor(
             epochMillis: () -> Long = System::currentTimeMillis,
         ): EmergencyAccessService = EmergencyAccessService(crypto, gate, audit, epochMillis, state)
 
-        fun enrollmentTarget(key: PublicKey, days: Int): String {
-            val fingerprint = MessageDigest.getInstance("SHA-256").digest(key.encoded).toHexString()
-            return "$fingerprint:$days"
+        fun enrollmentTarget(key: PublicKey, days: Int): String = "${fingerprint(key)}:$days"
+
+        fun recipientKey(encoded: ByteArray): PublicKey {
+            rawPublicKey(encoded)
+            return try {
+                KeyFactory.getInstance("X25519").generatePublic(X509EncodedKeySpec(encoded))
+            } catch (_: NoSuchAlgorithmException) {
+                RawX25519Key(encoded.copyOf())
+            }
         }
+
+        private fun rawPublicKey(encoded: ByteArray): ByteArray {
+            require(encoded.size == X25519_SPKI.size + 32)
+            require(encoded.copyOfRange(0, X25519_SPKI.size).contentEquals(X25519_SPKI))
+            return encoded.copyOfRange(X25519_SPKI.size, encoded.size)
+        }
+
+        private fun fingerprint(key: PublicKey) =
+            MessageDigest.getInstance("SHA-256").digest(key.encoded).toHexString()
+
+        private val X25519_SPKI = "302a300506032b656e032100".hexToByteArray()
     }
 
     private fun record(event: SecurityEvent, id: UUID) = audit.append(event, System.currentTimeMillis(), id)
+}
+
+private class RawX25519Key(private val bytes: ByteArray) : PublicKey {
+    override fun getAlgorithm() = "X25519"
+    override fun getFormat() = "X.509"
+    override fun getEncoded() = bytes.copyOf()
 }

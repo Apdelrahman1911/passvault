@@ -1,6 +1,8 @@
 package com.passvault.shared.di
 
 import com.passvault.core.database.VaultDatabase
+import com.passvault.shared.expansion.ExpansionContext
+import okio.ByteString.Companion.encodeUtf8
 import com.passvault.core.database.attachment.AttachmentRepositoryImpl
 import com.passvault.core.database.repository.RoomImportBatchBackend
 import com.passvault.core.database.repository.VaultRepositoryImpl
@@ -55,6 +57,13 @@ internal val expansionModule get() = module {
             },
             purgeTrash = { scope.get<VaultItemAccess>().purgeExpiredTrash() },
             catalogSession = getOrNull<ActiveVaultSlot>()?.let { slot -> slot::catalogSession },
+            live = { session ->
+                val vaultId = vault.getMetadata().getOrThrow().id.value
+                val directory = vaultCatalogDirectory(scope.get()) / "expansion" / vaultId.encodeUtf8().sha256().hex()
+                val keys = scope.get<com.passvault.core.database.repository.VaultSessionManager>()
+                val context = ExpansionContext.open(vaultId, directory, scope.get(), scope.get(), session, keys)
+                LiveExpansionServices(context, scope.get(), scope.get(), scope.get(), scope.get(), keys)
+            },
         )
     }
     factory { MigrationFiles(get(), get(), get(), get(), get(), get(), get()) }

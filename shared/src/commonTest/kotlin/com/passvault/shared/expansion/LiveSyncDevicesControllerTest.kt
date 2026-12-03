@@ -36,7 +36,7 @@ class LiveSyncDevicesControllerTest {
                 fixture.bootstrap()
                 val controller = fixture.controller()
                 controller.refresh().join()
-                controller.configure(SyncProvider.Server, "https://vault.example/sync", "team").join()
+                controller.configure(SyncProvider.Server, "https://vault.example", "team").join()
                 assertEquals(SyncProvider.Server, controller.state.value.provider)
                 assertEquals("team", controller.status.value.namespace)
                 controller.syncNow().join()

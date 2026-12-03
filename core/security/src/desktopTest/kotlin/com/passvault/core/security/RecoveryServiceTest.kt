@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RecoveryServiceTest {
@@ -43,6 +44,7 @@ class RecoveryServiceTest {
             original.request(id)
             val restarted = reopen()
             assertEquals(GrantState.REQUESTED, restarted.state(id))
+            assertEquals(86_401_000L, restarted.contacts().single().deadline)
             now += 86_399_999
             assertTrue(restarted.dueRequests().isEmpty())
             now++
@@ -81,6 +83,11 @@ class RecoveryServiceTest {
                     assertEquals(next, reopen().activeSlot())
                     assertFails { reopen().recoverActive(printed) }
                     assertFails { reopen().recover(slot, printed, original.envelope) }
+                    reopen().revokeActive()
+                    assertNull(reopen().activeSlot())
+                    assertEquals(3L, reopen().nextEpoch())
+                    assertFails { reopen().recoverActive(printed) }
+                    assertFails { reopen().generate(next, vek) }
                 } finally {
                     printed.fill('\u0000')
                 }

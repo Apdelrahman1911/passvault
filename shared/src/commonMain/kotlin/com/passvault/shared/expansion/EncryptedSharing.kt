@@ -35,6 +35,7 @@ internal class EncryptedSharing(
     private val authorizeSender: (ShareHeader) -> Boolean,
     private val crypto: CryptoEngine,
     private val clock: Clock = Clock.System,
+    val trust: SharingTrust? = null,
 ) {
     suspend fun choices(): List<ShareItem> = buildList {
         var cursor = ""

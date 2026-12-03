@@ -30,6 +30,31 @@ class VaultItemRepositoryTest : RepositorySecurityIntegrationFixture() {
     )
 
     @Test
+    fun `sync snapshot rejects concurrent edits and can restore content under another id`() = runTest {
+        createAndUnlockVault()
+        val repository = items()
+        val title = SensitiveText.from("Original fixture")
+        val renamed = SensitiveText.from("Edited fixture")
+        try {
+            val original = repository.create(
+                VaultItem(CredentialId(""), "", title, ItemPayload.SecureNote(title), createdAt = 0, updatedAt = 0),
+            )
+            val stale = repository.syncSnapshot {}
+            val edited = repository.update(original.copy(title = renamed))
+            assertFalse(repository.applySyncSnapshot(stale, emptyMap()) {})
+            val current = repository.syncSnapshot {}
+            assertEquals(setOf(edited.id.value), current.keys)
+            val target = "671dbc04-6aa3-462c-a95b-1b4a6aa99523"
+            assertTrue(repository.applySyncSnapshot(current, mapOf(target to current.getValue(edited.id.value))) {})
+            assertEquals(mapOf(target to current.getValue(edited.id.value)), repository.syncSnapshot {})
+            assertEquals(original.id, repository.listTrashSummariesPage().items.single().id)
+        } finally {
+            title.clear()
+            renamed.clear()
+        }
+    }
+
+    @Test
     fun `trash deadline is inclusive and summaries retain item types and expiry`() = runTest {
         createAndUnlockVault()
         var millis = 100L

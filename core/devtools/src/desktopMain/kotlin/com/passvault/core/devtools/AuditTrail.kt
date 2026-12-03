@@ -7,7 +7,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
 
-enum class AuditEvent { SSH, MCP, API }
+enum class AuditEvent { SSH, MCP, API, API_LISTENER_START, API_LISTENER_STOP }
 data class AuditEntry(
     val index: Long, val time: Instant, val event: AuditEvent, val allowed: Boolean, val digest: String,
 )

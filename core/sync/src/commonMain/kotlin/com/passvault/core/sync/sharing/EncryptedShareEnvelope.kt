@@ -11,6 +11,7 @@ import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 
 interface AgreementKey {
+    fun clear() = Unit
     val publicKey: ByteArray
     /** Returns the 32-byte X25519 result, rejecting low order points. */
     fun agree(peerPublic: ByteArray): ByteArray
@@ -38,7 +39,12 @@ class ItemSharing(private val crypto: CryptoEngine, private val identity: Device
             crypto.generateRandom(32).getOrThrow().toByteString().hex(), expiresAt,
             requireNotNull(identity.fingerprint(identity.deviceId)))
         val aad = Json.encodeToString(header).encodeToByteArray()
-        val (wrap, blob) = shareKey(ephemeralKey, recipientKey, aad).useAndWipe { key ->
+        val sharedKey = try {
+            shareKey(ephemeralKey, recipientKey, aad)
+        } finally {
+            ephemeralKey.clear()
+        }
+        val (wrap, blob) = sharedKey.useAndWipe { key ->
             crypto.generateMasterKey().getOrThrow().useAndWipe { dek ->
                 Json.encodeToString(fields.filterKeys { it in selected }).encodeToByteArray().useAndWipe { plain ->
                     sealBytes(dek, key, aad) to sealBytes(plain, dek, aad)

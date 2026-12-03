@@ -14,7 +14,7 @@ import com.passvault.android.autofill.AndroidTargetVerifier
 import com.passvault.android.autofill.InstalledCaller
 import com.passvault.android.autofill.OneUseRequests
 import java.security.MessageDigest
-import java.util.Base64
+import kotlin.io.encoding.Base64
 
 internal data class CredentialCaller(val installed: InstalledCaller, val origin: String?)
 
@@ -22,8 +22,9 @@ internal data class CredentialCaller(val installed: InstalledCaller, val origin:
 internal fun Context.verify(info: CallingAppInfo, pins: Set<InstalledCaller>): CredentialCaller? {
     val installed = AndroidTargetVerifier.installed(packageManager, info.packageName) ?: return null
     val digest = MessageDigest.getInstance("SHA-256")
+    val encoder = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
     val reported = info.signingInfo.apkContentsSigners.map {
-        Base64.getUrlEncoder().withoutPadding().encodeToString(digest.digest(it.toByteArray()))
+        encoder.encode(digest.digest(it.toByteArray()))
     }.toSet()
     val origin = info.origin
     return if (reported != installed.signers) null else if (origin == null) {

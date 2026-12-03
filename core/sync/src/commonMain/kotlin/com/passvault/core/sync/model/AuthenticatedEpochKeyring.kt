@@ -27,6 +27,8 @@ class AuthenticatedEpochKeyring internal constructor(history: List<SignedMembers
     /** The caller owns these key copies and should persist them only in the encrypted state store. */
     fun copyEpochRoots(): Map<Long, ByteArray> = memberships.mapValues { (_, member) -> member.epochRoot.copyOf() }
 
+    fun clear() = memberships.values.forEach { it.epochRoot.fill(0) }
+
     internal fun requireCurrent(member: SyncMembership) {
         val current = memberships.getValue(latest)
         require(member.vaultId == current.vaultId && member.epoch == latest)

@@ -983,7 +983,7 @@
     <string name="live_audit_clear">مسح سجل التدقيق</string>
     <string name="live_audit_empty">لا توجد أحداث مطابقة</string>
     <string name="live_audit_vault">الخزنة</string>
-    <string name="live_audit_row">%1$s · %2$s · %3$s</string>
+    <string name="live_audit_row">%1$s، %2$s، %3$s</string>
     <string name="live_ok">نجحت العملية</string>
     <string name="live_failed">فشلت العملية</string>
     <string name="live_backup_enable">تفعيل الجدولة</string>
@@ -1003,7 +1003,7 @@
     <string name="live_profiles_empty">لا توجد عناصر للمطورين</string>
     <string name="live_profiles_no_folder">بلا مجلد</string>
     <string name="live_profiles_items">العناصر: %1$d</string>
-    <string name="live_profiles_count">%1$s: %2$d</string>
+    <string name="live_profiles_count">%1$s، %2$d</string>
     <string name="live_profiles_expired">شهادات منتهية الصلاحية</string>
     <string name="live_profiles_expiring">شهادات توشك صلاحيتها على الانتهاء</string>
     <string name="live_profiles_valid">شهادات سارية</string>
@@ -1013,4 +1013,10 @@
     <string name="live_sync_now">المزامنة الآن</string>
     <string name="live_sync_register">تسجيل جهاز</string>
     <string name="live_sync_working">عملية المزامنة جارية…</string>
+    <string name="live_share_verify_peer">تحقق من هوية جهة الاتصال عبر قناة موثوقة قبل تثبيت رمزها.</string>
+    <string name="live_share_copy_identity">نسخ رمز هويتي</string>
+    <string name="live_share_copy_key">نسخ مفتاح الاستلام الخاص بي</string>
+    <string name="live_share_identity">رمز هوية جهة الاتصال</string>
+    <string name="live_share_pin">تثبيت الهوية الموثوقة</string>
+    <string name="live_sync_token">رمز الوصول إلى الخادم</string>
 </resources>

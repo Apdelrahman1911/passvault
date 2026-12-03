@@ -41,6 +41,7 @@ internal class LiveExpansionPanels(
     val backups: ScheduledBackupController? = null,
     val sharing: EncryptedSharing? = null,
     val profiles: DeveloperProfiles? = null,
+    val authentication: ExpansionAuthentication? = null,
 )
 
 internal fun buildLiveExpansionPanels(
@@ -49,11 +50,13 @@ internal fun buildLiveExpansionPanels(
     services.recovery?.let { controller ->
         put(ExpansionPanel.RecoveryKit) { dismiss ->
             RecoveryPanel(controller, services, dismiss)
+            ExpansionAuthenticationPrompt(services.authentication)
         }
     }
     services.emergency?.let { controller ->
         put(ExpansionPanel.EmergencyAccess) { dismiss ->
             EmergencyPanel(controller, services, dismiss)
+            ExpansionAuthenticationPrompt(services.authentication)
         }
     }
     services.audit?.let { controller ->
