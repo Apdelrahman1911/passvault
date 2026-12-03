@@ -50,6 +50,40 @@ class UI:
     def target(self, node):
         return {"snapshot_id": self.snapshot_id, "id": node["id"]}
 
+    def dismiss_mobile_keyboard(self):
+        from agent import ClientError
+        row = os.environ["PV_ROW"]
+        if row == "android":
+            try:
+                self.cmd("keyboard.dismiss")
+                time.sleep(0.3)
+            except ClientError as error:
+                if error.code not in {"unsupported_command", "invalid_arguments"}:
+                    raise
+        elif row == "ios":
+            # Never call iOS `keyboard.dismiss`: AXe's fallback presses Return/Done,
+            # which triggers ImeAction.Done/Next and submits the active form. Use
+            # PassVault's dedicated `nav.dismissKeyboard` accessory when present.
+            btn = next(
+                (
+                    n for n in self.nodes()
+                    if n.get("visible", True)
+                    and n.get("enabled", True) is not False
+                    and "nav.dismissKeyboard" in (
+                        (n.get("resource_id") or "").split(":id/")[-1],
+                        n.get("accessibility_id") or "",
+                    )
+                ),
+                None,
+            )
+            if btn is not None:
+                try:
+                    self.cmd("element.click", **self.target(btn))
+                    time.sleep(0.25)
+                except ClientError as error:
+                    if error.code not in {"stale_snapshot", "element_not_actionable", "element_not_found"}:
+                        raise
+
     def wait(self, key, role=None, *, literal=False, substitution=None, enabled=None, timeout=18, unique=True):
         deadline = time.monotonic() + timeout
         scrolled = False
@@ -66,12 +100,7 @@ class UI:
                     label = label.replace("%1$s", labels(self.language)[substitution])
                 from agent import ClientError
                 if os.environ["PV_ROW"] in ("android", "ios"):
-                    try:
-                        self.cmd("keyboard.dismiss")
-                        time.sleep(0.25)
-                    except ClientError as error:
-                        if error.code not in {"unsupported_command", "invalid_arguments"}:
-                            raise
+                    self.dismiss_mobile_keyboard()
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
@@ -131,14 +160,17 @@ class UI:
                 # IME / AnimatedVisibility layout shifts to settle, and scroll into view if
                 # the target is clipped or near the bottom edge of a phone viewport.
                 if opts.get("role") == "button":
-                    try:
-                        if self.cmd("keyboard.visible").get("visible"):
-                            self.cmd("keyboard.dismiss")
-                            time.sleep(0.35)
-                            node = self.wait(key, **opts)
-                    except ClientError as error:
-                        if error.code not in {"unsupported_command", "invalid_arguments"}:
-                            raise
+                    if os.environ["PV_ROW"] == "android":
+                        try:
+                            if self.cmd("keyboard.visible").get("visible"):
+                                self.dismiss_mobile_keyboard()
+                                node = self.wait(key, **opts)
+                        except ClientError as error:
+                            if error.code not in {"unsupported_command", "invalid_arguments"}:
+                                raise
+                    else:
+                        self.dismiss_mobile_keyboard()
+                        node = self.wait(key, **opts)
                 prev_bounds = node.get("bounds")
                 for _ in range(3):
                     time.sleep(0.2)
@@ -200,25 +232,25 @@ class UI:
                     self.cmd("text.clear", **target)
                     field = self.wait(key, "textbox", enabled=True)
                     self.cmd("text.insert", **self.target(field), text=value, method="native")
-                    try:
-                        self.cmd("keyboard.dismiss")
-                        time.sleep(0.25)
-                    except ClientError as error:
-                        if error.code not in {"unsupported_command", "invalid_arguments"}:
-                            raise
+                    self.dismiss_mobile_keyboard()
                 elif row == "android":
-                    if attempt > 0:
-                        self.cmd("element.click", **target)
-                        time.sleep(0.3)
-                        field = self.wait(key, "textbox", enabled=True)
-                        target = self.target(field)
-                    self.cmd("text.insert", **target, text=value, replace=True)
-                    try:
-                        self.cmd("keyboard.dismiss")
-                        time.sleep(0.3)
-                    except ClientError as error:
-                        if error.code not in {"unsupported_command", "invalid_arguments"}:
-                            raise
+                    if attempt == 0:
+                        self.cmd("text.insert", **target, text=value, replace=True)
+                    else:
+                        # Fields with multiline supportingText or wide trailing action icons
+                        # (e.g., SecureTextField with Generate + Reveal) can have their
+                        # geometric center outside the focusable text box. Tap the upper-left
+                        # input area directly and submit unscoped IME text.
+                        bounds = field.get("bounds") or {}
+                        if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                            tap_x = int(bounds["x"] + max(16, bounds["width"] // 4))
+                            tap_y = int(bounds["y"] + max(16, min(bounds["height"] // 3, 56)))
+                            self.cmd("pointer.click", x=tap_x, y=tap_y)
+                            time.sleep(0.35)
+                            self.cmd("text.insert", text=value, replace=True)
+                        else:
+                            self.cmd("text.insert", **target, text=value, replace=True)
+                    self.dismiss_mobile_keyboard()
                 else:
                     # Focus the field first, then use unscoped text.insert + settle delay before
                     # clearing the clipboard so async Ctrl+V / Cmd+V is never raced by clipboard.set("").
@@ -256,13 +288,16 @@ class UI:
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
                     if row in ("android", "ios"):
                         try:
-                            self.cmd("keyboard.dismiss")
+                            self.dismiss_mobile_keyboard()
                         except ClientError:
                             pass
-                        try:
-                            self.cmd("element.scroll", direction="down", distance=0.45)
-                        except ClientError:
-                            pass
+                        b = field.get("bounds") or {}
+                        vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
+                        if not b or not vp_h or (b.get("y", 0) + b.get("height", 0) > vp_h * 0.65):
+                            try:
+                                self.cmd("element.scroll", direction="down", distance=0.35)
+                            except ClientError:
+                                pass
                         time.sleep(0.35)
                     else:
                         time.sleep(0.15)
