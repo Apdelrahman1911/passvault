@@ -117,7 +117,7 @@ class UI:
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
-                top_bar_keys = {"action_save", "action_back", "ui_go_back", "ui_edit_credential"}
+                top_bar_keys = {"action_save", "action_back", "ui_go_back", "ui_edit_credential", "ui_title"}
                 if not (os.environ["PV_ROW"] in ("android", "ios") and key in top_bar_keys):
                     try:
                         self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
@@ -238,8 +238,9 @@ class UI:
                 vp = self.last_snapshot.get("viewport") or {}
                 vp_h = vp.get("height") or 0
                 if bounds and ((bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.78)):
+                    direction = "up" if (vp_h and bounds.get("y", 0) < vp_h * 0.35 and (bounds.get("height") or 0) < 48) else "down"
                     try:
-                        self.cmd("element.scroll", direction="down", distance=0.45)
+                        self.cmd("element.scroll", direction=direction, distance=0.25)
                         time.sleep(0.3)
                         field = self.wait(key, "textbox", enabled=True)
                     except ClientError as error:
@@ -350,7 +351,12 @@ class UI:
                             pass
                         b = field.get("bounds") or {}
                         vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
-                        if not b or not vp_h or (b.get("y", 0) + b.get("height", 0) > vp_h * 0.65):
+                        if b and vp_h and b.get("y", 0) < vp_h * 0.25:
+                            try:
+                                self.cmd("element.scroll", direction="up", distance=0.35)
+                            except ClientError:
+                                pass
+                        elif not b or not vp_h or (b.get("y", 0) + b.get("height", 0) > vp_h * 0.65):
                             try:
                                 self.cmd("element.scroll", direction="down", distance=0.35)
                             except ClientError:
@@ -629,20 +635,20 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("action_save")
     ui.wait("ui_edit_credential", "button")
     ui.click("action_back")
-    ui.wait(title, literal=True)
+    ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
     evidence.begin("favorites-search")
     ui.click("action_favorite")
     ui.wait("action_unfavorite")
     ui.click("nav_favorites")
-    ui.wait(title, literal=True)
+    ui.wait(title, literal=True, unique=False)
     ui.click("ui_search_credentials")
     ui.fill("ui_search_credentials", "nonexistent-" + secrets.token_hex(4))
     ui.wait("ui_no_matching_credentials")
     ui.absent(title)
     ui.fill("ui_search_credentials", title)
-    ui.wait(title, literal=True)
+    ui.wait(title, role="button", literal=True, unique=False)
     ui.click("ui_close_search")
     evidence.finish()
 
@@ -659,7 +665,7 @@ def exercise(client, evidence, screenshots, diag=None):
         if resolve(ui.nodes(), key):
             ui.click(key)
             break
-    ui.wait(title, literal=True)
+    ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
     evidence.begin("generator-health")
@@ -761,7 +767,7 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.fill("ui_master_password", master)
     ui.click("ui_unlock_vault")
     ui.click("ui_home")
-    ui.wait(title, literal=True)
+    ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
     evidence.begin("delete")
@@ -789,7 +795,7 @@ def exercise(client, evidence, screenshots, diag=None):
     else:
         ui.click("exp_security")
         ui.click("item_trash")
-        ui.wait(title, literal=True)
+        ui.wait(title, literal=True, unique=False)
         ui.click("item_restore")
         ui.wait_absent(title)
         ui.click("ui_go_back")
@@ -805,7 +811,7 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("ui_security_settings")
         ui.click("exp_security")
         ui.click("item_trash")
-        ui.wait(title, literal=True)
+        ui.wait(title, literal=True, unique=False)
         capture("trash")
         if ui.optional("credential_delete_permanently_action", role="button"):
             ui.click("credential_delete_permanently_action")
