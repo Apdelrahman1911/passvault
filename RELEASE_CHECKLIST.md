@@ -7,7 +7,7 @@ Record the date, exact commit/tree, command, artifact identity and result for ea
 The 2026-09-03 audit recorded schema v1–v5 migration evidence. The 2026-12-03 source review confirmed the exports
 through v7, including the v6 typed-item schema. Historical CI, package and simulator evidence is dated in the
 [audit ledger](docs/PRODUCTION_READINESS_AUDIT.md#verification-command-log).
-Candidate build `1017001` was already allocated by 2026-09-15 and is immutable. Promote only its recorded mobile
+Candidate build `1017001` is already allocated and immutable (as of 2026-09-15). Promote only its recorded mobile
 receipts. A changed-source candidate requires a separately authorized build number.
 
 ## Repository gates
@@ -31,9 +31,10 @@ receipts. A changed-source candidate requires a separately authorized build numb
   pre-rendered English. Platform launcher metadata remains in its required native resource.
 - [ ] Deprecated Gradle 10 source-set delegates and `kotlinx.datetime.Instant` aliases are removed; warning-mode
   configuration reports no Gradle deprecations.
-- [ ] Review exported Room schemas v1–v7 and validate every supported v1–v6 upgrade to v7. On the exact candidate
-  tree, verify fresh v7 schema parity, encrypted records and relationships, query-plan index use and injected-failure
-  rollback without destructive fallback. Attach dated source-bound receipts.
+- [ ] Every supported prior Room schema (1, 2, 3, 4, 5, and 6) upgrades non-destructively to schema 7; review exported
+  Room schemas v1–v7 and, on the exact candidate tree, verify fresh v7 schema parity, encrypted records and
+  relationships, query-plan index use and injected-failure rollback without destructive fallback. Attach dated
+  source-bound receipts.
 - [ ] Run `bash scripts/validate-docs-parity.sh` against the exact candidate tree.
 - [ ] Backup formats v1–v3, exact limits, attachment and typed-item/passkey preservation,
   wrong-password/tamper/cancellation/cleanup/rollback, and large-data boundary tests pass.

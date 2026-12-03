@@ -474,24 +474,31 @@ def wait_clipboard(ui, predicate, timeout=5.0):
 
 
 def open_credential_detail(ui, title, username):
-    for attempt in range(3):
+    from agent import ClientError
+    for attempt in range(4):
         node = ui.wait(title, role="button", enabled=True, literal=True, unique=False)
-        if attempt == 0 or os.environ["PV_ROW"] != "linux":
-            ui.cmd("element.click", **ui.target(node))
-        else:
-            bounds = node.get("bounds") or {}
-            if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
-                ui.cmd(
-                    "pointer.click",
-                    x=int(bounds["x"] + max(16, bounds["width"] // 3)),
-                    y=int(bounds["y"] + bounds["height"] // 2),
-                )
-            else:
+        try:
+            if attempt == 0 or os.environ["PV_ROW"] != "linux":
                 ui.cmd("element.click", **ui.target(node))
+            else:
+                bounds = node.get("bounds") or {}
+                if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                    ui.cmd(
+                        "pointer.click",
+                        x=int(bounds["x"] + max(16, bounds["width"] // 3)),
+                        y=int(bounds["y"] + bounds["height"] // 2),
+                    )
+                else:
+                    ui.cmd("element.click", **ui.target(node))
+        except ClientError as error:
+            if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 3:
+                time.sleep(0.3)
+                continue
+            raise
         if ui.optional("ui_edit_credential", role="button"):
             ui.wait(username, literal=True, unique=False)
             return
-        if attempt < 2:
+        if attempt < 3:
             focus_desktop_window(ui)
             time.sleep(0.25)
     ui.wait("ui_edit_credential", "button")
