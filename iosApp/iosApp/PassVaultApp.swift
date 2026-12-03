@@ -10,8 +10,8 @@ struct PassVaultApp: App {
     @State private var privacyCoverVisible = true
     @State private var privacyRecoveryRequired = false
     @State private var hasCompletedInitialLaunch = false
-    @State private var protectedDataAvailable = UIApplication.shared.isProtectedDataAvailable
-    @State private var runtimeMounted = UIApplication.shared.isProtectedDataAvailable
+    @State private var protectedDataAvailable = false
+    @State private var runtimeMounted = false
     @State private var runtimeGeneration = 0
     @State private var runtimeControllerAttached = false
     @State private var protectedDataTransitionInFlight = false
@@ -76,6 +76,16 @@ struct PassVaultApp: App {
                 }
             }
             .preferredColorScheme(preferredColorScheme)
+            .onAppear {
+                // Re-query UIApplication.shared after UIApplicationMain finishes
+                // launching; reading isProtectedDataAvailable inside App.init()
+                // can return false before the application object is ready.
+                syncProtectedDataAvailability()
+                if currentScenePhase == .active || UIApplication.shared.applicationState == .active {
+                    currentScenePhase = .active
+                    activateAvailableRuntime()
+                }
+            }
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: UIApplication.protectedDataWillBecomeUnavailableNotification
@@ -159,8 +169,18 @@ struct PassVaultApp: App {
         }
     }
 
+    private func syncProtectedDataAvailability() {
+        guard !protectedDataTransitionInFlight else { return }
+        if !protectedDataAvailable && UIApplication.shared.isProtectedDataAvailable {
+            protectedDataAvailable = true
+            lifecycleBridge.applicationProtectedDataDidBecomeAvailable()
+        }
+    }
+
     private func requestContentReadiness() {
+        syncProtectedDataAvailability()
         guard protectedDataAvailable,
+              UIApplication.shared.isProtectedDataAvailable,
               runtimeMounted,
               !protectedDataTransitionInFlight else {
             return
@@ -168,7 +188,9 @@ struct PassVaultApp: App {
         privacyRecoveryRequired = false
         lifecycleBridge.applicationDidBecomeActive(
             onReady: {
-                if currentScenePhase == .active {
+                if currentScenePhase == .active &&
+                    protectedDataAvailable &&
+                    UIApplication.shared.isProtectedDataAvailable {
                     hasCompletedInitialLaunch = true
                     privacyCoverVisible = false
                 }
@@ -183,7 +205,12 @@ struct PassVaultApp: App {
     }
 
     private func activateAvailableRuntime() {
-        guard protectedDataAvailable, !protectedDataTransitionInFlight else { return }
+        syncProtectedDataAvailability()
+        guard protectedDataAvailable,
+              UIApplication.shared.isProtectedDataAvailable,
+              !protectedDataTransitionInFlight else {
+            return
+        }
         if runtimeMounted {
             requestContentReadiness()
         } else if protectedDataRecoveryPending {
@@ -255,10 +282,13 @@ struct PassVaultApp: App {
     }
 
     private func retryPrivacyRecovery() {
+        syncProtectedDataAvailability()
         privacyRecoveryRequired = false
         if runtimeMounted {
             requestContentReadiness()
-        } else if protectedDataAvailable && !protectedDataTransitionInFlight {
+        } else if protectedDataAvailable &&
+            UIApplication.shared.isProtectedDataAvailable &&
+            !protectedDataTransitionInFlight {
             protectedDataRecoveryPending = false
             startRuntime()
         }
@@ -266,6 +296,7 @@ struct PassVaultApp: App {
 
     private func startRuntime() {
         guard protectedDataAvailable,
+              UIApplication.shared.isProtectedDataAvailable,
               !protectedDataTransitionInFlight,
               !runtimeMounted else {
             return

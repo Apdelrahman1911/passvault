@@ -126,7 +126,10 @@ else:
                 and not (n.get("name") or n.get("label"))
                 and (
                     (n.get("properties") or {}).get("password") is True
-                    or str(n.get("role") or "").strip().lower() in ("securetextfield", "textfield", "password text")
+                    or str(n.get("role") or "").strip().lower() in (
+                        "securetextfield", "textfield", "password text",
+                        "axsecuretextfield", "xcuielementtypesecuretextfield",
+                    )
                 )
             ]
             if len(matches) > 1 and key == "ui_password_optional":
