@@ -222,12 +222,10 @@ class UI:
                     bounds = node.get("bounds") or {}
                     vp = self.last_snapshot.get("viewport") or {}
                     vp_h = vp.get("height") or 0
-                    top_clipped = bounds and vp_h and bounds.get("y", 0) < vp_h * 0.35 and (
-                        (bounds.get("height") or 0) < 48 or bounds.get("y", 0) < vp_h * 0.14
-                    )
-                    bottom_clipped = bounds and (
-                        (bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8)
-                    )
+                    h = bounds.get("height") or 0
+                    y = bounds.get("y", 0)
+                    top_clipped = bool(bounds and vp_h and (y < vp_h * 0.10 or (y < vp_h * 0.25 and h < 24)))
+                    bottom_clipped = bool(bounds and vp_h and (y + h > vp_h * 0.84 or (y > vp_h * 0.65 and h < 24)))
                     if not (top_clipped or bottom_clipped):
                         break
                     direction = "up" if top_clipped else "down"
@@ -792,31 +790,40 @@ def exercise(client, evidence, screenshots, diag=None):
     from agent import ClientError
     try:
         ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
+        time.sleep(0.35)
     except ClientError as error:
         if error.code not in {"element_not_actionable", "unsupported_command"}:
             raise
+    if not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
         import re
         b = slider.get("bounds") or {}
         if b and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
-            ui.cmd("pointer.click", x=int(b["x"] + max(8, b["width"] * 4 // 59)), y=int(b["y"] + b["height"] // 2))
-            time.sleep(0.2)
-        for _ in range(12):
-            nodes = ui.nodes()
-            if resolve(nodes, "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
-                break
-            current = None
-            for n in nodes:
-                for val in (n.get("name"), n.get("label"), n.get("text"), n.get("value")):
-                    if isinstance(val, str):
-                        m = re.search(r"Lock after (\d+) minutes? of inactivity", val)
-                        if m:
-                            current = int(m.group(1))
-                            break
-                if current is not None:
+            lo = float(b["x"])
+            hi = float(b["x"] + b["width"])
+            cy = int(b["y"] + b["height"] // 2)
+            # First probe near 6/60 (~10% of slider width), then binary-search exact track x.
+            probe = lo + (hi - lo) * 0.10
+            for _ in range(10):
+                ui.cmd("pointer.click", x=int(round(probe)), y=cy)
+                time.sleep(0.25)
+                nodes = ui.nodes()
+                if resolve(nodes, "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
                     break
-            step_key = "left" if (current is not None and current > 6) else "right"
-            ui.cmd("keyboard.press", keys=[step_key])
-            time.sleep(0.15)
+                current = None
+                for n in nodes:
+                    for val in (n.get("name"), n.get("label"), n.get("text"), n.get("value")):
+                        if isinstance(val, str):
+                            m = re.search(r"Lock after (\d+) minutes? of inactivity", val)
+                            if m:
+                                current = int(m.group(1))
+                                break
+                    if current is not None:
+                        break
+                if current is None or current < 6:
+                    lo = probe
+                else:
+                    hi = probe
+                probe = (lo + hi) / 2.0
     ui.wait("Lock after 6 minutes of inactivity", literal=True)
     ui.click("ui_go_back")
     evidence.finish()

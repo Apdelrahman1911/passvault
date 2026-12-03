@@ -63,6 +63,7 @@ import com.passvault.core.domain.repository.AppSettings
 import com.passvault.core.security.BiometricAvailability
 import com.passvault.core.security.BiometricType
 import com.passvault.feature.settings.presentation.SettingsViewModel
+import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -248,7 +249,7 @@ private fun AutoLockCard(
         Slider(
             value = timeoutMinutes.toFloat(),
             onValueChange = {
-                onEvent(SettingsViewModel.SettingsEvent.OnAutoLockTimeoutChanged(it.toInt()))
+                onEvent(SettingsViewModel.SettingsEvent.OnAutoLockTimeoutChanged(it.roundToInt()))
             },
             valueRange = AppSettings.MIN_AUTO_LOCK_TIMEOUT_MINUTES.toFloat()..
                 AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES.toFloat(),
