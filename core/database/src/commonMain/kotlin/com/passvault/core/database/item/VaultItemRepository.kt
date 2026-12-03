@@ -115,7 +115,10 @@ class VaultItemRepository(
                     continue
                 }
                 try {
-                    if (item.deletedAt == null && item.body.type != VaultItemType.ENCRYPTED_FILE && SYNC_ID.matches(row.id)) {
+                    val syncable = item.deletedAt == null &&
+                        item.body.type != VaultItemType.ENCRYPTED_FILE &&
+                        SYNC_ID.matches(row.id)
+                    if (syncable) {
                         val bytes = ItemStateCodec.encode(item.copy(
                             id = syncPlaceholder, revision = SYNC_REVISION, folder = null, tags = emptySet(),
                             attachments = emptyList(), createdAt = 0, updatedAt = 0, lastUsedAt = null,
@@ -144,7 +147,11 @@ class VaultItemRepository(
             bytes.fill(0)
         }
         try {
-            require(item.body.type != VaultItemType.ENCRYPTED_FILE && item.deletedAt == null && item.trashPurgeAt == null)
+            require(
+                item.body.type != VaultItemType.ENCRYPTED_FILE &&
+                    item.deletedAt == null &&
+                    item.trashPurgeAt == null,
+            )
             require(item.attachments.isEmpty() && item.folder == null && item.tags.isEmpty())
             if (database.credentialDao().getById(id) == null) {
                 createUnlocked(item, item.id, key).clearSensitiveValues()

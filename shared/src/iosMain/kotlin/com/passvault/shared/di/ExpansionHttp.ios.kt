@@ -98,8 +98,6 @@ private class BoundedResponse(
     ) {
         completionHandler(null)
     }
-
-    private companion object {
-        const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024L
-    }
 }
+
+private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024L

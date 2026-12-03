@@ -21,7 +21,17 @@ class UI:
         self._ios_scope = None
 
     def cmd(self, command, **params):
-        reply = self.client.command(command, params, uuid.uuid4().hex)
+        from agent import ClientError
+        for attempt in range(4):
+            try:
+                reply = self.client.command(command, params, uuid.uuid4().hex)
+                break
+            except ClientError as error:
+                if error.code == "driver_not_ready" and attempt < 3:
+                    self.diag.append(f"retry={command} code={error.code}")
+                    time.sleep(1.0)
+                    continue
+                raise
         if not reply["ok"]:
             err = reply.get("error") or {}
             code = err.get("code") or "unknown"
@@ -439,7 +449,16 @@ def restart_and_unlock(ui, app, master, hidden_title):
     focus_desktop_window(ui)
     time.sleep(0.3)
     ui.absent(hidden_title)
-    ui.fill("ui_master_password", master)
+    for attempt in range(2):
+        ui.fill("ui_master_password", master)
+        try:
+            ui.wait("ui_unlock_vault", "button", enabled=True, timeout=6 if attempt == 0 else 18)
+            break
+        except TimeoutError:
+            if attempt == 1:
+                raise
+            focus_desktop_window(ui)
+            time.sleep(0.35)
     ui.click("ui_unlock_vault")
 
 
