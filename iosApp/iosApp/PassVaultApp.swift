@@ -33,6 +33,7 @@ struct PassVaultApp: App {
             Group {
                 if runtimeMounted {
                     ContentView(
+                        privacyCoverVisible: privacyCoverVisible,
                         onControllerReady: {
                             runtimeControllerAttached = true
                             lifecycleBridge.composeRuntimeDidStart()
@@ -49,10 +50,10 @@ struct PassVaultApp: App {
                 } else {
                     Color("LaunchBackground")
                         .ignoresSafeArea()
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityHidden(privacyCoverVisible)
             .allowsHitTesting(!privacyCoverVisible)
             .overlay {
                 if privacyCoverVisible {

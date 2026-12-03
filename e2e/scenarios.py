@@ -99,15 +99,25 @@ class UI:
                 scrolled = True
             time.sleep(0.25)
         from collections import Counter
+        from e2e.selectors import TAGS
         roles = Counter((n.get("canonical_role") or n.get("role") or "unknown") for n in self.last_nodes)
         any_match = resolve(self.last_nodes, key, self.language, role, literal, substitution, unique=False)
         match_state = f"enabled={any_match.get('enabled')}" if any_match else "none"
         perf = self.last_snapshot.get("performance") or {}
         owners = sorted({str(w.get("owner_app") or "") for w in (self.last_snapshot.get("windows") or ()) if w.get("owner_app")})
+        known_tags = {tag for vals in TAGS.values() for tag in vals} | {
+            "screen.bootstrap.loading", "screen.bootstrap.error", "bootstrap.retry",
+            "vault.query", "vault.searchOpen",
+        }
+        seen_tags = sorted({
+            tid for n in self.last_nodes
+            for tid in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id") or "")
+            if tid in known_tags
+        })
         self.diag.append(
             f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
             f"match={match_state} roles={dict(roles.most_common(8))} "
-            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]}"
+            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]}"
         )
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
@@ -137,8 +147,20 @@ class UI:
                     self.cmd("text.clear", **target)
                     field = self.wait(key, "textbox", enabled=True)
                     self.cmd("text.insert", **self.target(field), text=value, method="native")
+                    try:
+                        self.cmd("keyboard.dismiss")
+                        time.sleep(0.25)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "invalid_arguments"}:
+                            raise
                 elif row == "android":
                     self.cmd("text.insert", **target, text=value, replace=True)
+                    try:
+                        self.cmd("keyboard.dismiss")
+                        time.sleep(0.3)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "invalid_arguments"}:
+                            raise
                 else:
                     # Focus the field first, then use unscoped text.insert + settle delay before
                     # clearing the clipboard so async Ctrl+V / Cmd+V is never raced by clipboard.set("").
