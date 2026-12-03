@@ -140,7 +140,7 @@ private fun CredentialTypeIcon(
     type: CredentialType,
     modifier: Modifier = Modifier,
 ) {
-    ItemTypeBadge(type.badgeType(), modifier)
+    ItemTypeBadge(type.badgeType(), modifier, decorative = true)
 }
 
 internal fun CredentialType.badgeType(): VaultItemType = when (this) {

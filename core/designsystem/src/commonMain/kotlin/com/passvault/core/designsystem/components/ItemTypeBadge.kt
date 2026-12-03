@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun ItemTypeBadge(type: VaultItemType, modifier: Modifier = Modifier) {
+fun ItemTypeBadge(type: VaultItemType, modifier: Modifier = Modifier, decorative: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val tint = when (type) {
         VaultItemType.Login, VaultItemType.Ssh, VaultItemType.Api, VaultItemType.Recovery -> colors.primaryContainer
@@ -21,7 +21,7 @@ fun ItemTypeBadge(type: VaultItemType, modifier: Modifier = Modifier) {
     }
     Surface(modifier.size(40.dp), shape = MaterialTheme.shapes.small, color = tint) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(type.icon, stringResource(type.label))
+            Icon(type.icon, if (decorative) null else stringResource(type.label))
         }
     }
 }
