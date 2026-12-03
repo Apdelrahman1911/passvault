@@ -30,20 +30,33 @@ internal suspend fun configureLocalApi(
     host: DesktopDeveloperToolsHost,
     vault: VaultRepository,
     operations: DesktopVaultOperations,
+    desiredEnabled: Boolean? = null,
+    auditEntries: Int? = null,
+) {
+    if (!host.isCurrent(session)) return
+    val status = host.status.value
+    when {
+        status != null && desiredEnabled != true ->
+            confirmRevocation(window, DesktopDialogText(), host, status, auditEntries)
+        status == null && desiredEnabled != false -> enrollLocalApi(window, session, host, vault, operations)
+    }
+}
+
+private suspend fun enrollLocalApi(
+    window: Window,
+    session: VaultSessionState.Unlocked,
+    host: DesktopDeveloperToolsHost,
+    vault: VaultRepository,
+    operations: DesktopVaultOperations,
 ) {
     val text = DesktopDialogText()
     val title = text.text("Local API", "واجهة البرمجة المحلية")
-    host.endpoint()?.let {
-        val port = text.identifier(it.port.toString())
-        val stop = text.text("Disable the Local API on port $port?", "هل تريد إيقاف الواجهة المحلية على المنفذ $port؟")
-        if (text.confirm(window, stop, title)) host.disable()
-        return
-    }
+    val active = { host.isCurrent(session) }
     val form = LocalApiForm(text)
     try {
-        if (!text.confirm(window, form.fields, title)) return
+        if (!text.confirm(window, form.fields, title, active)) return
         val enrollment = form.read(vault, operations) { request -> approveOperation(window, request) }
-        val approved = text.confirm(window, enrollmentPrompt(text, enrollment), title)
+        val approved = text.confirm(window, enrollmentPrompt(text, enrollment), title, active)
         if (approved) {
             val endpoint = requireNotNull(withContext(Dispatchers.IO) { host.enable(session, enrollment) { true } })
             val address = text.identifier("127.0.0.1:${endpoint.port}")
@@ -58,12 +71,39 @@ internal suspend fun configureLocalApi(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        text.notice(window, text.text(
+        if (active()) text.notice(window, text.text(
             "Unable to enable the Local API. Check the enrollment settings.",
             "تعذر تفعيل الواجهة المحلية. تحقق من إعدادات التسجيل.",
         ), title)
     } finally {
         form.clear()
+    }
+}
+
+private fun confirmRevocation(
+    window: Window,
+    text: DesktopDialogText,
+    host: DesktopDeveloperToolsHost,
+    status: LocalApiStatus,
+    auditEntries: Int?,
+) {
+    val endpoint = text.identifier("127.0.0.1:${status.address.port}")
+    val client = text.identifier(DesktopDeveloperToolsHost.CLIENT)
+    val vault = text.identifier(status.vault)
+    val count = status.items.size
+    val audit = auditEntries?.let { entries ->
+        text.text("Redacted audit entries: $entries", "سجلات التدقيق المنقحة: $entries")
+    }
+    val scope = text.text(
+        "Local API listening on $endpoint\nClient $client · Vault $vault · $count items",
+        "الواجهة المحلية تستمع على $endpoint\nالعميل $client · الخزنة $vault · $count عناصر",
+    )
+    val action = text.text("Revoke the CLI client and stop the listener?", "هل تريد إلغاء تسجيل العميل وإيقاف الواجهة؟")
+    val details = listOfNotNull(scope, audit, action).joinToString("\n")
+    if (text.confirm(window, details, text.text("Local API", "واجهة البرمجة المحلية")) {
+            host.isCurrent(status.session) && host.status.value === status
+        }) {
+        host.revoke(status)
     }
 }
 

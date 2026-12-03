@@ -27,7 +27,8 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
 import com.passvault.provider.ProviderPort
-import com.passvault.provider.providerModule
+import com.passvault.shared.di.activeVaultGraph
+import com.passvault.android.credentials.SelectedProviderPort
 import org.koin.dsl.module
 
 /**
@@ -40,7 +41,10 @@ import org.koin.dsl.module
  * - Vault session manager with Android-specific configuration
  */
 val androidModule = module {
-    includes(providerModule)
+    single<ProviderPort> {
+        val process = getKoin()
+        SelectedProviderPort { process.activeVaultGraph()?.getOrNull<ProviderPort>() }
+    }
     if (android.os.Build.VERSION.SDK_INT >= 26) {
         single<com.passvault.android.autofill.AutofillVault> {
             com.passvault.android.autofill.AndroidAutofillVault(
@@ -53,8 +57,10 @@ val androidModule = module {
     if (android.os.Build.VERSION.SDK_INT >= 34) {
         single { com.passvault.android.credentials.CredentialUnlockWindow(androidContext(), get(), get()) }
         single<AndroidPasskeyPort> {
-            val scope = this
-            VaultAndroidPasskeyPort(get<ProviderPort>()::session, get()) { scope.get() }
+            val process = getKoin()
+            VaultAndroidPasskeyPort(get<ProviderPort>()::session, get()) {
+                checkNotNull(process.activeVaultGraph()).get()
+            }
         }
         single { AndroidPasskeys(androidContext(), get(), get(), get()) }
         single<com.passvault.android.credentials.CredentialVault> {

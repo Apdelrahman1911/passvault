@@ -12,6 +12,8 @@ import javax.net.ssl.SSLContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -34,6 +36,15 @@ internal class DesktopOperation(
     val execute: suspend (BrokerOperationRequest, () -> Boolean) -> JsonObject?,
 )
 
+internal class LocalApiStatus(
+    val session: VaultSessionState.Unlocked,
+    val address: InetSocketAddress,
+    val vault: String,
+    val items: List<String>,
+) {
+    override fun toString() = "LocalApiStatus([REDACTED])"
+}
+
 internal class DesktopDeveloperToolsHost(
     states: Flow<VaultSessionState>,
     scope: CoroutineScope,
@@ -45,7 +56,8 @@ internal class DesktopDeveloperToolsHost(
     private var epoch = 0L
     private var bound: VaultSessionState.Unlocked? = null
     private var api: LocalApi? = null
-    private var address: InetSocketAddress? = null
+    private val listenerState = MutableStateFlow<LocalApiStatus?>(null)
+    val status = listenerState.asStateFlow()
 
     private val observer = scope.launch(Dispatchers.Unconfined) {
         try {
@@ -63,7 +75,7 @@ internal class DesktopDeveloperToolsHost(
     }
 
     @Synchronized
-    fun endpoint(): InetSocketAddress? = address
+    fun endpoint(): InetSocketAddress? = listenerState.value?.address
 
     fun enable(
         session: VaultSessionState.Unlocked,
@@ -94,7 +106,7 @@ internal class DesktopDeveloperToolsHost(
             } else {
                 bound = session
                 api = listener
-                address = endpoint
+                listenerState.value = LocalApiStatus(session, endpoint, enrollment.vault, enrollment.items.toList())
                 endpoint
             }
         } catch (_: Exception) {
@@ -129,11 +141,18 @@ internal class DesktopDeveloperToolsHost(
         !closed && observer.isActive && api == null && snapshot?.value == session
 
     @Synchronized
+    fun revoke(status: LocalApiStatus) {
+        if (listenerState.value === status && snapshot?.value == status.session) disable()
+    }
+
+    fun isCurrent(session: VaultSessionState.Unlocked): Boolean = snapshot?.value == session
+
+    @Synchronized
     fun disable() {
         epoch++
         val listener = api
         api = null
-        address = null
+        listenerState.value = null
         bound = null
         if (listener != null) {
             try {

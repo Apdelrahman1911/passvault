@@ -7,9 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 actual fun createAttachmentBlobStore(context: Any): AttachmentBlobStore {
-    return createDesktopAttachmentBlobStore(
-        Path.of(System.getProperty("user.home"), ".passvault"),
-    )
+    return createSlotAttachmentBlobStore(context, LEGACY_VAULT_HANDLE)
 }
 
 internal fun createDesktopAttachmentBlobStore(dataRoot: Path): AttachmentBlobStore {
@@ -25,3 +23,9 @@ internal fun createDesktopAttachmentBlobStore(dataRoot: Path): AttachmentBlobSto
 }
 
 private val ATTACHMENT_STORAGE_CHILDREN = listOf("objects", "staging")
+
+internal actual fun createSlotAttachmentBlobStore(context: Any, handle: String): AttachmentBlobStore {
+    val root = Path.of(System.getProperty("user.home"), ".passvault")
+    val directory = if (handle == LEGACY_VAULT_HANDLE) root else root.resolve("vault-$handle")
+    return createDesktopAttachmentBlobStore(directory)
+}

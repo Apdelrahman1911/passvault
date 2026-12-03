@@ -22,7 +22,11 @@ import kotlinx.coroutines.runBlocking
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.module
 
-internal val expansionModule = module {
+internal val expansionModule get() = module {
+    single {
+        val fallback = get<DefaultExpansionProvider>()
+        com.passvault.shared.navigation.adapters.ExpansionServices(getOrNull(), fallback)
+    }
     factory {
         val vault = get<VaultRepository>()
         ExpansionSession(vault, runBlocking { vault.unlockedSessionId() })
@@ -50,6 +54,7 @@ internal val expansionModule = module {
                 ).getOrThrow()
             },
             purgeTrash = { scope.get<VaultItemAccess>().purgeExpiredTrash() },
+            catalogSession = getOrNull<ActiveVaultSlot>()?.let { slot -> slot::catalogSession },
         )
     }
     factory { MigrationFiles(get(), get(), get(), get(), get(), get(), get()) }
@@ -62,15 +67,16 @@ internal val expansionModule = module {
     factory<PasskeyVaultStorage> { RoomPasskeyStorage(inject(), get()) }
     factory { EncryptedVaultPasskeyStore(get(), get()) }
     factory<PasskeyStore> { get<EncryptedVaultPasskeyStore>() }
-    single {
-        RevocationGenerationTracker().also { generations ->
-            get<VaultUiSecurityCoordinator>().registerEntrySensitiveState(object : EntrySensitiveStateOwner {
-                override fun clearForLock() = generations.revoke()
-            })
-        }
-    }
+    single { createRevocationTracker(get()) }
     factory { PasskeyService(get<EncryptedVaultPasskeyStore>(), get()) }
 }
+
+internal fun createRevocationTracker(coordinator: VaultUiSecurityCoordinator) =
+    RevocationGenerationTracker().also { generations ->
+        coordinator.registerEntrySensitiveState(object : EntrySensitiveStateOwner {
+            override fun clearForLock() = generations.revoke()
+        })
+    }
 
 // Exact sign-in hosts for email, identity, financial and developer accounts. Tenant-controlled
 // subdomains are deliberately excluded.

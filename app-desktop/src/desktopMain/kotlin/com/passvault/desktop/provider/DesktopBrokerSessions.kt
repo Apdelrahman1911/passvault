@@ -6,11 +6,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Only the vault ports already unlocked by the desktop process may appear in the broker. */
 internal class DesktopBrokerSessions(
-    private val defaultPort: ProviderPort,
+    private val defaultPort: () -> ProviderPort?,
     private val additionalPorts: suspend () -> List<ProviderPort> = { emptyList() },
 ) {
+    constructor(defaultPort: ProviderPort, additionalPorts: suspend () -> List<ProviderPort> = { emptyList() }) :
+        this({ defaultPort }, additionalPorts)
+
     suspend fun open(isConnected: () -> Boolean = { true }): Binding? {
-        val selected = unlocked(defaultPort) ?: return null
+        val selected = defaultPort()?.let { unlocked(it) } ?: return null
         val vaults = (listOf(selected) + additionalPorts().mapNotNull { unlocked(it) }).distinctBy { it.id }.take(100)
         return Binding(selected.id, vaults, isConnected).takeIf { it.isCurrent() }
     }

@@ -1,7 +1,8 @@
 package com.passvault.desktop
 
-import com.passvault.desktop.di.desktopModule
-import com.passvault.shared.PassVaultApp
+import com.passvault.desktop.di.desktopLiveModule
+import com.passvault.desktop.di.desktopSlotModule
+import com.passvault.shared.di.LivePassVaultApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import org.koin.core.context.GlobalContext
@@ -105,7 +106,7 @@ private fun initializeKoin() {
     GlobalContext.startKoin {
         printLogger(Level.ERROR) // Reduce logging noise
         modules(
-            com.passvault.shared.di.AppModule.getAllModules(desktopModule)
+            com.passvault.shared.di.AppModule.getLiveModules(desktopLiveModule, desktopSlotModule)
         )
     }
 }
@@ -119,7 +120,7 @@ private fun launchApplication(shutdownCoordinator: DesktopShutdownCoordinator) {
             shutdownCoordinator = shutdownCoordinator,
             onCloseRequest = { exitApplication() },
         ) {
-            PassVaultApp()
+            LivePassVaultApp()
         }
     }
 }

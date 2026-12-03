@@ -2,6 +2,8 @@ package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -16,18 +18,23 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.components.SecureTextField
 import com.passvault.core.designsystem.components.VaultChoice
 import com.passvault.core.designsystem.components.VaultSwitcherBar
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.platform.projectDialogTestTags
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.model.VaultSessionState
 import com.passvault.core.domain.vault.VaultCatalogEntry
 import com.passvault.core.domain.vault.VaultSecurityMode
 import com.passvault.feature.vault.ui.LocalVaultCatalogControls
+import com.passvault.shared.di.ActiveVaultSlot
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.currentKoinScope
 import org.koin.compose.koinInject
 
 @Composable
@@ -38,13 +45,17 @@ internal fun SessionExpansionBindings(session: VaultSessionState, content: @Comp
         val updates = remember(session, services) { services.observe(session) }
         updates.collectAsState(ExpansionBindings()).value
     }
-    val catalog = bindings.catalog
+    val slot = currentKoinScope().getOrNull<ActiveVaultSlot>()
+    val catalog = remember(bindings.catalog, slot, session) {
+        bindings.catalog ?: (session as? VaultSessionState.Unlocked)?.let { slot?.catalogSession(it.sessionId) }
+    }
     val controls: (@Composable () -> Unit)? = if (catalog == null) null else {
         { key(catalog, session) { CatalogControls(catalog) } }
     }
     CompositionLocalProvider(
         LocalExpansionSession provides (session as? VaultSessionState.Unlocked)?.sessionId,
-        LocalExpansionBindings provides bindings, LocalVaultCatalogControls provides controls, content = content,
+        LocalExpansionBindings provides bindings.copy(catalog = catalog),
+        LocalVaultCatalogControls provides controls, content = content,
     )
 }
 
@@ -73,16 +84,48 @@ private fun CatalogControls(session: CatalogSession) {
     }
     val choices = entries.map { VaultChoice(it.id, it.name, MaterialTheme.colorScheme.primary, it.id != selected) }
     choices.singleOrNull { it.id == selected }?.let { active ->
-        VaultSwitcherBar(choices, active, { target = it.id; command = CatalogCommand.Switch },
-            { target = active.id; command = CatalogCommand.Lock })
+        VaultSwitcherBar(choices, active, {
+            if (it.id != selected) {
+                target = it.id
+                command = CatalogCommand.Switch
+            }
+        }, { target = active.id; command = CatalogCommand.Lock })
     }
     if (failed) ItemAction(Res.string.error_vault_load) { generation++ }
-    listOf(CatalogCommand.Create, CatalogCommand.Rename, CatalogCommand.Delete).forEach { action ->
-        TextButton(enabled = !failed && (action == CatalogCommand.Create || selected != null),
-            onClick = { target = selected; command = action }) { Text(stringResource(action.title)) }
-    }
-    command?.let { action ->
+    val action = command
+    if (action == null) {
+        TextButton(
+            enabled = !failed,
+            onClick = { command = CatalogCommand.Create },
+            modifier = Modifier.testTag("item_vault_create"),
+        ) {
+            Text(stringResource(Res.string.item_vault_create))
+        }
+        TextButton(enabled = !failed && selected != null, onClick = {
+            target = selected
+            command = CatalogCommand.Rename
+        }) {
+            Text(stringResource(Res.string.item_vault_rename))
+        }
+        VaultDeleteMenu(entries) { target = it; command = CatalogCommand.Delete }
+    } else {
         CatalogCommandDialog(session, action, target, entries, { command = null }) { generation++ }
+    }
+}
+
+@Composable
+private fun VaultDeleteMenu(entries: List<VaultCatalogEntry>, onDelete: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    TextButton(enabled = entries.size > 1, onClick = { expanded = true }) {
+        Text(stringResource(Res.string.item_vault_wipe))
+    }
+    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        entries.forEach { entry ->
+            DropdownMenuItem(text = { Text(entry.name) }, onClick = {
+                expanded = false
+                onDelete(entry.id)
+            })
+        }
     }
 }
 
@@ -99,29 +142,54 @@ private fun CatalogCommandDialog(
     var name by remember(action, target) { mutableStateOf("") }
     val needsName = action == CatalogCommand.Create || action == CatalogCommand.Rename
     val needsPassword = action == CatalogCommand.Create || action == CatalogCommand.Delete
-    val id = target
-    AlertDialog(onDismissRequest = { dismiss() }, title = { Text(stringResource(action.title)) }, text = {
-        Column {
-            if (action != CatalogCommand.Create) entries.singleOrNull { it.id == id }?.let { Text(it.name) }
-            if (needsName) {
-                OutlinedTextField(name, { name = it }, label = { Text(stringResource(Res.string.item_vault_name)) })
+    val formValid = (!needsName || name.isNotBlank()) && (!needsPassword || password.isNotEmpty())
+    val confirmModifier = when (action) {
+        CatalogCommand.Create -> Modifier.testTag("item_vault_create")
+        CatalogCommand.Switch -> Modifier.testTag("exp_confirm")
+        else -> Modifier
+    }
+    AlertDialog(
+        modifier = Modifier.projectDialogTestTags(),
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(action.title)) },
+        text = {
+            Column {
+                if (action != CatalogCommand.Create) {
+                    entries.singleOrNull { it.id == target }?.let { Text(it.name) }
+                }
+                if (needsName) {
+                    OutlinedTextField(
+                        name, { name = it },
+                        modifier = Modifier.testTag("item_vault_name"),
+                        label = { Text(stringResource(Res.string.item_vault_name)) },
+                        singleLine = true,
+                    )
+                }
+                if (action == CatalogCommand.Delete) Text(stringResource(Res.string.item_wipe_confirm))
+                if (needsPassword) {
+                    SecureTextField(
+                        password, { password = it },
+                        modifier = Modifier.testTag("ui_password"),
+                        label = stringResource(Res.string.ui_password),
+                    )
+                }
             }
-            if (action == CatalogCommand.Delete) Text(stringResource(Res.string.item_wipe_confirm))
-            if (needsPassword) {
-                SecureTextField(password, { password = it }, label = stringResource(Res.string.ui_password))
+        },
+        confirmButton = {
+            ItemAction(action.title, formValid, confirmModifier) {
+                val secret = SensitiveText.from(password)
+                password = ""
+                try {
+                    session.execute(action, name, target, secret)
+                    dismiss()
+                    updated()
+                } finally {
+                    secret.clear()
+                }
             }
-        }
-    }, confirmButton = {
-        ItemAction(action.title, (!needsName || name.isNotBlank()) && (!needsPassword || password.isNotEmpty())) {
-            val secret = SensitiveText.from(password)
-            password = ""
-            try {
-                session.execute(action, name, id, secret)
-                dismiss()
-                updated()
-            } finally { secret.clear() }
-        }
-    }, dismissButton = { TextButton({ dismiss() }) { Text(stringResource(Res.string.action_cancel)) } })
+        },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } },
+    )
 }
 
 internal suspend fun CatalogSession.execute(action: CatalogCommand, name: String, id: String?, secret: SensitiveText) {

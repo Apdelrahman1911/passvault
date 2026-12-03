@@ -35,8 +35,7 @@ internal class DesktopBrowserProvider(
     private val sessions: DesktopBrokerSessions,
     private val clipboard: ClipboardService,
     private val settings: AppSettingsStore,
-    private val passkeyStore: () -> EncryptedVaultPasskeyStore,
-    private val verification: VaultSessionManager,
+    private val vaultServices: () -> Pair<EncryptedVaultPasskeyStore, VaultSessionManager>,
 ) {
     private val preferences = Preferences.userNodeForPackage(DesktopBrowserProvider::class.java)
     private val window = PairingWindow()
@@ -139,10 +138,12 @@ internal class DesktopBrowserProvider(
         }
     }
 
-    private fun requests(
+    private suspend fun requests(
         owner: Window, binding: DesktopBrokerSessions.Binding, connected: () -> Boolean,
     ): DesktopRequests {
-        val authenticator = DesktopPasskeys(passkeyStore, generations)
+        val (store, verification) = vaultServices()
+        check(binding.isCurrent())
+        val authenticator = DesktopPasskeys({ store }, generations)
         return DesktopRequests(
             generator, clipboard, {
                 settings.load().getOrDefault(AppSettings()).normalized().clipboardClearSeconds
@@ -150,11 +151,13 @@ internal class DesktopBrowserProvider(
             approve = { prompt -> DesktopDialogText().confirm(owner, prompt, "PassVault", connected) },
             select = { prompt, choices -> DesktopDialogText().choose(owner, prompt, "PassVault", choices, connected) },
             passkeys = { vaultId -> authenticator.takeIf { binding.primaryId == vaultId } },
-            verify = { verifyPresence(owner, it, connected) },
+            verify = { verifyPresence(owner, it, connected, verification) },
         )
     }
 
-    private suspend fun verifyPresence(owner: Window, prompt: String, active: () -> Boolean): Boolean {
+    private suspend fun verifyPresence(
+        owner: Window, prompt: String, active: () -> Boolean, verification: VaultSessionManager,
+    ): Boolean {
         val text = DesktopDialogText()
         val title = text.text("Verify passkey request", "التحقق من طلب مفتاح المرور")
         val password = text.password(owner, prompt, title, active)

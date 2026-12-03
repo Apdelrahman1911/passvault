@@ -16,6 +16,7 @@ import com.passvault.desktop.attachment.DesktopAttachmentFileStore
 import com.passvault.desktop.settings.DesktopAppSettingsStore
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.desktop.DesktopDeveloperToolsHost
+import com.passvault.desktop.DesktopExpansionProvider
 import com.passvault.desktop.DesktopVaultOperations
 import com.passvault.desktop.provider.DesktopBrokerSecrets
 import com.passvault.desktop.provider.DesktopBrokerSessions
@@ -27,6 +28,8 @@ import com.passvault.feature.backup.BackupFileStore
 import com.passvault.feature.credential.AttachmentFileStore
 import com.passvault.provider.ProviderPort
 import com.passvault.provider.providerModule
+import com.passvault.shared.di.activeVaultGraph
+import com.passvault.shared.navigation.adapters.PlatformExpansionProvider
 import org.koin.dsl.module
 import java.nio.file.Path
 import java.util.prefs.Preferences
@@ -36,22 +39,48 @@ import javax.crypto.spec.SecretKeySpec
  * Desktop-specific dependency injection module.
  * Provides platform-specific implementations of security and UI services.
  */
-val desktopModule = module {
+val desktopModule get() = desktopServices(live = false)
+internal val desktopLiveModule get() = desktopServices(live = true)
+
+internal val desktopSlotModule = module {
     includes(providerModule)
+    single { DesktopVaultOperations(get(), get(), get(), get(), get()) }
+}
+
+private fun desktopServices(live: Boolean) = module {
+    if (!live) includes(desktopSlotModule)
     single {
         val audit = inject<AuditTrail>()
         DesktopDeveloperToolsHost(get<VaultRepository>().getSessionState(), get()) { audit.value }
     }
     single<AuditTrail> { desktopAuditTrail() }
-    single { DesktopVaultOperations(get(), get(), get(), get(), get()) }
     single {
-        val owner = this
-        val primary = get<ProviderPort>()
-        DesktopBrokerSessions(primary) { owner.getAll<ProviderPort>().filter { it !== primary } }
+        val process = getKoin()
+        DesktopExpansionProvider(get(), {
+            process.activeVaultGraph()?.let { it.get<VaultRepository>() to it.get<DesktopVaultOperations>() }
+        }) {
+            process.get<AuditTrail>() as FileAuditTrail
+        }
+    }
+    single<PlatformExpansionProvider> { get<DesktopExpansionProvider>() }
+    single {
+        val process = getKoin()
+        DesktopBrokerSessions({ process.activeVaultGraph()?.getOrNull<ProviderPort>() }) {
+            val graph = process.activeVaultGraph()
+            val primary = graph?.getOrNull<ProviderPort>()
+            graph?.getAll<ProviderPort>().orEmpty().filter { it !== primary }
+        }
     }
     single {
-        val owner = this
-        DesktopBrowserProvider(get(), get(), get(), get(), get(), { owner.get<EncryptedVaultPasskeyStore>() }, get())
+        val process = getKoin()
+        DesktopBrowserProvider(
+            get(), get(), get(), get(), get(),
+            {
+                checkNotNull(process.activeVaultGraph()).let { graph ->
+                    graph.get<EncryptedVaultPasskeyStore>() to graph.get()
+                }
+            },
+        )
     }
 
     // Shared database creation accepts an opaque platform value.

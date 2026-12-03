@@ -14,7 +14,22 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
 
-actual fun createAttachmentBlobStore(context: Any): AttachmentBlobStore {
+actual fun createAttachmentBlobStore(context: Any): AttachmentBlobStore =
+    createSlotAttachmentBlobStore(context, LEGACY_VAULT_HANDLE)
+
+internal actual fun createSlotAttachmentBlobStore(context: Any, handle: String): AttachmentBlobStore {
+    val relativePath = if (handle == LEGACY_VAULT_HANDLE) "attachments" else "vault-$handle/attachments"
+    val root = protectedIosDirectory(relativePath)
+    return LocalAttachmentBlobStore(
+        rootPath = root,
+        availableBytesProvider = {
+            val attributes = NSFileManager.defaultManager.attributesOfFileSystemForPath(root, error = null)
+            (attributes?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue
+        },
+    )
+}
+
+internal fun protectedIosDirectory(relativePath: String): String {
     val fileManager = NSFileManager.defaultManager
     val applicationSupport = fileManager.URLForDirectory(
         directory = NSApplicationSupportDirectory,
@@ -23,7 +38,7 @@ actual fun createAttachmentBlobStore(context: Any): AttachmentBlobStore {
         create = true,
         error = null,
     )?.path ?: error("The iOS Application Support directory is unavailable")
-    val root = "$applicationSupport/PassVault/attachments"
+    val root = "$applicationSupport/PassVault/$relativePath"
     val attributes = mapOf<Any?, Any?>(NSFileProtectionKey to NSFileProtectionComplete)
     check(
         fileManager.createDirectoryAtPath(
@@ -40,11 +55,5 @@ actual fun createAttachmentBlobStore(context: Any): AttachmentBlobStore {
     check(url.setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)) {
         "The iOS attachment directory could not be excluded from device backups"
     }
-    return LocalAttachmentBlobStore(
-        rootPath = root,
-        availableBytesProvider = {
-            val attributes = fileManager.attributesOfFileSystemForPath(root, error = null)
-            (attributes?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue
-        },
-    )
+    return root
 }

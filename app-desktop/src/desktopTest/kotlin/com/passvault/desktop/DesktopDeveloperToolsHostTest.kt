@@ -1,9 +1,12 @@
 package com.passvault.desktop
 
+import com.passvault.core.devtools.FileAuditTrail
 import com.passvault.core.devtools.localapi.ApiProof
 import com.passvault.core.devtools.localapi.BrokerOperationKind
 import com.passvault.core.domain.model.SessionId
 import com.passvault.core.domain.model.VaultSessionState
+import com.passvault.feature.settings.ui.Endpoint
+import com.passvault.feature.settings.ui.EndpointGrant
 import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -20,11 +23,13 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
@@ -70,6 +75,9 @@ class DesktopDeveloperToolsHostTest {
         DesktopDeveloperToolsHost(states, backgroundScope).use { host ->
             val first = assertNotNull(host.enable(unlocked, registration) { true })
             assertEquals("127.0.0.1", first.address.hostAddress)
+            val firstStatus = assertNotNull(host.status.value)
+            assertEquals("vault", firstStatus.vault)
+            assertEquals(first, firstStatus.address)
             val client = HttpClient.newBuilder().sslContext(tls).build()
             val base = URI("https://127.0.0.1:${first.port}")
             val token = enroll(client, base)
@@ -81,6 +89,8 @@ class DesktopDeveloperToolsHostTest {
             states.value = secondSession
             assertNull(host.endpoint())
             val second = assertNotNull(host.enable(secondSession, registration) { true })
+            host.revoke(firstStatus)
+            assertEquals(second, host.endpoint())
             assertEquals(401, metadata(client, second, token))
             states.value = unlocked
             yield()
@@ -126,8 +136,30 @@ class DesktopDeveloperToolsHostTest {
             assertEquals(200, released.statusCode())
             check("fixture" in released.body())
             assertEquals(1, executions.get())
-            host.disable()
+            assertPublishedScope(host)
+            val status = assertNotNull(host.status.value)
+            assertEquals(listOf("selected"), status.items)
+            host.revoke(status)
+            assertNull(host.status.value)
             assertClosed(endpoint)
+        }
+    }
+
+    private suspend fun assertPublishedScope(host: DesktopDeveloperToolsHost) {
+        val directory = Files.createTempDirectory("pv-audit-fixture")
+        try {
+            val trail = FileAuditTrail(directory.resolve("audit.jsonl"), SecretKeySpec(ByteArray(32), "HmacSHA256"))
+            val provider = DesktopExpansionProvider(host, { null }) { trail }
+            val bindings = provider.observe(unlocked.sessionId).first()
+            assertNotNull(bindings.developerActions)
+            assertEquals(true, bindings.developer.auditActive)
+            assertEquals(setOf(Endpoint.Api), bindings.developer.endpoints)
+            assertEquals(
+                listOf(EndpointGrant("cli", "vault", "selected", "TLS")),
+                bindings.developer.grants[Endpoint.Api],
+            )
+        } finally {
+            directory.toFile().deleteRecursively()
         }
     }
 

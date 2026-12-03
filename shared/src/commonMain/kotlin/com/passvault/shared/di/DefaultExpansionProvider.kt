@@ -15,11 +15,15 @@ internal class DefaultExpansionProvider(
     private val createFile: suspend (ExpansionSession, String, FolderId?, Long?) -> CredentialId?,
     private val rotate: suspend (SensitiveText, SensitiveText) -> Unit,
     private val purgeTrash: suspend () -> Unit,
+    private val catalogSession: ((SessionId) -> LiveCatalogSession)? = null,
 ) : PlatformExpansionProvider {
     override fun observe(session: SessionId) = flow {
         val guard = ExpansionSession(vault, session)
         guard.requireCurrent()
+        val catalog = catalogSession?.invoke(session)
         emit(ExpansionBindings(
+            catalog = catalog,
+            compareVaultHealth = catalog?.let { it::compareVaultHealth },
             createEncryptedFile = { title, folder, expiry ->
                 guard.requireCurrent()
                 createFile(guard, title, folder, expiry)

@@ -3,6 +3,7 @@ package com.passvault.shared
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeUIViewController
 import com.passvault.shared.di.AppModule
+import com.passvault.shared.di.LivePassVaultApp
 import com.passvault.shared.di.iosModule
 import com.passvault.shared.platform.applyIosNativeLayoutDirection
 import com.passvault.shared.platform.initialIosLayoutDirection
@@ -17,7 +18,7 @@ import platform.UIKit.UIViewController
 fun mainViewController(): UIViewController {
     if (KoinPlatform.getKoinOrNull() == null) {
         startKoin {
-            modules(AppModule.getAllModules(iosModule))
+            modules(AppModule.getLiveModules(iosModule))
         }
     }
 
@@ -30,7 +31,7 @@ fun mainViewController(): UIViewController {
             // Compose UI owns the single start-edge Back input. Its default
             // end edge remains disabled so RTL never enables both edges.
         },
-        content = { PassVaultApp() },
+        content = { LivePassVaultApp() },
     )
     // Set UIKit's direction before the view enters its window hierarchy so Compose UI's default
     // edge-back recognizer is installed on the correct physical edge from the first frame.
