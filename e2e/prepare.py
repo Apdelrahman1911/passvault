@@ -5,6 +5,7 @@ import platform
 import secrets
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 HOSTS = {"android": ("Linux", "x86_64"), "linux": ("Linux", "x86_64"),
@@ -47,12 +48,13 @@ def main():
         subprocess.run(args, check=True)
 
     def run_gradle(*args):
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 subprocess.run((gradle, *args), check=True)
                 return
             except subprocess.CalledProcessError:
-                if attempt == 0:
+                if attempt < 2:
+                    time.sleep(10 * (attempt + 1))
                     continue
                 raise
 

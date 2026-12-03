@@ -42,6 +42,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.QuickAccessEntry
 import com.passvault.core.designsystem.components.QuickAccessPalette
@@ -286,10 +288,11 @@ internal fun VaultSearchHeader(
     onDismiss: () -> Unit,
     modifier: Modifier,
 ) {
+    val searchLabel = stringResource(Res.string.ui_search_credentials)
     TextField(
         value = query,
         onValueChange = onQueryChanged,
-        placeholder = { Text(stringResource(Res.string.ui_search_credentials)) },
+        placeholder = { Text(searchLabel) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
             IconButton(modifier = Modifier.testTag("vault.searchClose"), onClick = onDismiss) {
@@ -301,7 +304,9 @@ internal fun VaultSearchHeader(
         },
         singleLine = true,
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = modifier.testTag("vault.query"),
+        modifier = modifier
+            .testTag("vault.query")
+            .semantics { contentDescription = searchLabel },
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,

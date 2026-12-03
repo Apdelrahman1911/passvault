@@ -681,8 +681,9 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_passphrase", role="tab")
     ui.click("ui_new")
     ui.wait("ui_word_separator")
+    ui.cmd("clipboard.set", text="")
     ui.click("action_copy")
-    words = ui.cmd("clipboard.get")["text"].split("-")
+    words = wait_clipboard(ui, lambda text: len(text.split("-")) == 8 and all(text.split("-"))).split("-")
     if len(words) != 8 or not all(words):
         raise AssertionError("Unexpected generated passphrase format")
     ui.cmd("clipboard.set", text="")
@@ -764,15 +765,15 @@ def exercise(client, evidence, screenshots, diag=None):
     evidence.finish()
 
     evidence.begin("delete")
-    ui.click(title, literal=True)
+    open_credential_detail(ui, title, username)
     ui.click("ui_delete_credential")
     ui.wait("item_trash_notice", unique=False)
     ui.click("action_cancel")
-    ui.wait(username, literal=True)
+    ui.wait(username, literal=True, unique=False)
     move_to_trash(ui)
     ui.wait(health_titles[0], literal=True, unique=False)
     ui.absent(title)
-    restart_and_unlock(ui, app, master, title)
+    restart_and_unlock(ui, app, master, health_titles[0])
     ui.wait(health_titles[0], literal=True, unique=False)
     ui.absent(title)
     evidence.finish()
@@ -794,8 +795,7 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("ui_go_back")
         ui.click("ui_go_back")
         ui.click("ui_home")
-        ui.click(title, literal=True)
-        ui.wait(username, literal=True)
+        open_credential_detail(ui, title, username)
         evidence.finish()
 
         evidence.begin("trash-purge")
@@ -812,7 +812,7 @@ def exercise(client, evidence, screenshots, diag=None):
             ui.wait("ui_delete_credential_permanently", unique=False)
             ui.click("action_delete")
             ui.wait_absent(title)
-            restart_and_unlock(ui, app, master, title)
+            restart_and_unlock(ui, app, master, health_titles[0])
             ui.wait(health_titles[0], literal=True, unique=False)
             ui.absent(title)
             ui.click("action_settings")
@@ -838,8 +838,16 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.fill("item_vault_name", second_name)
     ui.fill("ui_password", second_password)
     ui.click("item_vault_create")
-    ui.click("workspace_unlocked", role=None)
-    ui.click(second_name, literal=True)
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and resolve(ui.nodes(), "action_cancel", ui.language, "button"):
+        time.sleep(0.25)
+    for attempt in range(2):
+        ui.click("workspace_unlocked", role=None)
+        if ui.optional(second_name, role=None, literal=True):
+            break
+        if attempt == 0:
+            time.sleep(0.5)
+    ui.click(second_name, role=None, literal=True)
     ui.click("exp_confirm")
     ui.wait("ui_master_password", "textbox")
     ui.fill("ui_master_password", second_password)
