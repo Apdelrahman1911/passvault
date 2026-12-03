@@ -166,8 +166,13 @@ class UI:
                 self.cmd("element.click", **self.target(node))
                 return
             except ClientError as error:
-                if error.code == "stale_snapshot" and attempt < 2:
-                    time.sleep(0.15)
+                if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
+                    if os.environ["PV_ROW"] in ("android", "ios"):
+                        try:
+                            self.cmd("element.scroll", direction="down", distance=0.45)
+                        except ClientError:
+                            pass
+                    time.sleep(0.25)
                     continue
                 raise
 
@@ -176,6 +181,18 @@ class UI:
         row = os.environ["PV_ROW"]
         for attempt in range(3):
             field = self.wait(key, "textbox", enabled=True)
+            if row in ("android", "ios"):
+                bounds = field.get("bounds") or {}
+                vp = self.last_snapshot.get("viewport") or {}
+                vp_h = vp.get("height") or 0
+                if bounds and ((bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.78)):
+                    try:
+                        self.cmd("element.scroll", direction="down", distance=0.45)
+                        time.sleep(0.3)
+                        field = self.wait(key, "textbox", enabled=True)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
+                            raise
             target = self.target(field)
             try:
                 if row == "ios":
@@ -190,6 +207,11 @@ class UI:
                         if error.code not in {"unsupported_command", "invalid_arguments"}:
                             raise
                 elif row == "android":
+                    if attempt > 0:
+                        self.cmd("element.click", **target)
+                        time.sleep(0.3)
+                        field = self.wait(key, "textbox", enabled=True)
+                        target = self.target(field)
                     self.cmd("text.insert", **target, text=value, replace=True)
                     try:
                         self.cmd("keyboard.dismiss")
@@ -231,8 +253,19 @@ class UI:
                         self.cmd("clipboard.set", text="")
                 return
             except ClientError as error:
-                if error.code == "stale_snapshot" and attempt < 2:
-                    time.sleep(0.15)
+                if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
+                    if row in ("android", "ios"):
+                        try:
+                            self.cmd("keyboard.dismiss")
+                        except ClientError:
+                            pass
+                        try:
+                            self.cmd("element.scroll", direction="down", distance=0.45)
+                        except ClientError:
+                            pass
+                        time.sleep(0.35)
+                    else:
+                        time.sleep(0.15)
                     continue
                 raise
 

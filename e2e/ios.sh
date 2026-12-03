@@ -18,7 +18,6 @@ runtime, phone = next((runtime, phone) for runtime in reversed(sorted(devices))
 print(subprocess.check_output(["xcrun", "simctl", "create", "PassVaultUI",
                                phone["deviceTypeIdentifier"], runtime], text=True).strip())')
 xcrun simctl bootstatus "$device" -b
-xcrun simctl spawn "$device" defaults write com.apple.Accessibility ApplicationAccessibilityEnabled -bool true
 open -a Simulator --args -CurrentDeviceUDID "$device"
 xcodebuild build-for-testing -project .ui-driver/ios_xctest/UitaXCTestRunner.xcodeproj \
   -scheme UitaRunnerUITests -configuration Release -destination "id=$device" \

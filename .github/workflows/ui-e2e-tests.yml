@@ -138,6 +138,7 @@ jobs:
           transport: local
           token-sha256: ${{ steps.prepare.outputs.digest }}
           duration-minutes: '25'
+          startup-timeout-seconds: '240'
           device: ${{ env.AXE_DEVICE }}
           ios-axe-path: ${{ env.AXE_BINARY }}
           ios-xctest-run: ${{ env.XCTEST_RUN }}
