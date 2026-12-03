@@ -7,6 +7,12 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
+enum class HealthBreachSource { NONE, ONLINE_PREFIX_LOOKUP, OFFLINE_FILE }
+
+data class VaultHealthSummary(val vaultName: String, val score: Int, val itemsAnalyzed: Int) {
+    override fun toString() = "VaultHealthSummary([REDACTED])"
+}
+
 enum class HealthRemediation(val penalty: Int) {
     REPLACE_BREACHED(40), BREAK_REUSE(25), RENEW_EXPIRED(25), STRENGTHEN(20),
     SWITCH_TO_HTTPS(15), ENABLE_TWO_FACTOR(10), RENEW_WITHIN_WEEK(10),

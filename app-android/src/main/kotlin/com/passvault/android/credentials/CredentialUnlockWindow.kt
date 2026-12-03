@@ -3,6 +3,7 @@ package com.passvault.android.credentials
 import android.app.Activity
 import android.content.Context
 import androidx.annotation.RequiresApi
+import com.passvault.android.R
 import com.passvault.android.autofill.promptVaultPassword
 import com.passvault.android.lifecycle.AndroidScreenOffObserver
 import com.passvault.core.domain.model.VaultSessionState
@@ -27,7 +28,7 @@ internal class CredentialUnlockWindow(
     private var generation: String? = null
 
     suspend fun unlock(activity: Activity): String? {
-        val secret = promptVaultPassword(activity, "Unlock PassVault") ?: return null
+        val secret = promptVaultPassword(activity, activity.getString(R.string.provider_unlock)) ?: return null
         return try {
             mutex.withLock {
                 val session = vault.unlock(secret).getOrThrow().value

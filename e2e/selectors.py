@@ -18,6 +18,7 @@ else:
         "ui_add_credential": ("vault.create",), "ui_title": ("credential.title",),
         "ui_username": ("credential.username",), "ui_password_optional": ("credential.password",),
         "action_save": ("credential.save",), "ui_edit_credential": ("credential.edit",),
+        "action_delete": ("dialog.confirm",),
         "ui_delete_credential": ("credential.delete",), "ui_copy_value": ("credential.copyPassword",),
         "ui_show_value": ("credential.reveal",), "ui_hide_value": ("credential.reveal",),
         "action_favorite": ("vault.rowFavorite",), "nav_favorites": ("vault.filter.favorites",),
@@ -25,6 +26,8 @@ else:
         "ui_folder_name": ("vault.folder.name",), "ui_password_generator": ("nav.generator",),
         "ui_new": ("generator.regenerate",), "ui_open_password_health": ("generator.health",),
         "ui_auto_lock": ("settings.autoLock",), "ui_lock_vault": ("nav.lock",),
+        "ui_light": ("settings.theme.light",), "ui_dark": ("settings.theme.dark",),
+        "ui_system_default": ("settings.theme.system",),
         "ui_language_arabic": ("settings.lang.ar",), "ui_language_english": ("settings.lang.en",),
     }
 
@@ -32,6 +35,7 @@ else:
         "ui_master_password",
         "ui_confirm_password",
         "ui_password_optional",
+        "ui_password",
     })
 
     ROLE_ALIASES = {

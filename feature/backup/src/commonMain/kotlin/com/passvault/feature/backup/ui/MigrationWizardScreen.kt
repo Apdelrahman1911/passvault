@@ -1,20 +1,33 @@
 package com.passvault.feature.backup.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.text.UiText
+import com.passvault.core.designsystem.text.resolve
+import com.passvault.core.designsystem.text.uiText
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -43,10 +56,42 @@ data class MigrationPreview(
     val planId: String,
 )
 
+sealed interface MigrationResult<out T> {
+    data class Completed<T>(val value: T) : MigrationResult<T>
+    data object Cancelled : MigrationResult<Nothing>
+    data object Failed : MigrationResult<Nothing>
+    data object Submitted : MigrationResult<Nothing>
+}
+
 interface MigrationActions {
     fun chooseAndPreview(format: MigrationFormat, policy: ConflictPolicy, result: (MigrationPreview?) -> Unit)
     fun commit(planId: String)
     fun reauthenticateAndExport()
+
+    val exportFormats: List<MigrationFormat> get() = listOf(MigrationFormat.Json)
+    fun exportFormatDetails(format: MigrationFormat): UiText? = null
+
+    fun requestPreview(
+        format: MigrationFormat,
+        policy: ConflictPolicy,
+        result: (MigrationResult<MigrationPreview>) -> Unit,
+    ) = chooseAndPreview(format, policy) {
+        result(if (it == null) MigrationResult.Cancelled else MigrationResult.Completed(it))
+    }
+
+    fun commit(planId: String, result: (MigrationResult<UiText?>) -> Unit) {
+        commit(planId)
+        result(MigrationResult.Submitted)
+    }
+
+    fun reauthenticateAndExport(format: MigrationFormat, result: (MigrationResult<UiText?>) -> Unit) {
+        if (format != MigrationFormat.Json) {
+            result(MigrationResult.Failed)
+            return
+        }
+        reauthenticateAndExport()
+        result(MigrationResult.Submitted)
+    }
 }
 
 data class MigrationState(
@@ -55,51 +100,109 @@ data class MigrationState(
     val preview: MigrationPreview? = null,
     val confirming: Boolean = false,
     val acknowledged: Boolean = false,
+    val exportFormat: MigrationFormat = MigrationFormat.Json,
+    val isWorking: Boolean = false,
+    val statusMessage: UiText? = null,
+    val completionSummary: UiText? = null,
 )
 
 class MigrationWizard(private val actions: MigrationActions?) {
-    var state by mutableStateOf(MigrationState())
+    val exportFormats = actions?.exportFormats.orEmpty().distinct()
+    var state by mutableStateOf(MigrationState(exportFormat = exportFormats.firstOrNull() ?: MigrationFormat.Json))
         private set
     val available get() = actions != null
     private var revision = 0
 
+    val exportFormatDetails: UiText? get() = actions?.exportFormatDetails(state.exportFormat)
+
     fun select(format: MigrationFormat = state.format, policy: ConflictPolicy = state.policy) {
         revision++
-        state = state.copy(format = format, policy = policy, preview = null)
+        state = state.copy(
+            format = format, policy = policy, preview = null, isWorking = false,
+            statusMessage = null, completionSummary = null,
+        )
+    }
+
+    fun selectExportFormat(format: MigrationFormat) {
+        if (!state.isWorking && format in exportFormats) state = state.copy(exportFormat = format)
     }
 
     fun preview() {
-        val request = ++revision
-        state = state.copy(preview = null)
-        actions?.chooseAndPreview(state.format, state.policy) { result ->
-            if (request == revision) state = state.copy(preview = result)
+        val handler = actions ?: return
+        if (state.isWorking) return
+        val request = begin(Res.string.migration_preview_pending)
+        handler.requestPreview(state.format, state.policy) { result ->
+            if (request == revision) {
+                val preview = if (result is MigrationResult.Completed) result.value else null
+                finish(result, Res.string.migration_preview_complete)
+                state = state.copy(preview = preview)
+            }
         }
     }
 
     fun commit() {
-        val plan = state.preview ?: return
-        select()
-        actions?.commit(plan.planId)
+        val handler = actions ?: return
+        val plan = state.preview?.takeUnless { state.isWorking } ?: return
+        val request = begin(Res.string.migration_import_pending)
+        handler.commit(plan.planId) { result ->
+            if (request == revision) {
+                finish(result, Res.string.migration_import_complete, summary(result))
+                if (result != MigrationResult.Cancelled) state = state.copy(preview = null)
+            }
+        }
     }
 
-    fun confirm(open: Boolean) { state = state.copy(confirming = open, acknowledged = false) }
+    fun confirm(open: Boolean) {
+        if (!open || !state.isWorking) state = state.copy(confirming = open, acknowledged = false)
+    }
+
     fun acknowledge(value: Boolean) { state = state.copy(acknowledged = state.confirming && value) }
 
     fun export() {
-        if (state.confirming && state.acknowledged) {
-            confirm(false)
-            actions?.reauthenticateAndExport()
+        val handler = actions ?: return
+        if (!state.confirming || !state.acknowledged || state.isWorking) return
+        confirm(false)
+        val request = begin(Res.string.migration_export_pending)
+        handler.reauthenticateAndExport(state.exportFormat) { result ->
+            if (request == revision) finish(result, Res.string.migration_export_complete, summary(result))
         }
     }
+
+    private fun begin(label: StringResource): Int {
+        state = state.copy(isWorking = true, statusMessage = uiText(label), completionSummary = null)
+        return ++revision
+    }
+
+    private fun finish(
+        result: MigrationResult<*>,
+        success: StringResource,
+        summary: UiText? = null,
+    ) {
+        revision++
+        val message = when (result) {
+            is MigrationResult.Completed -> success
+            MigrationResult.Cancelled -> Res.string.migration_cancelled
+            MigrationResult.Failed -> Res.string.migration_failed
+            MigrationResult.Submitted -> Res.string.migration_submitted
+        }
+        state = state.copy(isWorking = false, statusMessage = uiText(message), completionSummary = summary)
+    }
+
+    private fun summary(result: MigrationResult<UiText?>): UiText? =
+        if (result is MigrationResult.Completed) result.value else null
 }
 
 @Composable
 fun MigrationWizardScreen(wizard: MigrationWizard) {
     val state = wizard.state
     Text(stringResource(Res.string.exp_format))
-    Choice(state.format, MigrationFormat.entries, { it.title }) { wizard.select(format = it) }
+    Choice(state.format, MigrationFormat.entries, { it.title }, enabled = !state.isWorking) {
+        wizard.select(format = it)
+    }
     Text(stringResource(Res.string.exp_policy))
-    Choice(state.policy, ConflictPolicy.entries, { stringResource(it.title) }) { wizard.select(policy = it) }
+    Choice(state.policy, ConflictPolicy.entries, { stringResource(it.title) }, enabled = !state.isWorking) {
+        wizard.select(policy = it)
+    }
     Card {
         Column(Modifier.padding(16.dp)) {
             Text(stringResource(Res.string.exp_preview), style = MaterialTheme.typography.titleMedium)
@@ -109,23 +212,56 @@ fun MigrationWizardScreen(wizard: MigrationWizard) {
             if (preview != null) Text(stringResource(Res.string.exp_counts, preview.folders, preview.duplicates))
         }
     }
+    MigrationStatus(state)
     if (!wizard.available) Text(stringResource(Res.string.exp_unavailable))
-    Action(Res.string.exp_dry, wizard.available, wizard::preview)
-    Action(Res.string.exp_commit, state.preview != null, wizard::commit)
-    Action(Res.string.exp_export, wizard.available) { wizard.confirm(true) }
-    if (state.confirming) {
-        AlertDialog(
-            onDismissRequest = { wizard.confirm(false) },
-            title = { Text(stringResource(Res.string.exp_export)) },
-            text = {
-                Column {
-                    Text(stringResource(Res.string.exp_risk))
-                    Checkbox(state.acknowledged, wizard::acknowledge, Modifier.testTag("migration.ack"))
+    Action(Res.string.exp_dry, wizard.available && !state.isWorking, wizard::preview)
+    Action(Res.string.exp_commit, state.preview != null && !state.isWorking, wizard::commit)
+    if (wizard.exportFormats.isNotEmpty()) {
+        Text(stringResource(Res.string.migration_export_format))
+        Choice(state.exportFormat, wizard.exportFormats, { it.title }, enabled = !state.isWorking) {
+            wizard.selectExportFormat(it)
+        }
+    }
+    Action(Res.string.exp_export, wizard.exportFormats.isNotEmpty() && !state.isWorking) {
+        wizard.confirm(true)
+    }
+    if (state.confirming) ExportRiskDialog(wizard, state)
+}
+
+@Composable
+private fun MigrationStatus(state: MigrationState) {
+    if (state.isWorking) LinearProgressIndicator(Modifier.testTag("migration.progress").fillMaxWidth())
+    state.statusMessage?.let {
+        Text(it.resolve(), Modifier.testTag("migration.status").semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    state.completionSummary?.let { Text(it.resolve(), Modifier.testTag("migration.completion")) }
+}
+
+@Composable
+private fun ExportRiskDialog(wizard: MigrationWizard, state: MigrationState) {
+    AlertDialog(
+        onDismissRequest = { wizard.confirm(false) },
+        title = { Text(stringResource(Res.string.exp_export)) },
+        text = {
+            Column {
+                Text(state.exportFormat.title)
+                Text(stringResource(Res.string.exp_risk))
+                wizard.exportFormatDetails?.let { Text(it.resolve()) }
+                Row(
+                    Modifier.testTag("migration.ack").fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(
+                            value = state.acknowledged,
+                            role = Role.Checkbox,
+                            onValueChange = wizard::acknowledge,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(state.acknowledged, onCheckedChange = null, modifier = Modifier.padding(8.dp))
                     Text(stringResource(Res.string.exp_ack))
                 }
-            },
-            confirmButton = { Action(Res.string.exp_confirm, state.acknowledged && wizard.available, wizard::export) },
-            dismissButton = { Action(Res.string.exp_cancel) { wizard.confirm(false) } },
-        )
-    }
+            }
+        },
+        confirmButton = { Action(Res.string.exp_confirm, state.acknowledged && wizard.available, wizard::export) },
+        dismissButton = { Action(Res.string.exp_cancel) { wizard.confirm(false) } },
+    )
 }

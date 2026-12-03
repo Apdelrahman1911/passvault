@@ -2,13 +2,15 @@ package com.passvault.feature.settings.ui
 
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -66,9 +68,28 @@ fun AdvancedSecurityScreen(
     onEvent: ((SecurityCommand) -> Unit)?,
     kdfControls: (@Composable () -> Unit)?,
 ) {
-    Text(stringResource(Res.string.exp_breach))
+    AdvancedSecurityScreen(state, onEvent, kdfControls, onOpenRecoveryKit = null)
+}
+
+@Composable
+fun AdvancedSecurityScreen(
+    state: AdvancedSecurityState,
+    onEvent: ((SecurityCommand) -> Unit)?,
+    kdfControls: (@Composable () -> Unit)?,
+    onOpenRecoveryKit: (() -> Unit)? = null,
+    onOpenEmergencyAccess: (() -> Unit)? = null,
+    onRotateVaultKey: (() -> Unit)? = null,
+    onOpenAuditLog: (() -> Unit)? = null,
+    onOpenScheduledBackups: (() -> Unit)? = null,
+) {
+    SettingsToggleRow(
+        label = stringResource(Res.string.exp_breach),
+        checked = state.breachMonitoring,
+        role = Role.Switch,
+        enabled = onEvent != null,
+        modifier = Modifier.testTag("security.breachMonitoring"),
+    ) { onEvent?.invoke(SecurityCommand.Monitor(it)) }
     Text(stringResource(Res.string.exp_privacy))
-    Switch(state.breachMonitoring, { onEvent?.invoke(SecurityCommand.Monitor(it)) }, enabled = onEvent != null)
     Action(Res.string.exp_offline, onEvent != null) { onEvent?.invoke(SecurityCommand.OfflineBundle) }
     Text(stringResource(Res.string.exp_kdf), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(Res.string.exp_downgrade), color = MaterialTheme.colorScheme.error)
@@ -78,8 +99,15 @@ fun AdvancedSecurityScreen(
         state.benchmarkMillis?.let { Text(it.toString() + " ms") }
     }
     RecoveryControls(state, onEvent)
+    onOpenRecoveryKit?.let { Action(Res.string.settings_recovery_kit, click = it) }
+    onOpenEmergencyAccess?.let { Action(Res.string.settings_emergency_access, click = it) }
     AuditViewer(state)
-    RotationControl(onEvent)
+    onOpenAuditLog?.let { Action(Res.string.settings_open_audit_log, click = it) }
+    onOpenScheduledBackups?.let { Action(Res.string.item_schedule, click = it) }
+    val rotate = onRotateVaultKey ?: onEvent?.let { handle ->
+        { handle(SecurityCommand.ReauthenticateAndRotate) }
+    }
+    RotationControl(rotate)
 }
 
 @Composable
@@ -121,16 +149,16 @@ private fun AuditViewer(state: AdvancedSecurityState) {
 }
 
 @Composable
-private fun RotationControl(onEvent: ((SecurityCommand) -> Unit)?) {
+private fun RotationControl(onRotate: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
-    Action(Res.string.exp_rotate, onEvent != null) { open = true }
+    Action(Res.string.exp_rotate, onRotate != null) { open = true }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         text = { Text(stringResource(Res.string.exp_reauth)) },
         confirmButton = {
             Action(Res.string.exp_confirm) {
                 open = false
-                onEvent?.invoke(SecurityCommand.ReauthenticateAndRotate)
+                onRotate?.invoke()
             }
         },
         dismissButton = { Action(Res.string.exp_cancel) { open = false } },

@@ -3,7 +3,6 @@
 package com.passvault.shared.di
 
 import com.passvault.core.database.repository.RoomImportBatchBackend
-import com.passvault.core.domain.item.CardDetails
 import com.passvault.core.domain.item.ItemPayload
 import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.item.VaultItemType
@@ -13,19 +12,23 @@ import com.passvault.core.domain.model.CustomFieldId
 import com.passvault.core.domain.model.Folder
 import com.passvault.core.domain.model.FolderId
 import com.passvault.core.domain.model.SensitiveText
+import com.passvault.core.domain.model.TagId
 import com.passvault.core.interchange.StoredItem
 import com.passvault.core.interchange.VaultImportChanges
 import com.passvault.core.interchange.VaultImportInventory
 import com.passvault.core.interchange.VaultImportRepository
+import com.passvault.core.interchange.model.ImportPlan
 import com.passvault.core.interchange.model.InterchangeFolder
 import com.passvault.core.interchange.model.InterchangeItem
 import com.passvault.core.interchange.model.InterchangeItemType
-import com.passvault.core.otp.TotpParseResult
 import com.passvault.core.otp.TotpService
+import com.passvault.shared.navigation.adapters.fields
+import com.passvault.shared.navigation.adapters.payload
+import com.passvault.shared.navigation.adapters.withEditedFields
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -40,6 +43,7 @@ internal class RoomImportRepository(
         try {
             session.requireCurrent()
             val folders = destinationFolders(inventory.folders)
+            val labels = inventory.tags.associate { it.id to it.name }
             // ImportCoordinator only indexes title, username, type and URL. Keep passwords out of its index.
             VaultImportInventory(inventory.revision, inventory.items.map { item ->
                 val login = item.body as? ItemPayload.Login
@@ -47,6 +51,7 @@ internal class RoomImportRepository(
                     item.title.toStringUnsafe(), item.body.type.importType(),
                     username = login?.username?.toStringUnsafe(),
                     urls = login?.urls.orEmpty().map { it.toStringUnsafe() },
+                    tags = item.tags.mapNotNull(labels::get),
                 ))
             }, folders, inventory.tags)
         } finally {
@@ -76,9 +81,13 @@ internal class RoomImportRepository(
         try {
             runBlocking {
                 session.requireCurrent()
+                validateImportUpdates(expected, changes)
                 changes.folders.forEach { resolve(it.path) }
-                for (row in changes.creates) creates += row.toVaultItem(otp, row.item.folder?.let(::resolve))
-                for (row in changes.updates) updates += row.toVaultItem(otp, row.item.folder?.let(::resolve))
+                val tags = expected.tags.associate { it.name.tagKey() to it.id }
+                for (row in changes.creates) creates += row.toVaultItem(otp, row.item.folder?.let(::resolve), tags)
+                for (row in changes.updates) {
+                    updates += row.toVaultItem(otp, row.item.folder?.let(::resolve), tags)
+                }
                 backend.value.publish(expected.revision, folders, creates, updates)
             }
         } finally {
@@ -109,62 +118,134 @@ internal fun destinationFolders(folders: List<Folder>): List<InterchangeFolder> 
     return known.map { (id, path) -> InterchangeFolder(path, id.value) }
 }
 
-private fun VaultItemType.importType(): InterchangeItemType = when (this) {
+internal fun VaultItemType.importType(): InterchangeItemType = when (this) {
     VaultItemType.API_KEY -> InterchangeItemType.ApiCredential
     VaultItemType.CUSTOM_TEMPLATE -> InterchangeItemType.Custom
     else -> InterchangeItemType.entries.single { it.name.equals(name.replace("_", ""), ignoreCase = true) }
 }
 
-internal fun StoredItem.toVaultItem(otp: TotpService, folder: FolderId?): VaultItem {
-    val fields = item.customFields.mapTo(mutableListOf()) {
-        CustomField(CustomFieldId(Uuid.random().toString()), it.name, SensitiveText.from(it.value), it.hidden)
-    }
-    fun preserve(name: String, value: String?) {
-        if (value != null) {
-            fields += CustomField(CustomFieldId(Uuid.random().toString()), name, SensitiveText.from(value), true)
-        }
-    }
+internal fun StoredItem.toVaultItem(
+    otp: TotpService,
+    folder: FolderId?,
+    tagIds: Map<String, TagId> = emptyMap(),
+): VaultItem {
+    require(item.attachments.isEmpty()) { "Attachment import requires transactional file staging" }
     require(item.reprompt in listOf(null, 0) && item.uriMatch.all { it == null }) { "Unsupported access policy" }
-    val body = when (item.type) {
-        InterchangeItemType.Login -> ItemPayload.Login(
-            username = item.username?.let(SensitiveText::from), password = item.password?.let(SensitiveText::from),
-            urls = item.urls.map(SensitiveText::from),
-            otp = item.totp?.let { (otp.parse(it) as? TotpParseResult.Success)?.configuration ?: error("Invalid OTP") },
-        )
-        InterchangeItemType.SecureNote -> ItemPayload.SecureNote(SensitiveText.from(item.notes.orEmpty()))
-        InterchangeItemType.CreditCard, InterchangeItemType.DebitCard -> {
-            val card = item.card
-            val details = CardDetails(card.secret("cardholderName"), card.secret("number"),
-                card.value("expMonth")?.toInt(), card.value("expYear")?.toInt(),
-                card.secret("code"), null, card.secret("brand"))
-            if (item.type == InterchangeItemType.DebitCard) {
-                ItemPayload.DebitCard(details)
-            } else {
-                ItemPayload.CreditCard(details)
-            }
-        }
-        InterchangeItemType.Identity -> ItemPayload.Identity(
-            fullName = listOfNotNull(item.identity.value("firstName"), item.identity.value("lastName"))
-                .joinToString(" ").takeIf { it.isNotEmpty() }?.let(SensitiveText::from),
-            email = item.identity.secret("email"), phone = item.identity.secret("phone"),
-        )
-        else -> error("Unsupported import item type")
-    }
-    if (item.type != InterchangeItemType.Login) {
-        preserve("username", item.username)
-        preserve("password", item.password)
-        item.urls.forEach { preserve("url", it) }
-        preserve("totp", item.totp)
-    }
-    preserve("Source metadata", item.metadata.takeIf { it.isNotEmpty() }?.toString())
-    preserve("Source card", item.card?.toString())
-    preserve("Source identity", item.identity?.toString())
-    preserve("Source item ID", item.sourceItemId)
-    preserve("Source folder ID", item.sourceFolderId)
-    return VaultItem(CredentialId(id), "", SensitiveText.from(item.title), body,
-        notes = item.notes?.takeUnless { body is ItemPayload.SecureNote }?.let(SensitiveText::from),
-        fields = fields, folder = folder, favorite = item.favorite, createdAt = 0, updatedAt = 0)
+    val tags = item.tags.mapTo(mutableSetOf()) { tagIds.getValue(it.tagKey()) }
+    val body = item.payload(otp)
+    val fields = item.preservedFields()
+    return VaultItem(
+        CredentialId(id), "", SensitiveText.from(item.title), body,
+        notes = item.notes?.takeUnless { body is ItemPayload.SecureNote && item.payloadMetadata() == null }
+            ?.let(SensitiveText::from),
+        fields = fields, folder = folder, tags = tags, favorite = item.favorite,
+        expiresAt = item.expiresAt, createdAt = 0, updatedAt = 0,
+    )
 }
 
-private fun JsonObject?.value(key: String) = this?.get(key)?.jsonPrimitive?.contentOrNull
-private fun JsonObject?.secret(key: String) = value(key)?.let(SensitiveText::from)
+private fun InterchangeItem.preservedFields() = buildList {
+    fun preserve(name: String, value: String?, hidden: Boolean = true) {
+        if (value != null) {
+            add(CustomField(CustomFieldId(Uuid.random().toString()), name, SensitiveText.from(value), hidden))
+        }
+    }
+    customFields.forEach { preserve(it.name, it.value, it.hidden) }
+    if (type != InterchangeItemType.Login) {
+        preserve("username", username)
+        preserve("password", password)
+        urls.forEach { preserve("url", it) }
+        preserve("totp", totp)
+    }
+    val extra = metadata.filterKeys { it != PAYLOAD_METADATA }
+    preserve("Source metadata", extra.takeIf { it.isNotEmpty() }?.let(::JsonObject)?.toString())
+    if (payloadMetadata() == null) {
+        preserve("Source card", card?.toString())
+        preserve("Source identity", identity?.toString())
+    }
+    preserve("Source item ID", sourceItemId)
+    preserve("Source folder ID", sourceFolderId)
+}
+
+private fun InterchangeItem.payload(otp: TotpService): ItemPayload {
+    val kind = VaultItemType.entries.firstOrNull { it.importType() == type }
+        ?: error("Unsupported standalone passkey metadata")
+    val payload = payloadMetadata()
+    return when (kind) {
+        VaultItemType.CUSTOM_TEMPLATE -> ItemPayload.CustomTemplate(
+            payload.value("templateId") ?: sourceItemId ?: Uuid.random().toString(),
+            payload.value("templateRevision") ?: "imported",
+        )
+        VaultItemType.ENCRYPTED_FILE -> ItemPayload.EncryptedFile(emptyList())
+        else -> mapPayload(kind, payload, otp)
+    }
+}
+
+@Suppress("TooGenericExceptionCaught") // Clear the initialized payload before propagating any mapping failure.
+private fun InterchangeItem.mapPayload(kind: VaultItemType, payload: JsonObject?, otp: TotpService): ItemPayload {
+    val initial = kind.payload(List(kind.fields().size) { "" })
+    val edits = vendorFields() + payload.orEmpty().mapValues { (_, value) ->
+        requireNotNull((value as? JsonPrimitive)?.contentOrNull)
+    }
+    return try {
+        val result = initial.withEditedFields(edits, otp)
+        if (initial is ItemPayload.SecureNote && result is ItemPayload.SecureNote && result.text !== initial.text) {
+            initial.clear()
+        }
+        result
+    } catch (failure: Exception) {
+        initial.clear()
+        throw failure
+    }
+}
+
+private fun InterchangeItem.vendorFields() = buildMap {
+    putAll(metadata.mapNotNull { (key, value) ->
+        (value as? JsonPrimitive)?.contentOrNull?.let { key to it }
+    })
+    when (type) {
+        InterchangeItemType.Login -> {
+            username?.let { put("username", it) }
+            password?.let { put("password", it) }
+            put("urls", urls.joinToString("\n"))
+            totp?.let { put("otp", it) }
+        }
+        InterchangeItemType.SecureNote -> notes?.let { put("text", it) }
+        InterchangeItemType.CreditCard, InterchangeItemType.DebitCard -> putAll(card.toCardFields())
+        InterchangeItemType.Identity -> putAll(identity.toIdentityFields())
+        else -> Unit
+    }
+}
+
+private fun JsonObject?.toCardFields() = mapOf(
+    "holder" to value("cardholderName"), "number" to value("number"), "month" to value("expMonth"),
+    "year" to value("expYear"), "cvv" to value("code"), "issuer" to value("brand"),
+).mapNotNull { (key, value) -> value?.let { key to it } }
+
+private fun JsonObject?.toIdentityFields() = mapOf(
+    "fullName" to listOfNotNull(value("firstName"), value("middleName"), value("lastName")).joinToString(" "),
+    "address" to listOfNotNull(value("address1"), value("address2"), value("address3"), value("city"),
+        value("state"), value("postalCode"), value("country")).joinToString("\n"),
+    "email" to value("email"), "phone" to value("phone"), "nationalId" to value("ssn"),
+).mapNotNull { (key, value) -> value?.let { key to it } }
+
+private fun InterchangeItem.payloadMetadata() = metadata[PAYLOAD_METADATA] as? JsonObject
+
+private fun JsonObject?.value(key: String) = (this?.get(key) as? JsonPrimitive)?.contentOrNull
+
+internal fun ImportPlan.validateForRoom(otp: TotpService, inventory: VaultImportInventory): ImportPlan {
+    val tags = inventory.tags.associate { it.name.tagKey() to it.id }
+    items.forEach { item -> StoredItem("preview", item).toVaultItem(otp, null, tags).clearSensitiveValues() }
+    return this
+}
+
+internal fun validateImportUpdates(inventory: VaultImportInventory, changes: VaultImportChanges) {
+    val current = inventory.items.associateBy(StoredItem::id)
+    for (row in changes.updates) {
+        val existingTags = current.getValue(row.id).item.tags.mapTo(mutableSetOf(), String::tagKey)
+        check(row.item.tags.all { it.tagKey() in existingTags }) {
+            "The destination cannot add tags while overwriting an item"
+        }
+    }
+}
+
+private fun String.tagKey() = trim().lowercase()

@@ -205,6 +205,13 @@ test(
         const f = await fixture(t)
         await f.listen()
         const app = await background(t, f)
+        const restoredSeeds = []
+        const decrypt = crypto.subtle.decrypt.bind(crypto.subtle)
+        t.mock.method(crypto.subtle, 'decrypt', async (...args) => {
+            const seed = await decrypt(...args)
+            restoredSeeds.push(new Uint8Array(seed))
+            return seed
+        })
         const clientKeyBuffers = []
         const accept = NativeProtocol.prototype.acceptApproval
         t.mock.method(NativeProtocol.prototype, 'acceptApproval', function (frame) {
@@ -243,28 +250,96 @@ test(
             }
         }
         const session = await connect(true)
-        const list = app.route({ type: 'list' })
+        assert.equal(restoredSeeds.length, 1)
+        assert.ok(restoredSeeds[0].every((byte) => byte === 0))
+        const list = app.route({ type: 'list', vault: 'v', searchQuery: 'fixture', cursor: 'page', limit: 5 })
         const query = await session.request()
         assert.equal(query.verb, 'list')
         assert.equal(query.context.origin, 'https://login.example.org')
+        assert.deepEqual(
+            [query.vault, query.searchQuery, query.cursor, query.limit],
+            ['v', 'fixture', 'page', 5],
+        )
         session.send({
             verb: 'reply',
             id: query.id,
             ok: true,
             value: {
                 vault: 'v',
-                vaults: [],
+                vaults: [
+                    { id: 'v', name: 'Fixture vault' },
+                    { id: 'other', name: 'Other vault' },
+                ],
+                capabilities: { copySecret: true, passkeys: true, candidatePaging: true },
+                nextCursor: 'next',
                 items: [
                     { handle: 'native', title: 'Fixture', username: 'alice' },
                     { handle: 'unused', title: 'Unused', username: 'bob' },
                 ],
             },
         })
-        const { items, context } = await list
+        const { items, context, vaults, nextCursor } = await list
         assert.notEqual(items[0].handle, 'native')
+        assert.equal(vaults.length, 2)
+        assert.equal(nextCursor, 'next')
+        const passkeyList = app.route({ type: 'passkey.list', context })
+        const listing = await session.request()
+        assert.equal(listing.verb, 'passkeyList')
+        assert.equal(listing.rpId, 'login.example.org')
+        session.send({
+            verb: 'reply',
+            id: listing.id,
+            ok: true,
+            value: { items: [{ name: 'Fixture passkey', extra: 'discarded' }] },
+        })
+        assert.deepEqual(await passkeyList, [{ name: 'Fixture passkey' }])
+        const sender = { id, url: context.origin + '/login', tab: { id: 1, active: true }, frameId: 0 }
+        for (const [type, native] of [
+            ['create', 'passkeyCreate'],
+            ['get', 'passkeyGet'],
+        ]) {
+            const message = {
+                type: 'passkey.' + type,
+                documentToken: context.documentToken,
+                origin: context.origin,
+                rpId: 'example.org',
+                requestId: 7,
+                requestDetailsJson: JSON.stringify({
+                    ...(type === 'create' ? { rp: { id: 'example.org' } } : { rpId: 'example.org' }),
+                    challenge: 'AAAAAAAAAAAAAAAAAAAAAA',
+                }),
+            }
+            await assert.rejects(app.route(message, { ...sender, frameId: 1 }), /Untrusted frame/)
+            await assert.rejects(
+                app.route(message, { ...sender, url: 'https://other.example.org' }),
+                /unavailable/,
+            )
+            await assert.rejects(app.route({ ...message, documentToken: 'old' }, sender), /unavailable/)
+            await assert.rejects(
+                app.route({ ...message, origin: 'https://example.org' }, sender),
+                /Invalid passkey caller/,
+            )
+            await assert.rejects(
+                app.route({ ...message, rpId: 'login.example.org' }, sender),
+                /Unbound request/,
+            )
+            const pending = app.route(message, sender)
+            const ceremony = await session.request()
+            assert.equal(ceremony.verb, native)
+            assert.equal(ceremony.rpId, message.rpId)
+            assert.equal(ceremony.context.origin, context.origin)
+            assert.equal(ceremony.requestDetailsJson, message.requestDetailsJson)
+            session.send({
+                verb: 'reply',
+                id: ceremony.id,
+                ok: true,
+                value: { requestId: message.requestId, responseJson: '{}', extra: 'discarded' },
+            })
+            assert.deepEqual(await pending, { requestId: message.requestId, responseJson: '{}' })
+        }
         const release = {
             type: 'release',
-            action: 'display',
+            action: 'copy',
             fields: ['password'],
             vault: 'v',
             handle: items[0].handle,
@@ -282,12 +357,18 @@ test(
             ),
             /Untrusted frame/,
         )
+        await assert.rejects(app.route({ ...release, action: 'display' }), /Invalid selection/)
         const resolved = app.route(release)
-        const fill = await session.request()
-        assert.equal(fill.verb, 'fill')
-        assert.equal(fill.handle, 'native')
-        session.send({ verb: 'reply', ok: true, id: fill.id, value: { password: 'fixture-only' } })
-        assert.equal((await resolved).password, 'fixture-only')
+        const copy = await session.request()
+        assert.equal(copy.verb, 'copySecret')
+        assert.equal(copy.handle, 'native')
+        session.send({
+            verb: 'reply',
+            ok: true,
+            id: copy.id,
+            value: { copied: true, clearAfterSeconds: 15, password: 'fixture-only' },
+        })
+        assert.deepEqual(await resolved, { copied: true, clearAfterSeconds: 15 })
         async function pending(session) {
             const result = assert.rejects(app.route({ type: 'list' }), /Request denied/)
             const query = await session.request()

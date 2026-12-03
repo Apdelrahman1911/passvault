@@ -51,6 +51,9 @@ interface TagDao {
     @Query("SELECT EXISTS(SELECT 1 FROM tag_records WHERE id = :id)")
     suspend fun exists(id: String): Boolean
 
+    @Query("SELECT id FROM tag_records WHERE id IN (:ids)")
+    suspend fun existingIds(ids: List<String>): List<String>
+
     @Query("DELETE FROM credential_tag_cross_ref WHERE tag_id = :tagId")
     suspend fun removeAllCredentialsFromTag(tagId: String)
 

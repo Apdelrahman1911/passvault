@@ -1,10 +1,13 @@
 package com.passvault.core.interchange
 
 import com.passvault.core.interchange.model.ImportPlan
+import com.passvault.core.interchange.model.InterchangeAttachment
 import com.passvault.core.interchange.model.InterchangeCustomField
 import com.passvault.core.interchange.model.InterchangeFolder
 import com.passvault.core.interchange.model.InterchangeItem
 import kotlin.io.encoding.Base64
+import okio.Buffer
+import okio.GzipSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -27,6 +30,7 @@ internal fun keepassXml(
     text: String,
     headerHash: ByteArray? = null,
     unwrap: ((ByteArray) -> ByteArray)? = null,
+    innerBinaries: List<String> = emptyList(),
 ): ImportPlan {
     require('\u0000' !in text && "<!DOCTYPE" !in text && "<!ENTITY" !in text)
     if (text.startsWith("<?xml")) {
@@ -49,12 +53,16 @@ internal fun keepassXml(
     root.child("Meta")?.value("HeaderHash")?.let {
         require(headerHash == null || Base64.decode(it).contentEquals(headerHash))
     }
+    val binaries = innerBinaries.mapIndexed { index, content -> index.toString() to content }.toMap() +
+        xmlBinaries(root.child("Meta")?.child("Binaries"))
     val items = mutableListOf<InterchangeItem>()
     val folders = mutableListOf<InterchangeFolder>()
     fun group(node: XmlNode, parent: String?) {
         val path = listOfNotNull(parent, node.value("Name")).filter(String::isNotEmpty).joinToString("/")
         if (path.isNotEmpty()) folders.add(InterchangeFolder(path, node.value("UUID")))
-        node.children.filter { it.name == "Entry" }.mapTo(items) { entry(it, path.takeIf(String::isNotEmpty)) }
+        node.children.filter { it.name == "Entry" }.mapTo(items) {
+            entry(it, path.takeIf(String::isNotEmpty), binaries)
+        }
         node.children.filter { it.name == "Group" }.forEach { group(it, path) }
     }
     requireNotNull(root.child("Root")).children.filter { it.name == "Group" }.forEach { group(it, null) }
@@ -63,7 +71,7 @@ internal fun keepassXml(
 
 internal val standardKeys = setOf("Title", "UserName", "Password", "URL", "Notes", "otp")
 
-private fun entry(node: XmlNode, folder: String?): InterchangeItem {
+private fun entry(node: XmlNode, folder: String?, binaries: Map<String, String>): InterchangeItem {
     val pairs = node.children.filter { it.name == "String" }
     val fields = pairs.associate { requireNotNull(it.value("Key")) to requireNotNull(it.value("Value")) }
     val history = node.child("History")?.children.orEmpty().filter { it.name == "Entry" }
@@ -71,6 +79,13 @@ private fun entry(node: XmlNode, folder: String?): InterchangeItem {
         title = requireNotNull(fields["Title"]), username = fields["UserName"], password = fields["Password"],
         urls = listOfNotNull(fields["URL"]), notes = fields["Notes"], totp = fields["otp"], folder = folder,
         sourceItemId = node.value("UUID"),
+        tags = node.value("Tags").orEmpty().split(';', ',').map(String::trim).filter(String::isNotEmpty),
+        attachments = node.children.filter { it.name == "Binary" }.map { binary ->
+            val name = requireNotNull(binary.value("Key"))
+            val value = requireNotNull(binary.child("Value"))
+            val reference = value.attributes["Ref"]
+            InterchangeAttachment(name, if (reference == null) value.text.toString() else binaries.getValue(reference))
+        },
         customFields = pairs.filter { it.value("Key") !in standardKeys }.map {
             InterchangeCustomField(it.value("Key").orEmpty(), it.value("Value").orEmpty(),
                 it.child("Value")?.attributes.orEmpty().any { (key, value) ->
@@ -79,7 +94,7 @@ private fun entry(node: XmlNode, folder: String?): InterchangeItem {
         },
         metadata = buildJsonObject {
             if (history.isNotEmpty()) put("history", Json.parseToJsonElement(Json.encodeToString(history.map {
-                entry(it, folder)
+                entry(it, folder, binaries)
             })))
         },
     )
@@ -101,4 +116,18 @@ private fun entry(node: XmlNode, folder: String?): InterchangeItem {
         }
     }
     return Json.decodeFromJsonElement(InterchangeItem.serializer(), restored)
+}
+
+private fun xmlBinaries(node: XmlNode?): Map<String, String> {
+    var remaining = MAX_BYTES
+    return node?.children.orEmpty().filter { it.name == "Binary" }.associate { binary ->
+        val id = binary.attributes.getValue("ID")
+        val bytes = Base64.decode(binary.text.toString())
+        val plain = if (binary.attributes["Compressed"].equals("True", true)) {
+            GzipSource(Buffer().write(bytes)).bounded(remaining)
+        } else bytes
+        require(plain.size <= remaining)
+        remaining -= plain.size
+        id to Base64.encode(plain)
+    }
 }

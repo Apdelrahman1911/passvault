@@ -51,6 +51,7 @@ Caller arguments are spoofable. Browser manifests select one ID, and launcher
 arguments are checked against packaged identities. The broker must enforce the
 actual profile, mode and allowlist, authenticate the OS peer where available,
 and perform Noise XX, pin verification and encrypted envelope validation.
+The relay carries encrypted frames unchanged, including brokered clipboard, candidate paging, and passkey requests. Implement application verbs and capability negotiation in the desktop broker using the [browser interoperability contract](../../browser-extension/README.md#broker-interoperability).
 See [Safari packaging](manifests/safari.md) for the App Group transport.
 
 Run `node --test test/*.test.mjs` from this directory. For release, exercise

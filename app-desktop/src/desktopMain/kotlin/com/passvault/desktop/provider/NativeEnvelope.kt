@@ -25,23 +25,23 @@ internal object NativeEnvelope {
     }
 
     // Reject duplicate JSON keys before the metadata parser can silently pick the last one.
-    private fun validateKeys(json: String) {
+    fun validateKeys(json: String, maxDepth: Int = 4) {
         val scopes = ArrayDeque<MutableSet<String>>()
         for (match in tokens.findAll(json)) {
             when (match.value.first()) {
-                '{' -> scopes.addLast(mutableSetOf())
-                '}' -> scopes.removeLast()
+                '{', '[' -> scopes.addLast(mutableSetOf())
+                '}', ']' -> scopes.removeLast()
                 '"' -> if (match.value.endsWith(':')) {
                     val key = match.value.dropLast(1).trimEnd()
                     require('\\' !in key && scopes.last().add(key))
                 }
             }
-            require(scopes.size <= 4)
+            require(scopes.size <= maxDepth)
         }
         require(scopes.isEmpty())
     }
 
-    private val tokens = Regex("""[{}]|"(?:[^"\\]++|\\.)*+"(?:\s*:)?""")
+    private val tokens = Regex("""[{}\[\]]|"(?:[^"\\]++|\\.)*+"(?:\s*:)?""")
 
     fun write(output: OutputStream, json: String) {
         require(json.length in 1..MAX_BYTES)

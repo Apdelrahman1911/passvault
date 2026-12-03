@@ -32,6 +32,7 @@ kotlin {
         val commonMain = getByName("commonMain") {
             dependencies {
                 implementation(libs.kotlinx.coroutines.core)
+                api(libs.okio)
                 api(project(":core:crypto"))
                 api(project(":core:domain"))
             }

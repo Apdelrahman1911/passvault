@@ -1,12 +1,12 @@
 package com.passvault.core.security.breach
 
 import com.passvault.core.domain.repository.BreachLookup
-import java.io.Reader
-import java.net.URI
-import java.security.MessageDigest
-import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.Path
 
 enum class BreachCheckConsent { DISABLED, OPTED_IN }
 
@@ -16,36 +16,7 @@ fun interface BreachRangeClient {
     suspend fun range(prefix: String): String
 }
 
-private const val MAX_RANGE_BYTES = 256 * 1024
-
-class HttpsBreachRangeClient : BreachRangeClient {
-    override suspend fun range(prefix: String): String = withContext(Dispatchers.IO) {
-        require(prefix.matches(Regex("[0-9A-F]{5}")))
-        val connection = URI("https://api.pwnedpasswords.com/range/$prefix").toURL()
-            .openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 5_000
-            connection.readTimeout = 5_000
-            connection.setRequestProperty("Add-Padding", "true")
-            check(connection.responseCode == 200) { "Range request unavailable" }
-            connection.inputStream.buffered().use { input ->
-                val buffer = ByteArray(MAX_RANGE_BYTES + 1)
-                var size = 0
-                while (size < buffer.size) {
-                    val count = input.read(buffer, size, buffer.size - size)
-                    if (count < 0) break
-                    size += count
-                }
-                check(size < buffer.size) { "Range response too large" }
-                buffer.decodeToString(0, size, throwOnInvalidSequence = true)
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-}
+internal const val MAX_RANGE_BYTES = 256 * 1024
 
 /** Imports sorted public SHA-1:count lines. No queries are retained. */
 class OfflineBreachIndex(lines: Sequence<String>) {
@@ -73,12 +44,12 @@ class OfflineBreachIndex(lines: Sequence<String>) {
         internal const val MAX_BUNDLE_BYTES = 8L * 1024 * 1024
         private const val MAX_RECORD_LENGTH = 59
 
-        internal fun read(reader: Reader, checkActive: () -> Unit): OfflineBreachIndex {
+        internal fun read(readByte: () -> Int, checkActive: () -> Unit): OfflineBreachIndex {
             val lines = sequence {
                 val line = StringBuilder()
                 var consumed = 0L
                 var afterCarriageReturn = false
-                var byte = reader.read()
+                var byte = readByte()
                 while (byte >= 0) {
                     consumed++
                     require(consumed <= MAX_BUNDLE_BYTES)
@@ -93,7 +64,7 @@ class OfflineBreachIndex(lines: Sequence<String>) {
                         require(line.length < MAX_RECORD_LENGTH)
                         line.append(char)
                     }
-                    byte = reader.read()
+                    byte = readByte()
                 }
                 if (line.isNotEmpty()) yield(line.toString())
             }
@@ -124,7 +95,7 @@ class BreachMonitorService(private val client: BreachRangeClient) {
         offline: OfflineBreachIndex? = null,
     ): BreachFinding {
         if (offline == null && consent != BreachCheckConsent.OPTED_IN) return BreachFinding.NOT_CHECKED
-        val digest = MessageDigest.getInstance("SHA-1").digest(utf8Password)
+        val digest = breachSha1(utf8Password)
         try {
             fun digit(index: Int): Char {
                 val shift = if (index % 2 == 0) 4 else 0
@@ -140,7 +111,7 @@ class BreachMonitorService(private val client: BreachRangeClient) {
                         line
                     }.filter { it.substringAfter(':').toLong() > 0 }.map { it.substringBefore(':').uppercase() }
                 val found = candidates.fold(false) { matched, candidate ->
-                    matched or MessageDigest.isEqual(suffix, candidate.encodeToByteArray())
+                    matched or suffix.contentEquals(candidate.encodeToByteArray())
                 }
                 return if (found) BreachFinding.PRESENT else BreachFinding.NO_MATCH
             } finally {
@@ -155,3 +126,20 @@ class BreachMonitorService(private val client: BreachRangeClient) {
         val RANGE_RECORD = Regex("[0-9A-Fa-f]{35}:[0-9]{1,18}")
     }
 }
+
+/** Opens an app-readable, sorted SHA-1 range bundle selected by the caller. */
+suspend fun offlineBreachLookup(file: Path, fileSystem: FileSystem = FileSystem.SYSTEM): BreachLookup =
+    withContext(Dispatchers.Default) {
+        val context = currentCoroutineContext()
+        val size = fileSystem.metadata(file).size ?: 0L
+        require(size in 1..OfflineBreachIndex.MAX_BUNDLE_BYTES)
+        val index = fileSystem.read(file) {
+            OfflineBreachIndex.read({ if (exhausted()) -1 else readByte().toInt() and 0xff }) {
+                context.ensureActive()
+            }
+        }
+        BreachMonitorService { error("Offline scan cannot contact a range server") }
+            .lookup(BreachCheckConsent.DISABLED, index)
+    }
+
+internal expect fun breachSha1(password: ByteArray): ByteArray

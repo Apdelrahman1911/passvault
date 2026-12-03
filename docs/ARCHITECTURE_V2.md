@@ -1,6 +1,6 @@
 # PassVault V2 architecture
 
-The integrated app uses Room schema v6 and reads v1/v2/v3 backup containers. The version catalog selects Kotlin 2.4.21, Compose Multiplatform 1.12.2 and `androidx.sqlite:sqlite-bundled:2.6.2`. Issue #241 pins the driver to retain the macOS Intel JNI library. Check the distribution's module list and installed platform targets before relying on a companion feature.
+The integrated app uses Room schema v7 and reads v1/v2/v3 backup containers. The version catalog selects Kotlin 2.4.21, Compose Multiplatform 1.12.2 and `androidx.sqlite:sqlite-bundled:2.6.2`. Issue #241 pins the driver to retain the macOS Intel JNI library. Check the distribution's module list and installed platform targets before relying on a companion feature.
 
 ## From unlock to an item operation
 
@@ -23,7 +23,7 @@ The integrated app uses Room schema v6 and reads v1/v2/v3 backup containers. The
 | 8 | SSH key | 17 | Certificate |
 | 9 | API key | 18 | Custom template |
 
-These IDs are part of the stored contract. Unknown IDs remain opaque and read-only. A v6 item can carry encrypted current state and revisions attached to a credential anchor. Templates have separate encrypted records. The Room schema, item type IDs and backup container evolve independently. See [migration and compatibility](MIGRATION_AND_COMPATIBILITY.md) for each v1–v6 transition.
+These IDs are part of the stored contract. Unknown IDs remain opaque and read-only. A v6 item can carry encrypted current state and revisions attached to a credential anchor. Templates have separate encrypted records. The Room schema, item type IDs and backup container evolve independently. See [migration and compatibility](MIGRATION_AND_COMPATIBILITY.md) for each upgrade from v1–v6 to v7.
 
 ## Component boundaries
 

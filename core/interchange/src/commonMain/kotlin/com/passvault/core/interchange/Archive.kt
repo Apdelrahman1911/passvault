@@ -6,6 +6,8 @@ import okio.Buffer
 import okio.Inflater
 import okio.inflate
 import kotlinx.serialization.json.JsonObject
+import kotlin.io.encoding.Base64
+import com.passvault.core.interchange.model.InterchangeAttachment
 
 private class Member(
     val name: String, val size: Int, val packed: Int, val crc: Long, val method: Int, val flags: Int, val offset: Int,
@@ -98,6 +100,7 @@ private fun readMember(b: Binary, entry: Member): ByteArray {
 
 internal fun openArchive(bytes: ByteArray): ImportPlan {
     val documents = mutableMapOf<String, JsonObject>()
+    val files = mutableMapOf<String, ArchiveAttachment>()
     val (directory, members) = zipIndex(bytes)
     val reader = buffer(bytes)
     var remaining = MAX_BYTES
@@ -107,12 +110,61 @@ internal fun openArchive(bytes: ByteArray): ImportPlan {
         remaining -= data.size
         if (member.name in listOf("export.attributes", "export.data")) {
             documents[member.name] = boundedJson(data.decodeToString(throwOnInvalidSequence = true)) as JsonObject
+        } else if (member.name.startsWith("files/") && "___" in member.name) {
+            val filename = member.name.substringAfter("files/")
+            val id = filename.substringBefore("___")
+            val attachment = InterchangeAttachment(filename.substringAfter("___"), Base64.encode(data))
+            require(files.put(id, ArchiveAttachment(member.name, attachment, data.size)) == null)
         }
+        data.fill(0)
     }
     require(reader.offset == directory)
     require(documents.getValue("export.attributes").str("version") == "3")
     val plan = onePassword(documents.getValue("export.data"))
-    val unused = members.count { it.name !in documents && !it.name.endsWith("/") }
-    val warnings = if (unused == 0) emptyList() else listOf(InterchangeWarning("ARCHIVE_MEMBERS_OMITTED", unused))
-    return ImportPlan(plan.items, plan.folders, plan.warnings + warnings)
+    val consumed = mutableSetOf<String>()
+    val warnings = plan.warnings.toMutableList()
+    val items = plan.items.mapIndexed { ordinal, item ->
+        val raw = item.metadata.getValue("onePassword") as JsonObject
+        val details = raw.getValue("details") as JsonObject
+        val document = details["documentAttributes"] as? JsonObject
+        val attachment = document?.let { attrs ->
+            val file = files[attrs.str("documentId")]
+            if (file == null || attrs.str("decryptedSize")?.toIntOrNull() != file.size) {
+                warnings.add(InterchangeWarning("ATTACHMENT_UNAVAILABLE", ordinal = ordinal))
+                null
+            } else {
+                consumed.add(file.path)
+                file.attachment.copy(name = attrs.str("fileName") ?: file.attachment.name)
+            }
+        }
+        item.copy(attachments = listOfNotNull(attachment))
+    }
+    val unused = members.count { it.name !in documents && it.name !in consumed && !it.name.endsWith("/") }
+    if (unused > 0) warnings.add(InterchangeWarning("ARCHIVE_MEMBERS_OMITTED", unused))
+    return ImportPlan(items, plan.folders, warnings)
+}
+
+private class ArchiveAttachment(val path: String, val attachment: InterchangeAttachment, val size: Int)
+
+/** The 1PUX payload uses a ZIP archive. These small, regular members can be stored directly. */
+internal fun storedZip(entries: Map<String, ByteArray>): ByteArray {
+    val directory = Buffer()
+    val output = Buffer()
+    entries.forEach { (name, bytes) ->
+        val offset = output.size.toInt()
+        val encoded = name.encodeToByteArray()
+        val crc = crc32(bytes).toInt()
+        output.writeIntLe(0x04034b50).writeShortLe(20).writeIntLe(0).writeIntLe(0)
+            .writeIntLe(crc).writeIntLe(bytes.size).writeIntLe(bytes.size)
+            .writeShortLe(encoded.size).writeShortLe(0).write(encoded).write(bytes)
+        directory.writeIntLe(0x02014b50).writeShortLe(20).writeShortLe(20).writeIntLe(0).writeIntLe(0)
+            .writeIntLe(crc).writeIntLe(bytes.size).writeIntLe(bytes.size)
+            .writeShortLe(encoded.size).writeShortLe(0).writeShortLe(0).writeShortLe(0).writeShortLe(0)
+            .writeIntLe(0).writeIntLe(offset).write(encoded)
+    }
+    val start = output.size.toInt()
+    val size = directory.size.toInt()
+    return output.write(directory.readByteArray()).writeIntLe(0x06054b50).writeIntLe(0)
+        .writeShortLe(entries.size).writeShortLe(entries.size).writeIntLe(size).writeIntLe(start)
+        .writeShortLe(0).readByteArray().also { require(it.size <= MAX_BYTES) }
 }

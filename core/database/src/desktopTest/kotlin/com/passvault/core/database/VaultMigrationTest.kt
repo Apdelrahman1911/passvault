@@ -234,6 +234,60 @@ class VaultMigrationTest {
         }
     }
 
+    @Test
+    fun `five to six adds typed envelopes and preserves the legacy graph`() {
+        isolatedFinalHop(MIGRATION_5_6) { connection ->
+            connection.execSQL("INSERT INTO item_state VALUES ('credential-existing', 'revision-6', x'01', x'02')")
+        }
+    }
+
+    @Test
+    fun `six to seven preserves typed envelopes and adds passkeys`() {
+        isolatedFinalHop(
+            MIGRATION_6_7,
+            seed = {
+                it.execSQL("INSERT INTO item_state VALUES ('credential-existing', 'revision-6', x'01', x'02')")
+                it.execSQL("INSERT INTO item_history VALUES ('credential-existing', 'history-6', x'03', x'04')")
+                it.execSQL("INSERT INTO item_templates VALUES ('template-6', 'template-6', x'05', x'06')")
+            },
+        ) { connection ->
+            connection.execSQL("INSERT INTO passkey_records VALUES (x'07', x'08', x'09')")
+        }
+    }
+
+    private fun isolatedFinalHop(
+        migration: Migration,
+        seed: (SQLiteConnection) -> Unit = {},
+        verifyNewTable: (SQLiteConnection) -> Unit,
+    ) {
+        val directory = Files.createTempDirectory("passvault-isolated-migration")
+        val path = directory.resolve("vault.db")
+        try {
+            createDatabaseWithCredentialGraph(path, migration.startVersion)
+            BundledSQLiteDriver().open(path.toString()).use { connection ->
+                connection.execSQL("PRAGMA foreign_keys = ON")
+                seed(connection)
+                connection.execSQL("BEGIN IMMEDIATE")
+                migration.migrate(connection)
+                connection.execSQL("COMMIT")
+                verifyNewTable(connection)
+            }
+            assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM credential_records WHERE summary_payload=x'010203'"))
+            assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM attachment_records WHERE id='attachment-existing'"))
+            assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM credential_folder_cross_ref"))
+            assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM credential_tag_cross_ref"))
+            assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM item_state WHERE payload=x'02'"))
+            if (migration.endVersion == 7) {
+                assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM item_history WHERE payload=x'04'"))
+                assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM item_templates WHERE payload=x'06'"))
+                assertEquals(1L, queryLong(path, "SELECT COUNT(*) FROM passkey_records WHERE ciphertext=x'09'"))
+            }
+            assertEquals(0L, queryLong(path, "SELECT COUNT(*) FROM pragma_foreign_key_check"))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
     private fun openMigratedDatabase(path: Path): VaultDatabase =
         Room.databaseBuilder<VaultDatabase>(name = path.toString())
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

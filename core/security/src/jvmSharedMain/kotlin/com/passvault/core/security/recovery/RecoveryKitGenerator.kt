@@ -6,6 +6,7 @@ import com.passvault.core.security.rotation.ReauthenticationGate
 import com.passvault.core.security.rotation.SensitiveAction
 import java.security.MessageDigest
 import java.util.UUID
+import okio.Buffer
 
 data class RecoverySlot(val vault: UUID, val epoch: Long, val id: UUID) {
     init {
@@ -51,7 +52,49 @@ class RecoveryKit internal constructor(
     override fun toString() = "RecoveryKit([REDACTED])"
 }
 
-class RecoveryKitGenerator(private val crypto: CryptoEngine) {
+class RecoveryKitGenerator(
+    private val crypto: CryptoEngine,
+    private val persistence: EncryptedRecoveryState? = null,
+) {
+    suspend fun activeSlot(): RecoverySlot? {
+        val stored = persistence?.read() ?: return null
+        return try {
+            readSlot(Buffer().write(stored))
+        } finally {
+            stored.fill(0)
+        }
+    }
+
+    suspend fun recoverActive(printed: CharArray): ByteArray {
+        val stored = requireNotNull(persistence?.read()) { "No active recovery slot" }
+        try {
+            val input = Buffer().write(stored)
+            val slot = readSlot(input)
+            require(input.size == 76L)
+            val nonce = input.readByteArray(24)
+            val ciphertext = input.readByteArray()
+            return open(slot, printed, ciphertext, nonce)
+        } finally {
+            stored.fill(0)
+        }
+    }
+
+    private fun readSlot(input: Buffer) = RecoverySlot(
+        UUID(input.readLong(), input.readLong()), input.readLong(), UUID(input.readLong(), input.readLong()),
+    )
+
+    private suspend fun commitSlot(slot: RecoverySlot, envelope: EncryptedData) {
+        persistence?.update { previous ->
+            if (previous != null) {
+                val existing = readSlot(Buffer().write(previous))
+                require(slot.vault == existing.vault && slot.epoch > existing.epoch) { "Recovery generation is stale" }
+            }
+            Buffer().writeLong(slot.vault.mostSignificantBits).writeLong(slot.vault.leastSignificantBits)
+                .writeLong(slot.epoch).writeLong(slot.id.mostSignificantBits).writeLong(slot.id.leastSignificantBits)
+                .write(envelope.nonce).write(envelope.ciphertext).readByteArray() to Unit
+        }
+    }
+
     suspend fun generate(slot: RecoverySlot, vek: ByteArray): RecoveryKit {
         require(vek.size == 32)
         val raw = crypto.generateRandom(32).getOrThrow()
@@ -62,12 +105,13 @@ class RecoveryKitGenerator(private val crypto: CryptoEngine) {
                 val envelope = withKek(raw, slot) { kek ->
                     crypto.encrypt(vek, kek, slot.binding().encodeToByteArray()).getOrThrow()
                 }
-                val verified = recover(slot, formatted, envelope)
+                val verified = open(slot, formatted, envelope.ciphertext, envelope.nonce)
                 try {
                     check(crypto.constantTimeEquals(vek, verified))
                 } finally {
                     verified.fill(0)
                 }
+                commitSlot(slot, envelope)
                 return RecoveryKit(slot, envelope, formatted).also { transferred = true }
             } finally {
                 if (!transferred) formatted.fill('\u0000')
@@ -78,10 +122,17 @@ class RecoveryKitGenerator(private val crypto: CryptoEngine) {
     }
 
     suspend fun recover(slot: RecoverySlot, printed: CharArray, envelope: EncryptedData): ByteArray {
+        if (persistence != null) check(activeSlot() == slot) { "Recovery slot is inactive" }
+        return open(slot, printed, envelope.ciphertext, envelope.nonce)
+    }
+
+    private suspend fun open(
+        slot: RecoverySlot, printed: CharArray, ciphertext: ByteArray, nonce: ByteArray,
+    ): ByteArray {
         val raw = RecoveryKeyCodec.decode(printed)
         return try {
             withKek(raw, slot) { kek ->
-                crypto.decrypt(envelope.ciphertext, envelope.nonce, kek, slot.binding().encodeToByteArray())
+                crypto.decrypt(ciphertext, nonce, kek, slot.binding().encodeToByteArray())
                     .getOrThrow()
             }
         } finally {

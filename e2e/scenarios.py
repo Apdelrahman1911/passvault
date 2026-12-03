@@ -1,12 +1,14 @@
-"""Drive only the packaged UI. All observations and synthetic values stay in memory."""
+"""Drive the packaged UI with disposable synthetic data."""
+import binascii
 import os
 import secrets
 import time
 import uuid
 
+from e2e.check_result import SCREENS
 from e2e.launch import launch_session_app
 from e2e.ready import focus_desktop_window, wait_for_welcome
-from e2e.selectors import labels, resolve
+from e2e.selectors import labels, resolve, role_matches
 
 
 class UI:
@@ -319,17 +321,15 @@ class UI:
                     time.sleep(0.05)
                     self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
-                    is_password = (field.get("properties") or {}).get("password") is True
-                    if is_password:
+                    from e2e.selectors import PASSWORD_KEYS
+                    if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
                         self.cmd("clipboard.set", text="")
-                    else:
-                        from e2e.selectors import PASSWORD_KEYS
-                        if key not in PASSWORD_KEYS and attempt < 2:
-                            after = resolve(self.nodes(), key, self.language, "textbox")
-                            observed = (after.get("value") or after.get("text") or "") if after else ""
-                            if value not in observed:
-                                time.sleep(0.2)
-                                continue
+                    elif attempt < 2:
+                        after = resolve(self.nodes(), key, self.language, "textbox")
+                        observed = (after.get("value") or after.get("text") or "") if after else ""
+                        if value not in observed:
+                            time.sleep(0.2)
+                            continue
                 return
             except ClientError as error:
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
@@ -354,6 +354,100 @@ class UI:
     def absent(self, value):
         if resolve(self.nodes(), value, self.language, literal=True, unique=False):
             raise AssertionError("Unexpected visible record")
+
+    def wait_absent(self, value, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not resolve(self.nodes(), value, self.language, literal=True, unique=False):
+                return
+            time.sleep(0.25)
+        raise AssertionError("Unexpected visible record after refresh")
+
+    def optional(self, key, **options):
+        try:
+            return self.wait(key, timeout=8, **options)
+        except TimeoutError:
+            return None
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def sanitized_png(raw):
+    """Keep pixel data and transparency. Discard profiles, comments and other metadata."""
+    if not raw.startswith(PNG_SIGNATURE) or len(raw) > 32 * 1024 * 1024:
+        raise ValueError("Invalid screenshot")
+    cleaned = bytearray(PNG_SIGNATURE)
+    offset = len(PNG_SIGNATURE)
+    seen_pixels = False
+    while offset + 12 <= len(raw):
+        size = int.from_bytes(raw[offset:offset + 4], "big")
+        kind = raw[offset + 4:offset + 8]
+        end = offset + 12 + size
+        if end > len(raw) or (offset == len(PNG_SIGNATURE) and (kind != b"IHDR" or size != 13)):
+            break
+        if binascii.crc32(raw[offset + 4:end - 4]) != int.from_bytes(raw[end - 4:end], "big"):
+            break
+        if kind in {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"}:
+            cleaned.extend(raw[offset:end])
+        if kind == b"IDAT":
+            seen_pixels = True
+        if kind == b"IEND" and size == 0 and seen_pixels and end == len(raw):
+            return cleaned
+        offset = end
+    raise ValueError("Invalid screenshot")
+
+
+def screenshot(ui, evidence, folder, milestone):
+    """Only call on known screens with masked or empty fields, using the disposable CI vault."""
+    from agent import ClientError
+
+    assert milestone in SCREENS
+    if os.environ["PV_ROW"] == "android" and evidence.mode == "smoke":
+        return
+    try:
+        ui.cmd("screenshot.capture", wait_stable_ms=200, timeout_ms=3500)
+        png = ui.client.fetch("/v2/screenshot/latest", retries=0, timeout=5)
+    except (ClientError, RuntimeError):
+        ui.diag.append(f"screenshot_unavailable={milestone}")
+        return
+    try:
+        clean = sanitized_png(png)
+    except ValueError:
+        ui.diag.append(f"screenshot_invalid={milestone}")
+        return
+    (folder / f"{milestone}.png").write_bytes(clean)
+    evidence.screens.add(milestone)
+
+
+def create_login(ui, title, username, password):
+    ui.click("ui_add_credential")
+    ui.fill("ui_title", title)
+    ui.fill("ui_username", username)
+    ui.fill("ui_password_optional", password)
+    ui.click("action_save")
+    ui.wait("ui_edit_credential", "button")
+    ui.wait(username, literal=True, unique=False)
+
+
+def restart_and_unlock(ui, app, master, hidden_title):
+    ui.cmd("app.restart", id=app, timeout_ms=60000)
+    ui.wait("ui_master_password", "textbox")
+    focus_desktop_window(ui)
+    time.sleep(0.3)
+    ui.absent(hidden_title)
+    ui.fill("ui_master_password", master)
+    ui.click("ui_unlock_vault")
+
+
+def move_to_trash(ui):
+    ui.click("ui_delete_credential")
+    ui.wait("item_trash_notice", unique=False)
+    confirm = resolve(ui.nodes(), "item_to_trash", ui.language, "button", unique=False)
+    if confirm and role_matches(confirm, "button"):
+        ui.click("item_to_trash")
+    else:
+        ui.click("action_delete")
 
 
 def strong_secret():
@@ -384,15 +478,20 @@ def strong_secret():
         return candidate
 
 
-def exercise(client, completed, diag=None):
+def exercise(client, evidence, screenshots, diag=None):
     ui = UI(client, diag=diag)
+    def capture(milestone):
+        screenshot(ui, evidence, screenshots, milestone)
+
     app = os.environ["PV_APP"]
     master = strong_secret()
     password = strong_secret()
     title = "Test login " + secrets.token_hex(4)
     username = "tester@example.invalid"
+    evidence.begin("onboarding")
     launch_session_app(ui)
     wait_for_welcome(ui)
+    capture("welcome")
     ui.click("ui_get_started")
     if os.environ["PV_ROW"] == "linux":
         time.sleep(0.5)
@@ -431,33 +530,26 @@ def exercise(client, completed, diag=None):
                 continue
         time.sleep(0.25)
     ui.wait("ui_add_credential", "button")
-    completed.add("onboarding")
+    capture("vault-home")
+    evidence.finish()
 
-    ui.click("ui_add_credential")
-    ui.fill("ui_title", title)
-    ui.fill("ui_username", username)
-    ui.fill("ui_password_optional", password)
-    ui.click("action_save")
-    ui.wait("ui_edit_credential", "button")
-    ui.wait(username, literal=True, unique=False)
-    completed.add("credential-create")
+    evidence.begin("credential-create")
+    create_login(ui, title, username, password)
+    capture("credential-detail")
+    evidence.finish()
 
+    evidence.begin("restart-persistence")
     if resolve(ui.nodes(), "action_back", ui.language, "button"):
         ui.click("action_back")
     ui.wait(title, literal=True, unique=False)
-    ui.cmd("app.restart", id=app, timeout_ms=60000)
-    ui.wait("ui_master_password", "textbox")
-    focus_desktop_window(ui)
-    time.sleep(0.3)
-    ui.absent(title)
-    ui.fill("ui_master_password", master)
-    ui.click("ui_unlock_vault")
+    restart_and_unlock(ui, app, master, title)
     ui.click(title, literal=True, unique=False)
     ui.wait(username, literal=True, unique=False)
-    completed.add("restart-persistence")
+    evidence.finish()
     if os.environ["PV_MODE"] == "smoke":
         return
 
+    evidence.begin("detail-edit")
     ui.click("ui_show_value", substitution="ui_password")
     ui.wait(password, literal=True)
     ui.click("ui_hide_value", substitution="ui_password")
@@ -466,6 +558,7 @@ def exercise(client, completed, diag=None):
     ui.click("ui_copy_value", substitution="ui_password")
     if ui.cmd("clipboard.get")["text"] != password:
         raise AssertionError("Copied password mismatch")
+    ui.cmd("clipboard.set", text="")
     ui.click("ui_edit_credential")
     title += " edited"
     ui.fill("ui_title", title)
@@ -473,7 +566,9 @@ def exercise(client, completed, diag=None):
     ui.wait("ui_edit_credential", "button")
     ui.click("action_back")
     ui.wait(title, literal=True)
-    completed.add("detail-edit")
+    evidence.finish()
+
+    evidence.begin("favorites-search")
     ui.click("action_favorite")
     ui.wait("action_unfavorite")
     ui.click("nav_favorites")
@@ -485,7 +580,9 @@ def exercise(client, completed, diag=None):
     ui.fill("ui_search_credentials", title)
     ui.wait(title, literal=True)
     ui.click("ui_close_search")
-    completed.add("favorites-search")
+    evidence.finish()
+
+    evidence.begin("folders")
 
     ui.click("ui_new_folder")
     folder = "Folder " + secrets.token_hex(4)
@@ -499,12 +596,20 @@ def exercise(client, completed, diag=None):
             ui.click(key)
             break
     ui.wait(title, literal=True)
-    completed.add("folders")
+    evidence.finish()
 
+    evidence.begin("generator-health")
+
+    ui.click("ui_home")
+    health_titles = ["Synthetic weak A", "Synthetic weak B"]
+    for fixture in health_titles:
+        create_login(ui, fixture, "health@example.invalid", "weak")
+        ui.click("action_back")
     ui.click("ui_password_generator")
     ui.click("ui_password", role="tab")
     ui.click("ui_new")
     ui.wait("ui_uppercase_a_z")
+    capture("generator")
     ui.click("action_copy")
     if len(ui.cmd("clipboard.get")["text"]) != 16:
         raise AssertionError("Unexpected generated password length")
@@ -515,21 +620,37 @@ def exercise(client, completed, diag=None):
     words = ui.cmd("clipboard.get")["text"].split("-")
     if len(words) != 8 or not all(words):
         raise AssertionError("Unexpected generated passphrase format")
+    ui.cmd("clipboard.set", text="")
     ui.click("ui_open_password_health")
-    for key in ("health_tab_weak", "health_tab_duplicates", "health_tab_old", "health_tab_overview"):
+    ui.click("health_tab_weak", role="tab")
+    for fixture in health_titles:
+        ui.wait(fixture, literal=True, unique=False)
+    ui.click("health_tab_duplicates", role="tab")
+    for fixture in health_titles:
+        ui.wait(fixture, literal=True, unique=False)
+    capture("health")
+    for key in ("health_tab_old", "health_tab_overview"):
         ui.click(key, role="tab")
     ui.click("action_back")
-    completed.add("generator-health")
+    evidence.finish()
 
+    evidence.begin("settings-rtl")
     ui.click("action_settings")
+    for option, summary in (("ui_light", "ui_theme_light"), ("ui_system_default", "ui_theme_system")):
+        ui.click("ui_app_language")
+        ui.click(option, role="radio")
+        ui.click("ui_go_back")
+        ui.wait(summary, unique=False)
     ui.click("ui_app_language")
     ui.click("ui_dark", role="radio")
+    capture("settings-dark")
     before = ui.wait("ui_go_back", "button")["bounds"]["x"]
     ui.click("ui_language_arabic", role="radio")
     ui.language = "ar"
     after = ui.wait("ui_go_back", "button")["bounds"]["x"]
     if after <= before:
         raise AssertionError("Back control did not mirror")
+    capture("settings-ar-rtl")
     ui.click("ui_language_english", role="radio")
     ui.language = "en"
     ui.wait("ui_app_language")
@@ -540,8 +661,26 @@ def exercise(client, completed, diag=None):
     ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
     ui.wait("Lock after 6 minutes of inactivity", literal=True)
     ui.click("ui_go_back")
-    completed.add("settings-rtl")
+    evidence.finish()
 
+    evidence.begin("backup")
+    ui.click("ui_backup")
+    ui.wait("ui_backup_and_restore", unique=False)
+    capture("backup")
+    ui.click("action_back")
+    evidence.finish()
+
+    evidence.begin("migration")
+    ui.click("ui_data_management")
+    ui.click("exp_migration")
+    ui.wait("exp_migration")
+    ui.wait("ui_go_back", "button")
+    capture("migration")
+    ui.click("ui_go_back")
+    ui.click("ui_go_back")
+    evidence.finish()
+
+    evidence.begin("lock-cooldown")
     ui.click("ui_lock_vault")
     for i in range(5):
         ui.fill("ui_master_password", master + str(i))
@@ -557,15 +696,90 @@ def exercise(client, completed, diag=None):
     ui.click("ui_unlock_vault")
     ui.click("ui_home")
     ui.wait(title, literal=True)
-    completed.add("lock-cooldown")
+    evidence.finish()
 
+    evidence.begin("delete")
     ui.click(title, literal=True)
     ui.click("ui_delete_credential")
-    ui.wait("ui_delete_credential_permanently")
+    ui.wait("item_trash_notice", unique=False)
     ui.click("action_cancel")
     ui.wait(username, literal=True)
-    ui.click("ui_delete_credential")
-    ui.click("action_delete")
-    ui.wait("empty_state_vault_title")
+    move_to_trash(ui)
+    ui.wait(health_titles[0], literal=True, unique=False)
     ui.absent(title)
-    completed.add("delete")
+    restart_and_unlock(ui, app, master, title)
+    ui.wait(health_titles[0], literal=True, unique=False)
+    ui.absent(title)
+    evidence.finish()
+
+    evidence.begin("trash-restore")
+    ui.click("action_settings")
+    ui.click("ui_security_settings")
+    if not ui.optional("exp_security", role="button"):
+        ui.click("ui_go_back")
+        evidence.finish("unsupported")
+        evidence.begin("trash-purge")
+        evidence.finish("unsupported")
+    else:
+        ui.click("exp_security")
+        ui.click("item_trash")
+        ui.wait(title, literal=True)
+        ui.click("item_restore")
+        ui.wait_absent(title)
+        ui.click("ui_go_back")
+        ui.click("ui_go_back")
+        ui.click("ui_home")
+        ui.click(title, literal=True)
+        ui.wait(username, literal=True)
+        evidence.finish()
+
+        evidence.begin("trash-purge")
+        move_to_trash(ui)
+        ui.wait(health_titles[0], literal=True, unique=False)
+        ui.click("action_settings")
+        ui.click("ui_security_settings")
+        ui.click("exp_security")
+        ui.click("item_trash")
+        ui.wait(title, literal=True)
+        capture("trash")
+        if ui.optional("credential_delete_permanently_action", role="button"):
+            ui.click("credential_delete_permanently_action")
+            ui.wait("ui_delete_credential_permanently", unique=False)
+            ui.click("action_delete")
+            ui.wait_absent(title)
+            restart_and_unlock(ui, app, master, title)
+            ui.wait(health_titles[0], literal=True, unique=False)
+            ui.absent(title)
+            ui.click("action_settings")
+            ui.click("ui_security_settings")
+            ui.click("exp_security")
+            ui.click("item_trash")
+            ui.absent(title)
+            status = "pass"
+        else:
+            status = "unsupported"
+        ui.click("ui_go_back")
+        ui.click("ui_go_back")
+        evidence.finish(status)
+
+    evidence.begin("multi-vault")
+    ui.click("ui_home")
+    if not ui.optional("item_vault_create", role="button"):
+        evidence.finish("unsupported")
+        return
+    second_name = "Synthetic test vault"
+    second_password = strong_secret()
+    ui.click("item_vault_create")
+    ui.fill("item_vault_name", second_name)
+    ui.fill("ui_password", second_password)
+    ui.click("item_vault_create")
+    ui.click("workspace_unlocked", role=None)
+    ui.click(second_name, literal=True)
+    ui.click("exp_confirm")
+    ui.wait("ui_master_password", "textbox")
+    ui.fill("ui_master_password", second_password)
+    ui.click("ui_unlock_vault")
+    ui.wait("ui_add_credential", "button")
+    ui.wait("empty_state_vault_title")
+    ui.absent(health_titles[0])
+    evidence.finish()

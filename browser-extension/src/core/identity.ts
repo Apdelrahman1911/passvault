@@ -12,12 +12,21 @@ export async function loadIdentity() {
     const db = await result(open)
     try {
         const saved = await result(db.transaction('identity').objectStore('identity').get('static'))
-        if (saved)
-            return identityFromSeed(
-                new Uint8Array(
-                    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv }, saved.key, saved.box),
-                ),
+        if (saved) {
+            const seed = new Uint8Array(
+                await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv }, saved.key, saved.box),
             )
+            // The keypair takes ownership of its input.
+            const privateKey = seed.slice()
+            try {
+                return identityFromSeed(privateKey)
+            } catch (error) {
+                privateKey.fill(0)
+                throw error
+            } finally {
+                seed.fill(0)
+            }
+        }
         const identity = generateIdentity()
         try {
             const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
@@ -25,11 +34,10 @@ export async function loadIdentity() {
                 'decrypt',
             ])
             const iv = crypto.getRandomValues(new Uint8Array(12))
-            const box = await crypto.subtle.encrypt(
-                { name: 'AES-GCM', iv },
-                key,
-                new Uint8Array(identity.privateKey),
-            )
+            const seed = new Uint8Array(identity.privateKey)
+            const box = await crypto.subtle
+                .encrypt({ name: 'AES-GCM', iv }, key, seed)
+                .finally(() => seed.fill(0))
             const tx = db.transaction('identity', 'readwrite')
             tx.objectStore('identity').add({ key, iv, box }, 'static')
             await new Promise<void>((ok, fail) => {

@@ -7,9 +7,13 @@ import com.passvault.core.database.repository.RepositorySecurityIntegrationFixtu
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.model.TotpConfiguration
 import com.passvault.core.database.attachment.AttachmentRepositoryImpl
+import com.passvault.core.database.attachment.DatabaseOnlyAttachmentLifecycleManager
 import com.passvault.core.database.attachment.LocalAttachmentBlobStore
 import com.passvault.core.database.backup.VaultBackupService
 import com.passvault.core.database.backup.VaultBackupStreamingTest
+import com.passvault.core.database.item.VaultItemRepository
+import com.passvault.core.domain.item.ItemPayload
+import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.TotpCode
 import com.passvault.core.domain.model.AttachmentMetadata
@@ -24,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
+import java.io.File
 import java.nio.file.Files
 import kotlin.time.Clock
 import kotlin.test.assertContentEquals
@@ -32,6 +37,7 @@ import com.passvault.core.testing.benchmark
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class VaultScaleBenchmarkTest : RepositorySecurityIntegrationFixture() {
@@ -42,9 +48,88 @@ class VaultScaleBenchmarkTest : RepositorySecurityIntegrationFixture() {
     fun medium() = runBlocking { exercise(1_000, 25, 30, 50) }
 
     @Test
-    fun large() = runBlocking { exercise(5_000, 50, 50, 100) }
+    fun large() = runBlocking { exercise(10_000, 50, 50, 100) }
+
+    @Test
+    fun typedSmall() = runBlocking { exerciseTyped(100) }
+
+    @Test
+    fun typedMedium() = runBlocking { exerciseTyped(1_000) }
+
+    @Test
+    fun typedLarge() = runBlocking { exerciseTyped(10_000) }
+
+    private suspend fun exerciseTyped(count: Int) {
+        val before = loaderDirectories()
+        createAndUnlockVault()
+        val items = itemRepository()
+        val password = SensitiveText.from("correct horse battery staple")
+        try {
+            repeat(count) { index ->
+                val title = SensitiveText.from("Typed note $index")
+                try {
+                    items.create(
+                        VaultItem(CredentialId(""), "", title, ItemPayload.SecureNote(title),
+                            createdAt = 0, updatedAt = 0),
+                    ).clearSensitiveValues()
+                } finally {
+                    title.clear()
+                }
+            }
+            benchmark("typed_unlock", count, 45_000, setup = { vaultRepository.lock().getOrThrow() }) {
+                vaultRepository.unlock(password).getOrThrow()
+            }
+            benchmark("typed_summaries", count, 30_000) {
+                assertEquals(count, typedTitles(items).size)
+            }
+            val titles = typedTitles(items)
+            benchmark("typed_search", count, 2_000) {
+                assertEquals(1, titles.count { it.equals("Typed note ${count - 1}", ignoreCase = true) })
+            }
+            emptyTrash(count, items, "typed")
+            streaming(count, password, typed = true)
+            assertLoaderBudget(before)
+        } finally {
+            password.clear()
+        }
+    }
+
+    private suspend fun typedTitles(items: VaultItemRepository): List<String> = buildList {
+        var after = ""
+        do {
+            val page = items.listSummariesPage(after, 128)
+            page.items.forEach { add(it.title) }
+            after = page.nextCursor ?: break
+        } while (true)
+    }
+
+    private fun itemRepository() = VaultItemRepository(
+        database, vaultRepository, cryptoEngine, credentialRepository, DatabaseOnlyAttachmentLifecycleManager,
+    )
+
+    private suspend fun emptyTrash(count: Int, items: VaultItemRepository, label: String) {
+        benchmark("${label}_empty_trash", count, 2_000) {
+            assertTrue(items.listTrashSummariesPage().items.isEmpty())
+            assertEquals(0, items.countTrash())
+        }
+    }
+
+    private fun loaderDirectories(): Set<File> = File(System.getProperty("java.io.tmpdir")).listFiles().orEmpty()
+        .filter { it.isDirectory && it.name.startsWith("resource-loader") }.toSet()
+
+    private fun assertLoaderBudget(before: Set<File>) {
+        // Other parallel Gradle test JVMs may share java.io.tmpdir and perform their own one-time
+        // native extraction; a per-item extraction regression creates >= count (>= 100) directories.
+        val newDirectories = loaderDirectories() - before
+        assertTrue(newDirectories.size <= 8, "Unexpected resource-loader growth: ${newDirectories.size} directories")
+        val addedBytes = newDirectories.sumOf { dir ->
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+        assertTrue(addedBytes <= 32L * 1024 * 1024, "Unexpected resource-loader disk growth: $addedBytes bytes")
+    }
 
     private suspend fun exercise(count: Int, folders: Int, tags: Int, codes: Int) {
+        val before = loaderDirectories()
         createAndUnlockVault()
         repeat(folders) { folderRepository.save(TestData.folder("f$it", "Folder $it")).getOrThrow() }
         repeat(tags) { tagRepository.save(TestData.tag("t$it", "Tag $it")).getOrThrow() }
@@ -60,11 +145,9 @@ class VaultScaleBenchmarkTest : RepositorySecurityIntegrationFixture() {
             }
             summaries(count)
             presentation(count, codes)
-            if (count == 5_000) {
-                streaming(count, password)
-                seed(count until 10_000, folders, tags, codes)
-                summaries(10_000)
-            }
+            emptyTrash(count, itemRepository(), "legacy")
+            streaming(count, password)
+            assertLoaderBudget(before)
         } finally {
             password.clear()
         }
@@ -147,20 +230,23 @@ class VaultScaleBenchmarkTest : RepositorySecurityIntegrationFixture() {
             }
         }
         Dispatchers.setMain(main)
-        val vault = VaultViewModel(credentialRepository, folderRepository, tagRepository)
+        val vault = VaultViewModel(credentialRepository, folderRepository, tagRepository, filterDispatcher = main)
         val totp = TwoFactorCodesViewModel(credentialRepository, service, clock)
         try {
             totp.onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnScreenVisible)
             withTimeout(60_000) {
                 while (vault.state.value.isLoading || totp.state.value.items.size != codes) {
+                    assertTrue(!totp.state.value.loadFailed)
                     scheduler.runCurrent()
-                    delay(1)
+                    Thread.yield()
                 }
             }
             benchmark("search", count, 2_000, setup = {
                 vault.onEvent(VaultViewModel.VaultEvent.OnSearchDismiss)
+                scheduler.runCurrent()
             }) {
                 vault.onEvent(VaultViewModel.VaultEvent.OnSearchQueryChanged("LOGIN ${count - 1}"))
+                scheduler.runCurrent()
                 assertEquals(1, vault.state.value.filteredCredentials.size)
             }
             for (rollover in listOf(true, false)) {
@@ -179,7 +265,7 @@ class VaultScaleBenchmarkTest : RepositorySecurityIntegrationFixture() {
         }
     }
 
-    private suspend fun streaming(count: Int, password: SensitiveText) {
+    private suspend fun streaming(count: Int, password: SensitiveText, typed: Boolean = false) {
         val root = Files.createTempDirectory(java.nio.file.Path.of("build"), "scale-")
         val backupPassword = SensitiveText.from("separate synthetic backup passphrase")
         try {
@@ -187,7 +273,8 @@ class VaultScaleBenchmarkTest : RepositorySecurityIntegrationFixture() {
             val attachments = AttachmentRepositoryImpl(
                 database.attachmentDao(), database.credentialDao(), store, cryptoEngine, vaultRepository,
             )
-            for (mib in listOf(1, 4)) measureAttachment(count, mib, attachments)
+            val withAttachments = !typed && count == 10_000
+            if (withAttachments) for (mib in listOf(1, 4)) measureAttachment(count, mib, attachments)
             val backup = VaultBackupService(
                 database.vaultBackupDao(), cryptoEngine, vaultRepository, vaultRepository,
                 attachmentBlobStore = store, attachmentLifecycleManager = attachments, database = database,
@@ -203,8 +290,9 @@ class VaultScaleBenchmarkTest : RepositorySecurityIntegrationFixture() {
                 backup.restoreBackup(VaultBackupStreamingTest.PathBackupSource(path), backupPassword).getOrThrow()
             }
             vaultRepository.unlock(password).getOrThrow()
-            assertEquals(count, database.credentialDao().getAllSummaries().size)
-            assertEquals(2, database.attachmentDao().getByCredential("c0").size)
+            if (typed) assertEquals(count, typedTitles(itemRepository()).size)
+            else assertEquals(count, database.credentialDao().getAllSummaries().size)
+            assertEquals(if (withAttachments) 2 else 0, database.attachmentDao().getByCredential("c0").size)
         } finally {
             backupPassword.clear()
             root.toFile().deleteRecursively()

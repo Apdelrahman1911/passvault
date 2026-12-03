@@ -19,11 +19,12 @@ internal fun <T> Choice(
     selected: T,
     values: List<T>,
     label: @Composable (T) -> String,
+    enabled: Boolean = true,
     change: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column {
-        OutlinedButton(onClick = { expanded = true }) { Text(label(selected)) }
+        OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(label(selected)) }
         DropdownMenu(expanded, { expanded = false }) {
             values.forEach { option ->
                 DropdownMenuItem(

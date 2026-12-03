@@ -1,6 +1,8 @@
 package com.passvault.core.interchange
 
+import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.interchange.model.ImportPlan
+import kotlin.io.encoding.Base64
 import okio.Buffer
 import okio.ByteString.Companion.toByteString
 import okio.GzipSource
@@ -19,13 +21,17 @@ internal expect fun decryptAes(key: ByteArray, iv: ByteArray, encrypted: ByteArr
 
 private fun le64(value: Long) = buffer(ByteArray(8)).putLong(value).bytes
 
-private fun Binary.fields(old: Boolean): Map<Int, ByteArray> {
+private fun Binary.fields(old: Boolean, attachments: MutableList<String>? = null): Map<Int, ByteArray> {
     val fields = mutableMapOf<Int, ByteArray>()
     while (true) {
         val id = get().toInt() and 255
         val value = take(if (old) u16() else int)
         if (id == 0) break
-        require(fields.put(id, value) == null)
+        if (id == 3 && attachments != null) {
+            require(value.isNotEmpty() && (value[0].toInt() and 0xfe) == 0)
+            attachments.add(Base64.encode(value, 1, value.size))
+            value.fill(0)
+        } else require(fields.put(id, value) == null)
     }
     return fields
 }
@@ -73,8 +79,7 @@ private fun derive(input: ByteArray, params: ByteArray): ByteArray {
 }
 
 private fun verifyTag(base: ByteArray, index: Long, data: ByteArray, tag: ByteArray) {
-    val key = sha512(le64(index) + base).toByteString()
-    require(equalBytes(data.toByteString().hmacSha256(key).toByteArray(), tag))
+    require(equalBytes(kdbxTag(base, index, data), tag))
 }
 
 private fun authenticatedBlocks(source: Binary, base: ByteArray): ByteArray {
@@ -146,7 +151,8 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
         else -> error("Unsupported compression")
     }
     val reader = buffer(unpacked)
-    val inner = if (old) fields else reader.fields(false)
+    val attachments = mutableListOf<String>()
+    val inner = if (old) fields else reader.fields(false, attachments)
     val id = buffer(inner.getValue(if (old) 10 else 1)).int
     val seed = inner.getValue(if (old) 8 else 2)
     val stream = when (id) {
@@ -155,7 +161,7 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
         else -> error("Unsupported protected stream")
     }
     val xml = reader.take(reader.remaining()).decodeToString(throwOnInvalidSequence = true)
-    return keepassXml(xml, hash, stream::apply)
+    return keepassXml(xml, hash, stream::apply, attachments)
 }
 
 private fun decryptPayload(fields: Map<Int, ByteArray>, key: ByteArray, encrypted: ByteArray): ByteArray =
@@ -165,3 +171,56 @@ private fun decryptPayload(fields: Map<Int, ByteArray>, key: ByteArray, encrypte
         else -> error("Unsupported outer cipher")
     }
 
+
+/** KDBX 4.0, ChaCha20, AES-KDF, uncompressed outer payload and a ChaCha20 protected-stream header. */
+internal suspend fun sealKdbx(xml: ByteArray, password: ByteArray, crypto: CryptoEngine):
+    ByteArray {
+    require(password.isNotEmpty() && xml.size < MAX_BYTES - 1024)
+    val seed = crypto.generateRandom(32).getOrThrow()
+    val transform = crypto.generateRandom(32).getOrThrow()
+    val nonce = crypto.generateRandom(12).getOrThrow()
+    val innerSeed = crypto.generateRandom(64).getOrThrow()
+    val rounds = 600_000L
+    val parameters = Buffer().writeShortLe(256)
+        .parameter(0x42, "\$UUID", "c9d9f39a628a4460bf740d08c18a4fea".hexToByteArray())
+        .parameter(0x42, "S", transform).parameter(5, "R", le64(rounds)).writeByte(0).readByteArray()
+    val header = Buffer().write("03d9a29a67fb4bb5".hexToByteArray()).writeIntLe(0x40000)
+        .headerField(2, "d6038a2b8b6f4cb5a524339a31dbb59a".hexToByteArray())
+        .headerField(3, le32(0)).headerField(4, seed).headerField(7, nonce).headerField(11, parameters)
+        .headerField(0, byteArrayOf(13, 10, 13, 10)).readByteArray()
+    val input = sha256(sha256(password))
+    val transformed = aesKdf(input, transform, rounds)
+    val material = seed + transformed
+    val key = sha256(material)
+    val hmacBase = sha512(material + 1.toByte())
+    val inner = Buffer().headerField(1, le32(3)).headerField(2, innerSeed).headerField(0, byteArrayOf())
+        .write(xml).readByteArray()
+    return try {
+        val encrypted = StreamCipher(key, nonce, false).apply(inner)
+        Buffer().write(header).write(sha256(header)).write(kdbxTag(hmacBase, -1, header))
+            .block(hmacBase, 0, encrypted).block(hmacBase, 1, byteArrayOf()).readByteArray()
+    } finally {
+        listOf(input, transformed, material, key, hmacBase, inner, innerSeed).forEach(crypto::secureWipe)
+    }
+}
+
+private fun le32(value: Int) = Buffer().writeIntLe(value).readByteArray()
+
+private fun Buffer.headerField(id: Int, data: ByteArray) = writeByte(id).writeIntLe(data.size).write(data)
+
+private fun Buffer.parameter(type: Int, name: String, data: ByteArray) =
+    writeByte(type).writeIntLe(name.length).writeUtf8(name).writeIntLe(data.size).write(data)
+
+private fun kdbxTag(base: ByteArray, index: Long, data: ByteArray): ByteArray {
+    val key = sha512(le64(index) + base)
+    return try {
+        data.toByteString().hmacSha256(key.toByteString()).toByteArray()
+    } finally {
+        key.fill(0)
+    }
+}
+
+private fun Buffer.block(key: ByteArray, index: Long, data: ByteArray): Buffer {
+    val length = le32(data.size)
+    return write(kdbxTag(key, index, le64(index) + length + data)).write(length).write(data)
+}

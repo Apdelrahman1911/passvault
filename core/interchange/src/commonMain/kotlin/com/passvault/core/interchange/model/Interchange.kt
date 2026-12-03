@@ -5,7 +5,8 @@ import kotlinx.serialization.json.JsonObject
 
 enum class InterchangeFormat {
     BITWARDEN_JSON, BITWARDEN_CSV, ONEPASSWORD_1PUX, ONEPASSWORD_CSV, KEEPASS_KDBX, KEEPASS_XML,
-    KEEPASS_CSV, GOOGLE_CSV, APPLE_CSV, GENERIC_CSV, GENERIC_JSON, PASSVAULT_ENCRYPTED_BACKUP
+    KEEPASS_CSV, GOOGLE_CSV, APPLE_CSV, GENERIC_CSV, GENERIC_JSON, PASSVAULT_ENCRYPTED_BACKUP,
+    PASSVAULT_JSON, PASSVAULT_ENCRYPTED_CSV
 }
 
 @Serializable
@@ -21,6 +22,12 @@ abstract class Sensitive {
 
 @Serializable
 data class InterchangeCustomField(val name: String, val value: String, val hidden: Boolean = false) : Sensitive()
+
+@Serializable
+data class InterchangeAttachment(val name: String, val contentBase64: String, val mediaType: String? = null) :
+    Sensitive()
+
+typealias InterchangeRecord = InterchangeItem
 
 @Serializable
 data class InterchangeItem(
@@ -41,10 +48,15 @@ data class InterchangeItem(
     val uriMatch: List<Int?> = emptyList(),
     val reprompt: Int? = null,
     val metadata: JsonObject = JsonObject(emptyMap()),
-) : Sensitive()
+    val tags: List<String> = emptyList(),
+    val expiresAt: Long? = null,
+    val attachments: List<InterchangeAttachment> = emptyList(),
+) : Sensitive() {
+    val folderPath: String? get() = folder
+}
 
 data class InterchangeFolder(val path: String, val sourceId: String? = null) : Sensitive()
-data class InterchangeWarning(val code: String, val count: Int = 1)
+data class InterchangeWarning(val code: String, val count: Int = 1, val ordinal: Int? = null)
 enum class ConflictResolutionPolicy { SKIP, OVERWRITE, KEEP_BOTH }
 data class DuplicateMatch(val ordinal: Int, val candidates: Int)
 data class ImportPreview(

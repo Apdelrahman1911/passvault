@@ -144,6 +144,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private func unlock(_ biometric: Bool) {
         guard let active = session, !model.busy else { return }
         model.busy = true
+        UIAccessibility.post(notification: .announcement,
+                             argument: NSLocalizedString("unlock_in_progress", comment: "Vault unlock progress"))
         let source: () throws -> Data
         if biometric {
             // Keychain prompts off the main thread. Invalidating the request context cancels the prompt.
@@ -177,14 +179,14 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             do {
                 switch operation {
                 case .fill(let query):
-                    model.items = try active.use { lease in
+                    model.results = try active.use { lease in
                         if let chosen = query.selected {
                             guard try lease.currentIdentity(id: chosen.id) == chosen, query.permits(chosen) else {
                                 throw ProviderFailure.staleIdentity
                             }
-                            return [chosen]
+                            return PickerResults(candidates: [chosen], query: query)
                         }
-                        return Array(try lease.candidates(query).filter(query.permits).prefix(20))
+                        return PickerResults(candidates: try lease.candidates(query), query: query)
                     }
                 case .register(let input):
                     model.registration = [input.rp, input.label]
@@ -266,7 +268,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         session = nil
         operation = nil
         model.password = ""
-        model.items = []
+        model.results = PickerResults()
         model.registration = []
         host?.willMove(toParent: nil)
         host?.view.removeFromSuperview()
@@ -275,11 +277,39 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 }
 
+struct PickerResults {
+    private static let pageSize = 20
+    private let eligible: [ProviderIdentity]
+    private var limit = PickerResults.pageSize
+
+    var search = "" {
+        didSet { limit = Self.pageSize }
+    }
+
+    init() { eligible = [] }
+
+    init(candidates: [ProviderIdentity], query: ProviderQuery) {
+        eligible = candidates.filter(query.permits)
+    }
+
+    var canSearch: Bool { eligible.count > 1 }
+
+    var page: (items: ArraySlice<ProviderIdentity>, hasMore: Bool) {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = term.isEmpty ? eligible : eligible.filter {
+            $0.label.localizedStandardContains(term) || $0.service.value.localizedStandardContains(term)
+        }
+        return (matches.prefix(limit), matches.count > limit)
+    }
+
+    mutating func showMore() { limit += Self.pageSize }
+}
+
 private final class PickerModel: ObservableObject {
     @Published var password = ""
     @Published var busy = false
     @Published var unlocked = false
-    @Published var items: [ProviderIdentity] = []
+    @Published var results = PickerResults()
     @Published var registration: [String] = []
     @Published var message: LocalizedStringKey?
 }
@@ -294,7 +324,10 @@ private struct ProviderPicker: View {
     var body: some View {
         Form {
             if !model.unlocked {
-                SecureField("master_password", text: $model.password)
+                SecureField("master_password", text: $model.password).disabled(model.busy)
+                if model.busy {
+                    ProgressView("unlock_in_progress")
+                }
                 Button("unlock") { unlock(false) }.disabled(model.password.isEmpty || model.busy)
                 Button("use_biometrics") { unlock(true) }.disabled(model.busy)
                 if let message = model.message { Text(message) }
@@ -303,8 +336,14 @@ private struct ProviderPicker: View {
                 Text(verbatim: model.registration[1])
                 Button("create_passkey", action: register)
             } else {
-                if model.items.isEmpty { Text("no_matches") }
-                ForEach(model.items) { item in
+                if model.results.canSearch {
+                    TextField("search_credentials", text: $model.results.search)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                let page = model.results.page
+                if page.items.isEmpty { Text("no_matches") }
+                ForEach(page.items) { item in
                     Button { select(item) } label: {
                         VStack(alignment: .leading) {
                             Text(verbatim: item.label)
@@ -312,6 +351,7 @@ private struct ProviderPicker: View {
                         }
                     }
                 }
+                if page.hasMore { Button("show_more_credentials") { model.results.showMore() } }
             }
             Button("cancel", role: .cancel, action: cancel)
         }

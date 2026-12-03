@@ -11,6 +11,7 @@ import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
 import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 import androidx.compose.foundation.layout.Arrangement
@@ -88,6 +89,8 @@ fun CredentialDetailScreen(
     modifier: Modifier = Modifier,
     itemActions: @Composable () -> Unit = {},
     encryptedTrash: Boolean = false,
+    onPermanentDelete: ((CredentialId) -> Unit)? = null,
+    onClearHistory: ((CredentialId) -> Unit)? = null,
 ) {
     if (state.isLoading) {
         CredentialDetailLoading(modifier)
@@ -98,7 +101,27 @@ fun CredentialDetailScreen(
             onNavigateToEdit = onNavigateToEdit,
             onEvent = onEvent,
             modifier = modifier,
-            itemActions = itemActions,
+            itemActions = {
+                itemActions()
+                onClearHistory?.takeIf { state.isCredentialLoaded && !state.isBusy }?.let { callback ->
+                    ConfirmCredentialAction(
+                        credentialId = credentialId,
+                        tag = "clearCredentialHistory",
+                        title = Res.string.credential_clear_history,
+                        message = Res.string.credential_clear_history_message,
+                        onConfirm = callback,
+                    )
+                }
+                onPermanentDelete?.takeIf { state.isCredentialLoaded && !state.isBusy }?.let { callback ->
+                    ConfirmCredentialAction(
+                        credentialId = credentialId,
+                        tag = "permanentlyDeleteCredential",
+                        title = Res.string.ui_delete_credential_permanently,
+                        message = Res.string.ui_delete_credential_backup_warning,
+                        onConfirm = callback,
+                    )
+                }
+            },
         )
     }
     if (state.showDeleteConfirmation) {
@@ -449,8 +472,10 @@ private fun DeleteCredentialDialog(
     encryptedTrash: Boolean,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
+    val tag = if (encryptedTrash) "trashCredential" else "deleteCredential"
+    val action = if (encryptedTrash) Res.string.item_to_trash else Res.string.credential_delete_permanently_action
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteCredential"),
+        modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
         onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
         title = {
             val resource = if (encryptedTrash) {
@@ -474,7 +499,7 @@ private fun DeleteCredentialDialog(
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteConfirm) },
             ) {
                 Text(
-                    text = stringResource(Res.string.action_delete),
+                    text = stringResource(action),
                     color = MaterialTheme.colorScheme.error,
                 )
             }
@@ -484,6 +509,41 @@ private fun DeleteCredentialDialog(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
             ) {
+                Text(stringResource(Res.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ConfirmCredentialAction(
+    credentialId: CredentialId,
+    tag: String,
+    title: StringResource,
+    message: StringResource,
+    onConfirm: (CredentialId) -> Unit,
+) {
+    var open by remember(credentialId) { mutableStateOf(false) }
+    TextButton(onClick = { open = true }, modifier = Modifier.testTag("credential." + tag)) {
+        Text(stringResource(title), color = MaterialTheme.colorScheme.error)
+    }
+    if (!open) return
+    AlertDialog(
+        modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(message)) },
+        confirmButton = {
+            TextButton(
+                modifier = Modifier.testTag("dialog.confirm"),
+                onClick = {
+                    open = false
+                    onConfirm(credentialId)
+                },
+            ) { Text(stringResource(title), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = {
+            TextButton(modifier = Modifier.testTag("dialog.cancel"), onClick = { open = false }) {
                 Text(stringResource(Res.string.action_cancel))
             }
         },

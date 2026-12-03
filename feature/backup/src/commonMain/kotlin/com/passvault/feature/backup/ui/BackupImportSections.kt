@@ -32,6 +32,7 @@ import com.passvault.core.designsystem.components.SecureTextField
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
+import com.passvault.feature.backup.presentation.BackupRestoreFreshness
 import com.passvault.feature.backup.presentation.BackupViewModel
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -125,6 +126,7 @@ internal fun RestorePreviewCard(preview: BackupViewModel.ImportPreview?) {
                 )
             }
             RestorePreviewCounts(preview)
+            RestoreSnapshotMetadata(preview.freshness)
             if (preview.attachmentCount > 0) {
                 Text(
                     pluralStringResource(
@@ -143,6 +145,25 @@ internal fun RestorePreviewCard(preview: BackupViewModel.ImportPreview?) {
             }
         }
     }
+}
+
+@Composable
+private fun RestoreSnapshotMetadata(freshness: BackupRestoreFreshness) {
+    freshness.authenticatedTimestamp?.let {
+        Text(stringResource(Res.string.backup_authenticated_timestamp, it.toString()))
+    }
+    freshness.authenticatedGeneration?.let {
+        Text(stringResource(Res.string.backup_authenticated_generation, it.value))
+    }
+    restoreFreshnessWarning(freshness.status)?.let {
+        Text(stringResource(it), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+private fun restoreFreshnessWarning(status: BackupRestoreFreshness.Status) = when (status) {
+    BackupRestoreFreshness.Status.UNKNOWN -> Res.string.backup_rollback_unknown
+    BackupRestoreFreshness.Status.OLDER -> Res.string.backup_rollback_older
+    BackupRestoreFreshness.Status.CURRENT_OR_NEWER -> null
 }
 
 @Composable
@@ -224,22 +245,30 @@ internal fun BackupRestoreProgress(state: BackupViewModel.BackupState) {
 
 @Composable
 internal fun RestoreConfirmationDialog(
-    visible: Boolean,
+    state: BackupViewModel.BackupState,
     onEvent: (BackupViewModel.BackupEvent) -> Unit,
 ) {
-    if (!visible) return
+    if (!state.showRestoreConfirmation) return
+    val preview = state.importPreview ?: return
+    val warning = restoreFreshnessWarning(preview.freshness.status)
     AlertDialog(
         modifier = Modifier.projectDialogTestTags().testTag("dialog.restore"),
         onDismissRequest = { onEvent(BackupViewModel.BackupEvent.OnRestoreCancelClick) },
         icon = { Icon(Icons.Default.Lock, contentDescription = null) },
         title = { Text(stringResource(Res.string.ui_replace_the_current_vault)) },
-        text = { Text(stringResource(Res.string.ui_restore_backup_confirmation_message)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(Res.string.ui_restore_backup_confirmation_message))
+                warning?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+            }
+        },
         confirmButton = {
             Button(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(BackupViewModel.BackupEvent.OnRestoreConfirmClick) },
             ) {
-                Text(stringResource(Res.string.ui_restore_and_lock))
+                val label = if (warning == null) Res.string.ui_restore_and_lock else Res.string.backup_confirm_rollback
+                Text(stringResource(label))
             }
         },
         dismissButton = {

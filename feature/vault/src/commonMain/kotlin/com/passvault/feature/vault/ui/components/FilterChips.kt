@@ -69,8 +69,16 @@ fun FilterChips(
             onFilterChanged = onFilterChanged,
         )
         CredentialFilterChip(
-            modifier = Modifier.testTag("vault.filter.old"),
+            modifier = Modifier.testTag("vault.filter.expired"),
             option = VaultViewModel.CredentialFilter.EXPIRED,
+            activeFilter = activeFilter,
+            icon = Icons.Default.Schedule,
+            label = Res.string.vault_filter_expired,
+            onFilterChanged = onFilterChanged,
+        )
+        CredentialFilterChip(
+            modifier = Modifier.testTag("vault.filter.old"),
+            option = VaultViewModel.CredentialFilter.OLD_PASSWORDS,
             activeFilter = activeFilter,
             icon = Icons.Default.Schedule,
             label = Res.string.ui_old,

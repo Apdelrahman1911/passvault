@@ -388,6 +388,26 @@ class VaultBackupStreamingTest {
     }
 
     @Test
+    fun `authenticated backup generations detect older archives across restore`() = runTest {
+        val newerPath = storageRoot.resolve("newer.pvault")
+        withBackupPassword { password ->
+            val older = backupService.createBackup(password, PathBackupSink(backupPath)).getOrThrow()
+            val newer = backupService.createBackup(password, PathBackupSink(newerPath)).getOrThrow()
+            val vault = assertNotNull(older.vaultId)
+            val oldGeneration = assertNotNull(older.backupGeneration)
+            val newGeneration = assertNotNull(newer.backupGeneration)
+            assertTrue(newGeneration > oldGeneration)
+            assertTrue(assertNotNull(older.exportedAtEpochMs) > 0)
+            val inspected = backupService.inspectBackup(PathBackupSource(backupPath), password).getOrThrow()
+            assertEquals(older, inspected)
+            assertEquals(true, backupService.isOlderThanLocal(inspected))
+            assertEquals(false, backupService.isOlderThanLocal(newer))
+            backupService.restoreBackup(PathBackupSource(backupPath), password).getOrThrow()
+            assertEquals(newGeneration, backupService.localVaultGeneration(vault))
+        }
+    }
+
+    @Test
     fun `v2 export derives entry count from its transactional manifest`() = runTest {
         val metadataDao = database.vaultMetadataDao()
         metadataDao.update(requireNotNull(metadataDao.get()).copy(entryCount = 7))
@@ -967,6 +987,7 @@ class VaultBackupStreamingTest {
         }
 
         assertTrue(source.closed)
+        vaultRepository.lock().getOrThrow()
         unlockExistingVault()
         val active = assertNotNull(credentialRepository.getById(credentialId).getOrThrow())
         try {

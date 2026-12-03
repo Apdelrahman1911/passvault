@@ -17,6 +17,11 @@ internal class PairingWindow(private val now: () -> Long = System::nanoTime) {
     }
 
     @Synchronized
+    fun clear() {
+        selected = null
+    }
+
+    @Synchronized
     fun consume(registration: BrowserRegistration): Long {
         val time = now()
         require(registration == selected)

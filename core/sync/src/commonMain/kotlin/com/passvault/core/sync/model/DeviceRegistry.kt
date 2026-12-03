@@ -19,6 +19,7 @@ class MembershipRevision(
     val revoked: Set<String>, val predecessor: String?,
 ) : RedactedSyncValue()
 
+@Serializable
 class SignedMembership(val revision: MembershipRevision, val signature: ByteArray) : RedactedSyncValue() {
     internal fun payload() = "passvault/membership/v1/".encodeToByteArray() +
         SyncWire.encode(revision)
@@ -63,11 +64,40 @@ class DeviceRegistry(private val crypto: CryptoEngine, private val authority: De
         val signed = enrollment.signed
         verify(signed, previous)
         val rev = signed.revision
+        val expected = requireNotNull(rev.active.getValue(deviceId).agreementKey.decodeBase64()).toByteArray()
+        require(expected.contentEquals(recipient.publicKey))
         val grant = enrollment.grants.getValue(deviceId)
         val fields = sharing.open(grant, recipient, now, { it.sender == ownerId }, { true })
         require(fields["membership"] == signed.hash && fields["device"] == deviceId)
         val root = requireNotNull(fields.getValue("root").decodeBase64()).toByteArray()
         return SyncMembership(rev.vaultId, rev.epoch, root, rev.active.keys, rev.revoked)
+    }
+
+    /** Rebuild a keyring from locally trusted epoch roots and their complete signed history. */
+    fun authenticateEpochs(history: List<SignedMembership>, roots: Map<Long, ByteArray>): AuthenticatedEpochKeyring {
+        require(history.isNotEmpty() && roots.isNotEmpty())
+        history.forEachIndexed { index, signed -> verify(signed, history.getOrNull(index - 1)) }
+        require(roots.keys.all { epoch -> history.any { it.revision.epoch == epoch } })
+        return AuthenticatedEpochKeyring(history, roots)
+    }
+
+    /** Open retained-device grants in order. Keep the resulting roots in encrypted local storage. */
+    suspend fun acceptEpochs(history: List<Enrollment>, deviceId: String, recipient: AgreementKey, now: Long):
+        AuthenticatedEpochKeyring {
+        val roots = mutableMapOf<Long, ByteArray>()
+        return try {
+            history.forEachIndexed { index, enrollment ->
+                val previous = history.getOrNull(index - 1)?.signed
+                verify(enrollment.signed, previous)
+                if (deviceId in enrollment.signed.revision.active) {
+                    val accepted = accept(enrollment, previous, deviceId, recipient, now)
+                    roots[accepted.epoch] = accepted.epochRoot
+                }
+            }
+            authenticateEpochs(history.map { it.signed }, roots)
+        } finally {
+            roots.values.forEach(crypto::secureWipe)
+        }
     }
 
     private suspend fun issue(vault: String, previous: SignedMembership?, active: Map<String, EnrolledDevice>,

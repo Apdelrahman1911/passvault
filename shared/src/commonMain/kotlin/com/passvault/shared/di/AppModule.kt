@@ -38,10 +38,14 @@ import com.passvault.feature.vault.presentation.TwoFactorCodesViewModel
 import com.passvault.feature.credential.presentation.CredentialViewModel
 import com.passvault.feature.generator.presentation.GeneratorViewModel
 import com.passvault.feature.settings.presentation.SettingsViewModel
+import com.passvault.feature.backup.presentation.BackupGeneration
+import com.passvault.feature.backup.presentation.BackupRestoreFreshness
 import com.passvault.feature.backup.presentation.BackupViewModel
+import kotlin.time.Instant
 import com.passvault.core.security.breach.platformOfflineBreachPicker
 import com.passvault.core.security.breach.platformBreachLookup
 import com.passvault.feature.health.presentation.HealthViewModel
+import com.passvault.shared.navigation.adapters.VaultHealthComparison
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,7 +78,8 @@ object AppModule {
         single<PasswordGenerator> { SecurePasswordGenerator(get()) }
         single { VaultKeyHierarchy(get()) }
         single {
-            com.passvault.shared.navigation.adapters.ExpansionServices(getOrNull())
+            val fallback = get<DefaultExpansionProvider>()
+            com.passvault.shared.navigation.adapters.ExpansionServices(getOrNull(), fallback)
         }
         single { AppCommandDispatcher() }
         single { ExternalNavigationDispatcher() }
@@ -141,7 +146,7 @@ object AppModule {
         }
         single { com.passvault.core.database.item.VaultItemRepository(get(), get(), get(), get(), get()) }
         single { com.passvault.core.database.item.TemplateRepository(get(), get(), get()) }
-        single { VaultItemAccess(get(), get(), get(), get()) }
+        single { VaultItemAccess(get(), get(), get(), get(), get()) }
         single<CredentialRepository> { get<CredentialRepositoryImpl>() }
         single<CredentialTotpRepository> { get<CredentialRepositoryImpl>() }
 
@@ -212,17 +217,29 @@ object AppModule {
         // across every navigation entry and intentionally outlive one screen.
         single {
             val items = get<VaultItemAccess>()
-            VaultViewModel(get(), get(), get(), items::summaries, items::updateFavorite)
+            VaultViewModel(
+                get(), get(), get(), updateTypedFavorite = items::updateFavorite, typedItems = items::typedItems,
+            )
         }
         single { SettingsViewModel(get(), get(), get()) }
-        single { BackupViewModel(get(), get(), get()) }
+        single {
+            val backups = get<VaultBackupService>()
+            BackupViewModel(get(), backups, get()) { inspection ->
+                val vault = inspection.vaultId
+                BackupRestoreFreshness(
+                    inspection.exportedAtEpochMs?.let(Instant::fromEpochMilliseconds),
+                    vault?.let { id -> inspection.backupGeneration?.let { BackupGeneration(id, it) } },
+                    vault?.let { id -> backups.localVaultGeneration(id)?.let { BackupGeneration(id, it) } },
+                )
+            }
+        }
 
         // Navigation-entry-scoped state. Nav3's ViewModelStore decorator owns
         // these instances, so a popped entry cannot retain sensitive UI state.
         lockSensitiveViewModel { TwoFactorCodesViewModel(get(), get()) }
         lockSensitiveViewModel {
             CredentialViewModel(
-                credentialRepository = get(),
+                credentialRepository = ExpiryPreservingCredentialRepository(get()),
                 tagRepository = get(),
                 folderRepository = get(),
                 passwordGenerator = get(),
@@ -238,8 +255,13 @@ object AppModule {
         }
         // Generator
         lockSensitiveViewModel { GeneratorViewModel(get()) }
-        lockSensitiveViewModel {
-            HealthViewModel(get(), breachSource = platformBreachLookup(), offlinePicker = platformOfflineBreachPicker())
+        lockSensitiveViewModel { parameters ->
+            HealthViewModel(
+                get(),
+                breachSource = platformBreachLookup(),
+                offlinePicker = platformOfflineBreachPicker(),
+                compareVaultHealth = parameters.getOrNull<VaultHealthComparison>()?.load,
+            )
         }
     }
 }

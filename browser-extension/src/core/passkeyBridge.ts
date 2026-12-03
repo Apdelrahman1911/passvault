@@ -54,16 +54,23 @@ export interface Ceremony {
 // The native caller supplies independently authenticated ceremony origin and UV capability.
 // A browser proxy event carries options and an opaque ID, but by itself cannot bind an active tab to that event.
 export function brokerCeremony(request: Ceremony, enabled: boolean, api: ProxyAPI | undefined) {
-    if (!enabled || !supportsPasskeys(api) || !validRp(request.origin, request.rpId))
+    if (!enabled || !supportsPasskeys(api)) throw Error('Unsupported ceremony')
+    return validateCeremony(request)
+}
+
+export function validateCeremony(request: Ceremony) {
+    if (canonicalOrigin(request.origin) !== request.origin || !validRp(request.origin, request.rpId))
         throw Error('Unsupported ceremony')
     if (
         !['create', 'get'].includes(request.type) ||
         !Number.isSafeInteger(request.requestId) ||
+        request.requestId < 0 ||
         typeof request.requestDetailsJson !== 'string' ||
         request.requestDetailsJson.length > 60000
     )
         throw Error('Invalid request')
     const options = JSON.parse(request.requestDetailsJson)
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('Invalid options')
     const rp = (request.type === 'create' ? options.rp?.id : options.rpId) ?? new URL(request.origin).hostname
     if (rp !== request.rpId || !validChallenge(options.challenge)) throw Error('Unbound request')
     return { ...request, origin: canonicalOrigin(request.origin), verb: 'ceremony' }

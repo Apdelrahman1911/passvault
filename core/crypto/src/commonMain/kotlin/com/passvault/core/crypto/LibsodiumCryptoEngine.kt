@@ -2,7 +2,6 @@
 
 package com.passvault.core.crypto
 
-import com.ionspin.kotlin.crypto.LibsodiumInitializer
 import com.ionspin.kotlin.crypto.aead.AeadCorrupedOrTamperedDataException
 import com.ionspin.kotlin.crypto.aead.AuthenticatedEncryptionWithAssociatedData
 import com.ionspin.kotlin.crypto.aead.crypto_aead_xchacha20poly1305_ietf_ABYTES
@@ -15,31 +14,17 @@ import com.ionspin.kotlin.crypto.pwhash.crypto_pwhash_OPSLIMIT_INTERACTIVE
 import com.ionspin.kotlin.crypto.util.LibsodiumRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.TimeSource
 
 class LibsodiumCryptoEngine : CryptoEngine {
-    private val initializationMutex = Mutex()
-    private var initialized = false
-
-    private suspend fun ensureInitialized() {
-        initializationMutex.withLock {
-            if (!initialized) {
-                LibsodiumInitializer.initialize()
-                initialized = true
-            }
-        }
-    }
-
     override suspend fun deriveKey(
         password: ByteArray,
         salt: ByteArray,
         opsLimit: Int,
         memLimit: Int,
     ): Result<DerivedKey> = cryptoOperation(DerivedKey::clear) {
-        ensureInitialized()
+        SodiumRuntime.ensureInitialized()
         require(password.isNotEmpty()) { "Password must not be empty" }
         require(salt.size == ARGON2_SALT_BYTES) {
             "Argon2 salt must be exactly $ARGON2_SALT_BYTES bytes"
@@ -88,7 +73,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
     }
 
     override suspend fun generateRandom(size: Int): Result<ByteArray> = cryptoOperation({ it.fill(0) }) {
-        ensureInitialized()
+        SodiumRuntime.ensureInitialized()
         require(size >= 0) { "Random byte count must not be negative" }
         val nativeRandom = LibsodiumRandom.buf(size).asByteArray()
         try {
@@ -105,7 +90,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
         key: ByteArray,
         associatedData: ByteArray?,
     ): Result<EncryptedData> = cryptoOperation(EncryptedData::clear) {
-        ensureInitialized()
+        SodiumRuntime.ensureInitialized()
         require(key.size == KEY_BYTES) { "XChaCha20-Poly1305 keys must be 32 bytes" }
         val envelopeOverhead = AEAD_ENVELOPE_MAGIC.size + crypto_aead_xchacha20poly1305_ietf_ABYTES
         require(plaintext.size <= Int.MAX_VALUE - envelopeOverhead) {
@@ -159,7 +144,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
         key: ByteArray,
         associatedData: ByteArray?,
     ): Result<ByteArray> = cryptoOperation({ it.fill(0) }) {
-        ensureInitialized()
+        SodiumRuntime.ensureInitialized()
         require(key.size == KEY_BYTES) { "XChaCha20-Poly1305 keys must be 32 bytes" }
         require(nonce.size == crypto_aead_xchacha20poly1305_ietf_NPUBBYTES) {
             "XChaCha20-Poly1305 nonces must be $crypto_aead_xchacha20poly1305_ietf_NPUBBYTES bytes"
@@ -197,7 +182,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
         context: String,
         size: Int,
     ): Result<ByteArray> = cryptoOperation({ it.fill(0) }) {
-        ensureInitialized()
+        SodiumRuntime.ensureInitialized()
         require(masterKey.size == KEY_BYTES) { "Master keys must be 32 bytes" }
         require(size in crypto_generichash_blake2b_BYTES_MIN..crypto_generichash_blake2b_BYTES_MAX) {
             "BLAKE2b subkeys must be between $crypto_generichash_blake2b_BYTES_MIN and " +
@@ -247,7 +232,7 @@ class LibsodiumCryptoEngine : CryptoEngine {
     }
 
     override suspend fun benchmarkArgon2(): Argon2Parameters = cryptoOperation({}) {
-        ensureInitialized()
+        SodiumRuntime.ensureInitialized()
         val testPassword = "passvault-benchmark".encodeToByteArray()
         val testSalt = LibsodiumRandom.buf(16).asByteArray()
         var benchmarkOutput: ByteArray? = null

@@ -1,5 +1,7 @@
 package com.passvault.core.database.repository
 
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import com.passvault.core.crypto.CiphertextAuthenticationException
 import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.CryptoEngine
@@ -8,6 +10,10 @@ import com.passvault.core.crypto.EncryptedData
 import com.passvault.core.crypto.Argon2Parameters
 import com.passvault.core.crypto.VaultKeyHierarchy
 import com.passvault.core.crypto.WrappedKey
+import com.passvault.core.database.VaultDatabase
+import com.passvault.core.database.attachment.AttachmentRepositoryImpl
+import com.passvault.core.database.backup.BackupGenerationAnchor
+import com.passvault.core.database.dao.PasswordAttemptState
 import com.passvault.core.database.dao.VaultMetadataDao
 import com.passvault.core.database.entity.VaultMetadataEntity
 import com.passvault.core.domain.model.MasterPasswordPolicy
@@ -27,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +47,7 @@ import com.passvault.core.domain.repository.VaultKdfConfiguration
 import com.passvault.core.domain.repository.VaultKdfSettings
 import kotlin.time.Instant
 import kotlin.time.Clock
+import okio.Buffer
 
 /**
  * Owns vault metadata and the in-memory VEK session.
@@ -66,9 +74,10 @@ class VaultRepositoryImpl(
 
     private var credentialSessionData: CredentialSessionData? = null
     private var currentVek: ByteArray? = null
-    private var failedAttempts = 0
     private var nextLeaseId = 0L
     private val activeLeases = mutableMapOf<Long, SessionLease>()
+    private var cachedAttemptState: PasswordAttemptState? = null
+    private var attemptStateLoaded = false
 
     companion object {
         private const val MIN_VAULT_FORMAT_VERSION = 1
@@ -77,6 +86,7 @@ class VaultRepositoryImpl(
         private const val CRYPTO_FORMAT_VERSION = 2
         private const val ARGON2_ALGORITHM_ID = "Argon2id"
         private const val VERIFICATION_AAD = "verification"
+        private const val GENERATION_MAGIC = 0x505656454b47454eL
         private const val ARGON2_SALT_BYTES = 16
         private const val VERIFICATION_BYTES = 32
         private const val VEK_BYTES = 32
@@ -94,6 +104,7 @@ class VaultRepositoryImpl(
         // KDF parameter that is silently ignored during unlock.
         private const val SUPPORTED_ARGON2_PARALLELISM = 1
         private const val MAX_FAILED_ATTEMPTS = 100
+        private const val MAX_PASSWORD_DELAY_MS = 5_000L
         private const val LEASE_CANCELLATION_TIMEOUT_MILLIS = 2_000L
     }
 
@@ -117,21 +128,61 @@ class VaultRepositoryImpl(
                 ?: throw IllegalStateException("Vault does not exist")
             validateMetadataForUnlock(metadata)
 
-            var candidateVek: ByteArray? = null
-            try {
-                val unwrappedVek = try {
-                    unwrapVaultKey(metadata, candidate)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: CiphertextAuthenticationException) {
-                    return@withUnlockedSession false
-                }
-                candidateVek = unwrappedVek
-                cryptoEngine.constantTimeEquals(unwrappedVek, activeVek)
-            } finally {
-                candidateVek?.let(cryptoEngine::secureWipe)
-            }
+            authenticateCurrentPassword(metadata, candidate, activeVek)
         }
+    }
+
+    private suspend fun authenticateCurrentPassword(
+        metadata: VaultMetadataEntity,
+        password: SensitiveText,
+        activeVek: ByteArray,
+    ): Boolean {
+        awaitPasswordAttempt()
+        val candidateVek = try {
+            unwrapVaultKey(metadata, password)
+        } catch (_: CiphertextAuthenticationException) {
+            recordFailedPasswordAttempt()
+            return false
+        }
+        return try {
+            val matched = cryptoEngine.constantTimeEquals(candidateVek, activeVek)
+            if (matched) clearPasswordAttemptState() else recordFailedPasswordAttempt()
+            matched
+        } finally {
+            cryptoEngine.secureWipe(candidateVek)
+        }
+    }
+
+    suspend fun passwordRetryState(): PasswordAttemptState? = loadPasswordAttemptState()
+
+    private suspend fun loadPasswordAttemptState(): PasswordAttemptState? {
+        if (!attemptStateLoaded) {
+            cachedAttemptState = vaultMetadataDao.passwordAttemptState()
+            attemptStateLoaded = true
+        }
+        return cachedAttemptState
+    }
+
+    private suspend fun clearPasswordAttemptState() {
+        cachedAttemptState = null
+        attemptStateLoaded = true
+        vaultMetadataDao.clearPasswordAttemptState()
+    }
+
+    private suspend fun awaitPasswordAttempt() {
+        val next = loadPasswordAttemptState()?.nextAllowedAttemptEpochMs ?: return
+        val now = Clock.System.now().toEpochMilliseconds().coerceAtLeast(0L)
+        delay((next.coerceAtLeast(0L) - now).coerceIn(0L, MAX_PASSWORD_DELAY_MS))
+    }
+
+    private suspend fun recordFailedPasswordAttempt() = withContext(NonCancellable) {
+        val previous = loadPasswordAttemptState()?.failures?.coerceIn(0, MAX_FAILED_ATTEMPTS) ?: 0
+        val attempts = (previous + 1).coerceAtMost(MAX_FAILED_ATTEMPTS)
+        val delayMs = ((attempts - 2) * 500L).coerceIn(0L, MAX_PASSWORD_DELAY_MS)
+        val nextAllowed = Clock.System.now().toEpochMilliseconds() + delayMs
+        cachedAttemptState = PasswordAttemptState(attempts, nextAllowed)
+        attemptStateLoaded = true
+        vaultMetadataDao.writePasswordAttemptState(attempts, nextAllowed)
     }
 
     override suspend fun exists(): Result<Boolean> = operationResult {
@@ -252,30 +303,29 @@ class VaultRepositoryImpl(
             credentialSessionData = null
             currentVek = null
 
-            if (failedAttempts >= 3) {
-                kotlinx.coroutines.delay(((failedAttempts - 2) * 500L).coerceAtMost(5_000L))
-            }
-            _sessionState.value = VaultSessionState.Unlocking
-
             var candidateVek: ByteArray? = null
             try {
+                awaitPasswordAttempt()
+                _sessionState.value = VaultSessionState.Unlocking
                 val metadata = vaultMetadataDao.get()
                     ?: throw IllegalStateException("Vault does not exist")
                 // Persisted KDF parameters are untrusted; reject malformed metadata before allocating KDF resources.
                 validateMetadataForUnlock(metadata)
                 candidateVek = unwrapVaultKey(metadata, masterPassword)
                 verifyVaultKey(metadata, candidateVek)
-                val sessionId = openSession(candidateVek, unlockGeneration)
-                failedAttempts = 0
-                Result.success(sessionId)
+                clearPasswordAttemptState()
+                Result.success(openSession(candidateVek, unlockGeneration))
             } catch (cancel: CancellationException) {
                 _sessionState.value = VaultSessionState.Locked()
                 throw cancel
             } catch (preempted: UnlockPreemptedException) {
                 _sessionState.value = VaultSessionState.Locked(preempted.reason)
                 preemptedUnlockResult()
+            } catch (_: CiphertextAuthenticationException) {
+                _sessionState.value = VaultSessionState.Locked()
+                runCatching { recordFailedPasswordAttempt() }
+                Result.failure(IllegalStateException("Unable to unlock vault"))
             } catch (_: Exception) {
-                failedAttempts = (failedAttempts + 1).coerceAtMost(MAX_FAILED_ATTEMPTS)
                 _sessionState.value = VaultSessionState.Locked()
                 Result.failure(IllegalStateException("Unable to unlock vault"))
             } finally {
@@ -340,9 +390,8 @@ class VaultRepositoryImpl(
                 validateMetadataForUnlock(metadata)
                 candidateVek = vaultKey.copyOf()
                 verifyBiometricVaultKey(metadata, candidateVek)
-                val sessionId = openSession(candidateVek, unlockGeneration)
-                failedAttempts = 0
-                Result.success(sessionId)
+                vaultMetadataDao.clearPasswordAttemptState()
+                Result.success(openSession(candidateVek, unlockGeneration))
             } catch (cancel: CancellationException) {
                 _sessionState.value = VaultSessionState.Locked()
                 throw cancel
@@ -442,60 +491,164 @@ class VaultRepositoryImpl(
         requested: VaultKdfSettings?,
         confirmDowngrade: Boolean,
     ) {
+        val metadata = requireNotNull(vaultMetadataDao.get())
+        validateMetadataForUnlock(metadata)
+        require(authenticateCurrentPassword(metadata, currentPassword, activeVek))
+        val updated = prepareReplacement(
+            metadata, newPassword, activeVek, replacementParameters(metadata, requested, confirmDowngrade),
+            verifyVaultKey(metadata, activeVek),
+        )
+        try {
+            vaultMetadataDao.updateEncryptionParameters(
+                salt = updated.argon2Salt,
+                opsLimit = updated.argon2OpsLimit,
+                memLimit = updated.argon2MemLimit,
+                parallelism = updated.argon2Parallelism,
+                wrappedVek = updated.wrappedVek,
+                vekNonce = updated.vekNonce,
+                verificationRecord = updated.encryptedVerificationRecord,
+                verificationNonce = updated.verificationNonce,
+                lastAccessedAt = requireNotNull(updated.lastAccessedAt),
+            )
+        } finally {
+            updated.clearCryptoMaterial()
+        }
+    }
+
+    /**
+     * Compromise recovery for this slot. The caller supplies the active database and its attachment repository.
+     * A successful rotation closes the session and causes previously enrolled biometric keys to fail verification.
+     */
+    suspend fun rotateMasterKeyAndPassword(
+        currentPassword: SensitiveText,
+        newPassword: SensitiveText,
+        database: VaultDatabase,
+        attachments: AttachmentRepositoryImpl? = null,
+    ): Result<Long> = operationResult {
+        require(MasterPasswordPolicy.acceptsExisting(currentPassword) && MasterPasswordPolicy.accepts(newPassword))
+        val rotate: suspend () -> Long = {
+            try {
+                withExclusiveSessionTransition { rotateUnlocked(database, attachments, currentPassword, newPassword) }
+            } finally {
+                if (attachments != null) withContext(NonCancellable) {
+                    // The durable DB reference set identifies orphan objects after either commit or rollback.
+                    runCatching { attachments.reclaimRotationObjects() }
+                }
+            }
+        }
+        if (attachments == null) rotate() else attachments.withStableAttachments(rotate)
+    }
+
+    private suspend fun rotateUnlocked(
+        database: VaultDatabase,
+        attachments: AttachmentRepositoryImpl?,
+        currentPassword: SensitiveText,
+        newPassword: SensitiveText,
+    ): Long {
+        val oldVek = currentVek ?: throw VaultSessionLockedException()
+        check(_sessionState.value is VaultSessionState.Unlocked)
+        val lockGeneration = lockIntents.snapshotGeneration()
+        val metadata = requireNotNull(vaultMetadataDao.get())
+        validateMetadataForUnlock(metadata)
+        require(authenticateCurrentPassword(metadata, currentPassword, oldVek))
+        val generation = verifyVaultKey(metadata, oldVek)
+        check(generation < Long.MAX_VALUE)
+        val newVek = keyHierarchy.generateVEK().getOrThrow()
+        val caller = currentCoroutineContext()
+        try {
+            check(!cryptoEngine.constantTimeEquals(oldVek, newVek))
+            val params = Argon2Parameters(metadata.argon2OpsLimit, metadata.argon2MemLimit)
+            val updated = prepareReplacement(metadata, newPassword, newVek, params, generation + 1)
+            try {
+                verifyReplacement(updated, newPassword, newVek, generation + 1)
+                withContext(NonCancellable) {
+                    database.useWriterConnection { connection ->
+                        connection.immediateTransaction {
+                            check(database.vaultMetadataDao().get() == metadata)
+                            VaultRecordRekey(database, cryptoEngine, oldVek, newVek, metadata.vaultId)
+                                .run(attachments) {
+                                    caller.ensureActive()
+                                    lockIntents.verify(lockGeneration)
+                                }
+                            database.vaultMetadataDao().update(updated)
+                            BackupGenerationAnchor(database).advance(metadata.vaultId)
+                            caller.ensureActive()
+                            lockIntents.verify(lockGeneration)
+                        }
+                    }
+                    currentVek = null
+                    credentialSessionData = null
+                    _sessionState.value = VaultSessionState.Locked()
+                    cryptoEngine.secureWipe(oldVek)
+                }
+            } finally {
+                updated.clearCryptoMaterial()
+            }
+            return generation + 1
+        } finally {
+            cryptoEngine.secureWipe(newVek)
+        }
+    }
+
+    private suspend fun verifyReplacement(
+        updated: VaultMetadataEntity,
+        password: SensitiveText,
+        newVek: ByteArray,
+        generation: Long,
+    ) {
+        val unwrapped = unwrapVaultKey(updated, password)
+        try {
+            check(cryptoEngine.constantTimeEquals(unwrapped, newVek))
+            check(verifyVaultKey(updated, unwrapped) == generation)
+        } finally {
+            cryptoEngine.secureWipe(unwrapped)
+        }
+    }
+
+    private suspend fun prepareReplacement(
+        metadata: VaultMetadataEntity,
+        newPassword: SensitiveText,
+        targetVek: ByteArray,
+        params: Argon2Parameters,
+        generation: Long,
+    ): VaultMetadataEntity {
         var newPasswordBytes: ByteArray? = null
-        var candidateVek: ByteArray? = null
         var newDerived: DerivedKey? = null
         var verificationData: ByteArray? = null
         var newSalt: ByteArray? = null
         var wrappedVek: WrappedKey? = null
         var encryptedVerification: EncryptedData? = null
         try {
-            val metadata = vaultMetadataDao.get()
-                ?: throw IllegalStateException("Vault metadata not found")
-            validateMetadataForUnlock(metadata)
-            candidateVek = unwrapVaultKey(metadata, currentPassword)
-            if (!cryptoEngine.constantTimeEquals(candidateVek, activeVek)) {
-                throw IllegalArgumentException("Current password incorrect")
-            }
-
-            val params = replacementParameters(metadata, requested, confirmDowngrade)
             newSalt = cryptoEngine.generateRandom(ARGON2_SALT_BYTES).getOrThrow()
             newPasswordBytes = newPassword.toUtf8ByteArray()
             newDerived = cryptoEngine.deriveKey(
-                newPasswordBytes,
-                newSalt,
-                params.opsLimit,
-                params.memLimit,
+                newPasswordBytes, newSalt, params.opsLimit, params.memLimit,
             ).getOrThrow()
-            val wrapped = keyHierarchy.wrapVEK(activeVek, newDerived.key).getOrThrow()
+            val wrapped = keyHierarchy.wrapVEK(targetVek, newDerived.key).getOrThrow()
             wrappedVek = wrapped
             verificationData = cryptoEngine.generateRandom(VERIFICATION_BYTES).getOrThrow()
+            if (generation > 0L) {
+                Buffer().writeLong(GENERATION_MAGIC).writeLong(generation).readByteArray().copyInto(verificationData)
+            }
             val verification = cryptoEngine.encrypt(
-                verificationData,
-                activeVek,
-                VERIFICATION_AAD.encodeToByteArray(),
+                verificationData, targetVek, VERIFICATION_AAD.encodeToByteArray(),
             ).getOrThrow()
             encryptedVerification = verification
-
-            // One SQL update is the commit point.  Existing metadata remains
-            // untouched if any cryptographic preparation above fails.
-            vaultMetadataDao.updateEncryptionParameters(
-                salt = newSalt,
-                opsLimit = params.opsLimit,
-                memLimit = params.memLimit,
-                parallelism = SUPPORTED_ARGON2_PARALLELISM,
-                wrappedVek = wrapped.ciphertext,
-                vekNonce = wrapped.nonce,
-                verificationRecord = CryptoEnvelope.encode(verification),
-                verificationNonce = verification.nonce,
+            return metadata.copy(
+                argon2Salt = newSalt.copyOf(),
+                argon2OpsLimit = params.opsLimit,
+                argon2MemLimit = params.memLimit,
+                wrappedVek = wrapped.ciphertext.copyOf(),
+                vekNonce = wrapped.nonce.copyOf(),
+                encryptedVerificationRecord = CryptoEnvelope.encode(verification),
+                verificationNonce = verification.nonce.copyOf(),
                 lastAccessedAt = Clock.System.now().toEpochMilliseconds(),
             )
         } finally {
-            newPasswordBytes?.let { cryptoEngine.secureWipe(it) }
-            candidateVek?.let { cryptoEngine.secureWipe(it) }
+            newPasswordBytes?.let(cryptoEngine::secureWipe)
             newDerived?.clear()
-            verificationData?.let { cryptoEngine.secureWipe(it) }
-            newSalt?.let { cryptoEngine.secureWipe(it) }
+            verificationData?.let(cryptoEngine::secureWipe)
+            newSalt?.let(cryptoEngine::secureWipe)
             wrappedVek?.clear()
             encryptedVerification?.clear()
         }
@@ -727,7 +880,7 @@ class VaultRepositoryImpl(
         }
     }
 
-    private suspend fun verifyVaultKey(metadata: VaultMetadataEntity, vaultKey: ByteArray) {
+    private suspend fun verifyVaultKey(metadata: VaultMetadataEntity, vaultKey: ByteArray): Long {
         var verificationPlaintext: ByteArray? = null
         try {
             verificationPlaintext = cryptoEngine.decrypt(
@@ -739,6 +892,8 @@ class VaultRepositoryImpl(
             if (verificationPlaintext.size != VERIFICATION_BYTES) {
                 throw InvalidVerificationPlaintextException()
             }
+            val generation = Buffer().write(verificationPlaintext, 0, 2 * Long.SIZE_BYTES)
+            return if (generation.readLong() == GENERATION_MAGIC) generation.readLong().coerceAtLeast(0L) else 0L
         } finally {
             verificationPlaintext?.let { cryptoEngine.secureWipe(it) }
         }

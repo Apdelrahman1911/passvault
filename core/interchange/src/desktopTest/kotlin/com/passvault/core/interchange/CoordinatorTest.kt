@@ -3,6 +3,8 @@ package com.passvault.core.interchange
 import com.passvault.core.interchange.model.ConflictResolutionPolicy
 import com.passvault.core.interchange.model.ImportPlan
 import com.passvault.core.interchange.model.ImportResult
+import com.passvault.core.interchange.model.InterchangeAttachment
+import com.passvault.core.interchange.model.InterchangeCustomField
 import com.passvault.core.interchange.model.InterchangeFolder
 import com.passvault.core.interchange.model.InterchangeItem
 import kotlin.test.Test
@@ -22,6 +24,33 @@ class CoordinatorTest {
         assertEquals(ImportResult(0, 2, 0), coordinator.commit(plan, ConflictResolutionPolicy.OVERWRITE))
         assertEquals(ImportResult(2, 0, 0), coordinator.commit(plan, ConflictResolutionPolicy.KEEP_BOTH))
         assertFailsWith<IllegalArgumentException> { coordinator.commit(plan, ConflictResolutionPolicy.OVERWRITE) }
+    }
+
+    @Test
+    fun mappedCsvPreservesMetadataBetweenPreviewAndCommit() {
+        val store = TestStore()
+        val coordinator = ImportCoordinator(store)
+        val names = listOf("title", "folderPath", "tags", "totp", "expiresAt", "attachments", "customFields")
+        val mapping = CsvFieldMapping(names.withIndex().associate { it.value to it.index }, delimiter = ';')
+        val fields = listOf(
+            "fixture", "team/accounts", "one,two", "otpauth://fixture", "123",
+            """[{"name":"fixture.txt","contentBase64":"YQ=="}]""",
+            """[{"name":"token","value":"fixture","hidden":true}]""",
+        )
+        val row = fields.joinToString(";") { value -> "\"" + value.replace("\"", "\"\"") + "\"" }
+        val source = "a;b;c;d;e;f;g\r\n$row\r\n".encodeToByteArray()
+        val plan = InterchangeImporter.parse(source, mapping = mapping)
+        assertEquals(1, coordinator.dryRun(plan).folderCount)
+        assertEquals(0, store.transactions)
+        coordinator.commit(plan)
+        val item = store.snapshot().single().item
+        assertEquals(plan.items.single(), item)
+        assertEquals("team/accounts", item.folderPath)
+        assertEquals(listOf("one", "two"), item.tags)
+        assertEquals("otpauth://fixture", item.totp)
+        assertEquals(123L, item.expiresAt)
+        assertEquals(listOf(InterchangeAttachment("fixture.txt", "YQ==")), item.attachments)
+        assertEquals(listOf(InterchangeCustomField("token", "fixture", true)), item.customFields)
     }
 
     @Test

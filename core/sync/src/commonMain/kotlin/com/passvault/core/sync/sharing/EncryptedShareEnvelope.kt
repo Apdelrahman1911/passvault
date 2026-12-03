@@ -27,15 +27,18 @@ class EncryptedShareEnvelope(val header: ShareHeader, val ciphertext: String, va
 class ItemSharing(private val crypto: CryptoEngine, private val identity: DeviceIdentity,
     private val ephemeral: () -> AgreementKey) {
     suspend fun seal(fields: Fields, selected: Set<String>, recipient: ByteArray,
-        expiresAt: Long?): EncryptedShareEnvelope {
+        expiresAt: Long?, verifyRecipient: (ByteArray) -> Boolean = { true }): EncryptedShareEnvelope {
+        val recipientKey = recipient.copyOf()
+        require(verifyRecipient(recipientKey.copyOf()))
+        require(expiresAt == null || expiresAt > 0)
         require(selected.isNotEmpty() && fields.keys.containsAll(selected))
         val ephemeralKey = ephemeral()
-        val header = ShareHeader(1, identity.deviceId, recipient.digest(),
+        val header = ShareHeader(1, identity.deviceId, recipientKey.digest(),
             ephemeralKey.publicKey.toByteString().base64(),
             crypto.generateRandom(32).getOrThrow().toByteString().hex(), expiresAt,
             requireNotNull(identity.fingerprint(identity.deviceId)))
         val aad = Json.encodeToString(header).encodeToByteArray()
-        val (wrap, blob) = shareKey(ephemeralKey, recipient, aad).useAndWipe { key ->
+        val (wrap, blob) = shareKey(ephemeralKey, recipientKey, aad).useAndWipe { key ->
             crypto.generateMasterKey().getOrThrow().useAndWipe { dek ->
                 Json.encodeToString(fields.filterKeys { it in selected }).encodeToByteArray().useAndWipe { plain ->
                     sealBytes(dek, key, aad) to sealBytes(plain, dek, aad)
@@ -46,13 +49,29 @@ class ItemSharing(private val crypto: CryptoEngine, private val identity: Device
             identity.sign(transcript(aad, wrap, blob)).toByteString().base64(), wrap.toByteString().base64())
     }
 
+    /** User shares require expiry and a durable receipt store. Membership grants use the lower-level API. */
+    suspend fun open(
+        envelope: EncryptedShareEnvelope,
+        recipient: AgreementKey,
+        now: Long,
+        authorized: (ShareHeader) -> Boolean,
+        store: ShareConsumptionStore,
+    ): Fields {
+        require(envelope.header.expiresAt != null)
+        return open(envelope, recipient, now, authorized, store::consume)
+    }
+
     /** consume atomically records the receipt in durable local storage only if still unused and authorized. */
     suspend fun open(envelope: EncryptedShareEnvelope, recipient: AgreementKey, now: Long,
         authorized: (ShareHeader) -> Boolean, consume: (ShareHeader) -> Boolean): Fields {
         val head = envelope.header
         require(head.version == 1 && head.recipient == recipient.publicKey.digest() && authorized(head))
         require(head.senderFingerprint == identity.fingerprint(head.sender))
-        require(head.expiresAt == null || now < head.expiresAt)
+        require(now >= 0 && (head.expiresAt == null || now < head.expiresAt))
+        require(head.receipt.matches(Regex("[0-9a-f]{64}")))
+        require(envelope.ciphertext.length <= 8 * 1024 * 1024)
+        require(envelope.signature.length <= 256 && envelope.wrappedKey.length <= 256)
+        require(head.ephemeral.length <= 256)
         val aad = Json.encodeToString(head).encodeToByteArray()
         val blob = requireNotNull(envelope.ciphertext.decodeBase64()).toByteArray()
         val signature = requireNotNull(envelope.signature.decodeBase64()).toByteArray()

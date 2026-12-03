@@ -2,6 +2,7 @@ package com.passvault.android.autofill
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.os.SystemClock
 import android.service.autofill.Dataset
 import android.service.autofill.FillResponse
@@ -10,6 +11,7 @@ import android.view.autofill.AutofillValue
 import android.widget.EditText
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
+import com.passvault.android.R
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.provider.ProviderContext
@@ -24,7 +26,7 @@ import java.util.UUID
 internal class AndroidAutofillVault(
     private val port: ProviderPort,
     private val vault: VaultRepository,
-    private val packageName: String,
+    private val app: Context,
     private val pins: Set<InstalledCaller>,
     private val generator: com.passvault.core.crypto.PasswordGenerator,
 ) : AutofillVault {
@@ -33,6 +35,7 @@ internal class AndroidAutofillVault(
     ) {
         override fun toString() = "Bound([redacted])"
     }
+    private val appName get() = app.getString(R.string.app_name)
     private val selections = OneUseRequests<Bound>(SystemClock::elapsedRealtime)
 
     override fun verify(caller: InstalledCaller, form: ParsedForm): AndroidFillTarget? =
@@ -44,18 +47,19 @@ internal class AndroidAutofillVault(
         val fields = form.fields.keys.mapNotNull(mapping::get).toSet()
         val choices = mutableListOf<FillChoice>()
         if (FieldRole.NEW_PASSWORD in form.fields) {
-            choices.add(FillChoice("Generate password", "PassVault", selections.issue(Bound(context, null, form))))
+            choices.add(FillChoice(app.getString(R.string.provider_generate_password), appName,
+                selections.issue(Bound(context, null, form))))
         }
         if (fields.isNotEmpty()) {
             port.candidates(context, fields).take(20 - choices.size).mapTo(choices) {
-                FillChoice(it.maskedUser, "PassVault", selections.issue(Bound(context, it.handle, form)))
+                FillChoice(it.maskedUser, appName, selections.issue(Bound(context, it.handle, form)))
             }
         }
         return FillSelection(session, choices)
     }
 
     override suspend fun unlock(activity: Activity, target: AndroidFillTarget, form: ParsedForm): FillResponse? {
-        val password = promptVaultPassword(activity, "Unlock PassVault") ?: return null
+        val password = promptVaultPassword(activity, activity.getString(R.string.provider_unlock)) ?: return null
         val unlocked = try { vault.unlock(password).isSuccess } finally { password.clear() }
         return if (unlocked) selectUnlocked(activity, target, form) else null
     }
@@ -81,8 +85,8 @@ internal class AndroidAutofillVault(
         val bound = redeem(target, session, handle)
         require(bound.form == form)
         val fields = form.fields.keys.mapNotNull(mapping::get).toSet()
-        val view = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
-            setTextViewText(android.R.id.text1, "PassVault")
+        val view = RemoteViews(app.packageName, android.R.layout.simple_list_item_1).apply {
+            setTextViewText(android.R.id.text1, appName)
         }
         val token = bound.handle
         if (token == null) {
@@ -107,9 +111,10 @@ internal class AndroidAutofillVault(
         val selection = selected?.let { redeem(target, session, it).also { bound -> require(bound.form == form) } }
         val context = selection?.context ?: target.context(session)
         val preview = port.propose(context, username ?: CharArray(0), password, selection?.handle) ?: return null
-        val operation = if (selected == null) "Create" else "Update"
+        val operation = if (selected == null) R.string.provider_create_account else R.string.provider_update_account
         val user = username?.concatToString().orEmpty()
-        return FillChoice("$operation $user", "PassVault", selections.issue(Bound(context, preview, form)))
+        return FillChoice(app.getString(operation, isolateProviderLabel(user)), appName,
+            selections.issue(Bound(context, preview, form)))
     }
 
     override suspend fun session() = port.session()
@@ -135,8 +140,13 @@ internal class AndroidAutofillVault(
     private suspend fun choose(
         activity: Activity, target: AndroidFillTarget, choices: List<FillChoice>,
     ): FillChoice? = suspendCancellableCoroutine { continuation ->
-        val labels = choices.map { "${it.maskedAccount} · ${it.vaultName}" }.toTypedArray()
-        val dialog = AlertDialog.Builder(activity).setTitle(target.webOrigin ?: target.caller.packageName)
+        val labels = choices.map {
+            activity.getString(R.string.provider_fill_choice, isolateProviderLabel(it.maskedAccount), it.vaultName)
+        }.toTypedArray()
+        val title = activity.getString(
+            R.string.provider_fill_target, isolateProviderLabel(target.webOrigin ?: target.caller.packageName),
+        )
+        val dialog = AlertDialog.Builder(activity).setTitle(title)
             .setItems(labels) { _, index -> continuation.resume(choices[index]) }
             .setOnCancelListener { continuation.resume(null) }.show()
         continuation.invokeOnCancellation { activity.runOnUiThread { dialog.dismiss() } }
@@ -156,6 +166,8 @@ internal suspend fun promptVaultPassword(
 ): SensitiveText? = suspendCancellableCoroutine { result ->
     val input = EditText(activity).apply {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        hint = activity.getString(R.string.provider_master_password)
+        contentDescription = hint
         isSaveEnabled = false
         importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
     }
@@ -164,7 +176,17 @@ internal suspend fun promptVaultPassword(
             val chars = CharArray(input.length()) { input.text[it] }
             input.text.clear()
             try { result.resume(SensitiveText.from(chars)) } finally { chars.fill('\u0000') }
-        }.setOnCancelListener { input.text.clear(); result.resume(null) }.show()
+        }.setNegativeButton(android.R.string.cancel) { _, _ -> input.text.clear(); result.resume(null) }
+        .setOnCancelListener { input.text.clear(); result.resume(null) }.show()
     result.invokeOnCancellation { activity.runOnUiThread { input.text.clear(); dialog.dismiss() } }
 }
 
+
+/** Isolate each substitution and discard bidi controls that could escape the isolation. */
+internal fun isolateProviderLabel(value: String): String =
+    value.filterNot { it in bidiControls }.let { "\u2068$it\u2069" }
+
+private val bidiControls = setOf(
+    '\u061c', '\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+    '\u2066', '\u2067', '\u2068', '\u2069',
+)

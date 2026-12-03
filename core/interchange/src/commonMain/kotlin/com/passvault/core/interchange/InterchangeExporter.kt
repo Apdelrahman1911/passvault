@@ -1,8 +1,11 @@
 package com.passvault.core.interchange
 
+import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.interchange.model.InterchangeFormat
 import com.passvault.core.interchange.model.InterchangeItem
 import com.passvault.core.interchange.model.InterchangeItemType
+import com.passvault.core.interchange.model.InterchangeWarning
+import com.passvault.core.interchange.model.Sensitive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -14,28 +17,158 @@ internal expect fun exportDenied(message: String): Nothing
 
 data class PlaintextExportAuthorization(val acknowledgedRisk: Boolean, val reauthenticated: Boolean)
 
+class InterchangeExport(val bytes: ByteArray, val warnings: List<InterchangeWarning>) : Sensitive()
+
 object InterchangeExporter {
     fun export(
         items: List<InterchangeItem>,
         format: InterchangeFormat,
         authorization: PlaintextExportAuthorization? = null,
         neutralizeFormulas: Boolean = true,
-    ): ByteArray {
+    ): ByteArray = exportWithWarnings(items, format, authorization, neutralizeFormulas).bytes
+
+    fun preview(items: List<InterchangeItem>, format: InterchangeFormat): List<InterchangeWarning> =
+        items.flatMapIndexed { ordinal, item ->
+            when {
+                !supports(format, item) -> listOf(InterchangeWarning(exclusionCode(format), ordinal = ordinal))
+                else -> lossCodes(item, format).map { InterchangeWarning(it, ordinal = ordinal) }
+            }
+        }
+
+    fun exportWithWarnings(
+        items: List<InterchangeItem>,
+        format: InterchangeFormat,
+        authorization: PlaintextExportAuthorization? = null,
+        neutralizeFormulas: Boolean = true,
+    ): InterchangeExport {
         if (authorization?.acknowledgedRisk != true || !authorization.reauthenticated) {
             exportDenied("Plaintext export requires risk acknowledgement and reauthentication")
         }
-        return when (format) {
-            InterchangeFormat.GENERIC_JSON -> Json.encodeToString(items)
-            InterchangeFormat.GENERIC_CSV -> exportCsv(items, neutralizeFormulas)
+        val supported = items.filter { supports(format, it) }
+        val text = when (format) {
+            InterchangeFormat.GENERIC_JSON -> Json.encodeToString(supported)
+            InterchangeFormat.PASSVAULT_JSON -> buildJsonObject {
+                put("format", "PassVaultInterchange")
+                put("version", 1)
+                put("items", JsonArray(supported.map { Json.encodeToJsonElement(InterchangeItem.serializer(), it) }))
+            }.toString()
+            InterchangeFormat.GENERIC_CSV -> exportCsv(supported, neutralizeFormulas)
             InterchangeFormat.BITWARDEN_CSV, InterchangeFormat.KEEPASS_CSV, InterchangeFormat.GOOGLE_CSV,
             InterchangeFormat.APPLE_CSV, InterchangeFormat.ONEPASSWORD_CSV ->
-                vendorCsv(items, format, neutralizeFormulas)
-            InterchangeFormat.BITWARDEN_JSON -> exportBitwarden(items).toString()
-            InterchangeFormat.KEEPASS_XML -> exportKeePass(items)
-            else -> error("Unsupported export format")
-        }.encodeToByteArray()
+                vendorCsv(supported, format, neutralizeFormulas)
+            InterchangeFormat.BITWARDEN_JSON -> exportBitwarden(supported).toString()
+            InterchangeFormat.KEEPASS_XML -> exportKeePass(supported)
+            InterchangeFormat.ONEPASSWORD_1PUX -> {
+                return InterchangeExport(exportOnePassword(supported), preview(items, format))
+            }
+            else -> error("Use a format-specific encrypted export")
+        }
+        return InterchangeExport(text.encodeToByteArray(), preview(items, format))
+    }
+
+    suspend fun exportEncryptedCsv(
+        items: List<InterchangeItem>,
+        password: ByteArray,
+        crypto: CryptoEngine,
+        reauthenticated: Boolean,
+    ): ByteArray {
+        if (!reauthenticated) exportDenied("Encrypted export requires reauthentication")
+        val plain = exportCsv(items, true).encodeToByteArray()
+        return try {
+            EncryptedCsv.seal(plain, password, crypto)
+        } finally {
+            crypto.secureWipe(plain)
+        }
+    }
+
+    suspend fun exportKeePassKdbx(
+        items: List<InterchangeItem>,
+        password: ByteArray,
+        crypto: CryptoEngine,
+        reauthenticated: Boolean,
+    ): InterchangeExport {
+        if (!reauthenticated) exportDenied("Encrypted export requires reauthentication")
+        val format = InterchangeFormat.KEEPASS_KDBX
+        val plain = exportKeePass(items.filter { supports(format, it) }, database = true).encodeToByteArray()
+        return try {
+            InterchangeExport(sealKdbx(plain, password, crypto), preview(items, format))
+        } finally {
+            crypto.secureWipe(plain)
+        }
     }
 }
+
+private fun supports(format: InterchangeFormat, item: InterchangeItem): Boolean = when (format) {
+    InterchangeFormat.BITWARDEN_JSON -> bitwardenTypes.indexOf(item.type) > 0
+    InterchangeFormat.BITWARDEN_CSV -> item.type in setOf(InterchangeItemType.Login, InterchangeItemType.SecureNote)
+    InterchangeFormat.KEEPASS_CSV, InterchangeFormat.GOOGLE_CSV, InterchangeFormat.APPLE_CSV,
+    InterchangeFormat.ONEPASSWORD_CSV -> item.type == InterchangeItemType.Login
+    InterchangeFormat.ONEPASSWORD_1PUX -> categories.containsValue(item.type)
+    InterchangeFormat.KEEPASS_XML, InterchangeFormat.KEEPASS_KDBX -> item.xmlSafe()
+    else -> true
+}
+
+private fun exclusionCode(format: InterchangeFormat) = when (format) {
+    InterchangeFormat.KEEPASS_XML, InterchangeFormat.KEEPASS_KDBX -> "ITEM_INVALID_XML_TEXT"
+    else -> "ITEM_TYPE_EXCLUDED"
+}
+
+private fun InterchangeItem.xmlSafe() = (listOfNotNull(title, username, password, notes, folder, totp) +
+    urls + customFields.flatMap { listOf(it.name, it.value) }).none { value ->
+    value.any { it < ' ' && it !in "\t\r\n" || it == '\uFFFE' || it == '\uFFFF' }
+}
+
+private fun lossCodes(item: InterchangeItem, format: InterchangeFormat): List<String> = when (format) {
+    InterchangeFormat.BITWARDEN_JSON -> bitwardenLosses(item)
+    InterchangeFormat.ONEPASSWORD_1PUX -> onePasswordLosses(item)
+    InterchangeFormat.KEEPASS_KDBX, InterchangeFormat.KEEPASS_XML -> buildList {
+        if (item.type != InterchangeItemType.Login) add("TYPE_IN_PASSVAULT_EXTENSION")
+        if (item.attachments.isNotEmpty()) add("ATTACHMENTS_IN_PASSVAULT_EXTENSION")
+    }
+    InterchangeFormat.BITWARDEN_CSV, InterchangeFormat.KEEPASS_CSV, InterchangeFormat.GOOGLE_CSV,
+    InterchangeFormat.APPLE_CSV, InterchangeFormat.ONEPASSWORD_CSV -> csvLosses(item, format)
+    else -> emptyList()
+}
+
+private fun bitwardenLosses(item: InterchangeItem): List<String> = buildList {
+    if (item.type != InterchangeItemType.Login && item.hasLoginFields()) add("LOGIN_FIELDS_OMITTED")
+    if (item.tags.isNotEmpty()) add("TAGS_OMITTED")
+    if (item.attachments.isNotEmpty()) add("ATTACHMENTS_OMITTED")
+    if (item.expiresAt != null || item.metadata.isNotEmpty() || item.sourceFolderId != null) add("METADATA_OMITTED")
+}
+
+private fun onePasswordLosses(item: InterchangeItem): List<String> = buildList {
+    val document = item.documentAttachment()
+    val supportedDocuments = if (document == null) 0 else 1
+    if (item.attachments.size > supportedDocuments) add("ATTACHMENTS_OMITTED")
+    if (document?.mediaType != null) add("ATTACHMENT_MEDIA_TYPE_OMITTED")
+    if (item.folder != null || item.reprompt != null || item.vendorMetadata()) add("METADATA_OMITTED")
+}
+
+private fun csvLosses(item: InterchangeItem, format: InterchangeFormat): List<String> = buildList {
+    val bitwarden = format == InterchangeFormat.BITWARDEN_CSV
+    if (item.urls.size > 1 && !bitwarden) add("ADDITIONAL_URLS_OMITTED")
+    if (item.customFields.isNotEmpty()) {
+        add(if (bitwarden) "CUSTOM_FIELD_TYPES_OMITTED" else "CUSTOM_FIELDS_OMITTED")
+    }
+    if (item.totp != null && format == InterchangeFormat.GOOGLE_CSV) add("TOTP_OMITTED")
+    if (item.folder != null && !csvSupportsFolders(format)) add("FOLDER_OMITTED")
+    if (item.tags.isNotEmpty()) add("TAGS_OMITTED")
+    if (item.attachments.isNotEmpty()) add("ATTACHMENTS_OMITTED")
+    if (item.vendorMetadata() || item.csvFlagsOmitted(bitwarden)) add("METADATA_OMITTED")
+}
+
+private fun csvSupportsFolders(format: InterchangeFormat) =
+    format in setOf(InterchangeFormat.BITWARDEN_CSV, InterchangeFormat.KEEPASS_CSV)
+
+private fun InterchangeItem.csvFlagsOmitted(bitwarden: Boolean) = !bitwarden && (favorite || reprompt != null)
+
+private fun InterchangeItem.vendorMetadata() = listOf(
+    expiresAt != null, metadata.isNotEmpty(), card != null, identity != null,
+    sourceItemId != null, sourceFolderId != null, uriMatch.isNotEmpty(),
+).any { it }
+
+private fun InterchangeItem.hasLoginFields() = username != null || password != null || totp != null || urls.isNotEmpty()
 
 internal fun needsFormulaProtection(value: String): Boolean {
     val first = value.dropWhile { it <= ' ' }.firstOrNull()
@@ -72,10 +205,6 @@ private fun vendorCsv(items: List<InterchangeItem>, format: InterchangeFormat, n
     val headers = vendorHeaders(format)
     append(headers.joinToString(",")).append("\r\n")
     for (item in items) {
-        val bitwarden = format == InterchangeFormat.BITWARDEN_CSV
-        require(item.type == InterchangeItemType.Login || bitwarden && item.type == InterchangeItemType.SecureNote) {
-            "Item type cannot be represented in the selected CSV format"
-        }
         val values = headers.map { header -> vendorValue(item, header.lowercase()).orEmpty() }
         append(values.joinToString(",") { cell(if (neutralize && needsFormulaProtection(it)) "'" + it else it) })
         append("\r\n")
@@ -156,12 +285,14 @@ private fun xml(value: String) = value.replace("&", "&amp;").replace("<", "&lt;"
 
 internal const val PORTABLE_FIELDS = "PassVault.Interchange.v1"
 internal val portableKeys = setOf("type", "favorite", "card", "identity", "reprompt", "uriMatch",
-    "metadata", "sourceItemId", "sourceFolderId")
+    "metadata", "sourceItemId", "sourceFolderId", "folder", "tags", "expiresAt", "attachments")
 
 private fun extension(item: InterchangeItem): String {
     val record = Json.encodeToJsonElement(InterchangeItem.serializer(), item) as JsonObject
     val fields = buildJsonObject {
         record.filterKeys { it in portableKeys }.forEach { (key, value) -> put(key, value) }
+        put("folder", item.folder?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
+        put("sourceItemId", item.sourceItemId?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
         if (item.customFields.any { it.name in standardKeys }) put("customFields", record.getValue("customFields"))
         if (item.urls.size > 1) put("additionalUrls", JsonArray(item.urls.drop(1).map(::JsonPrimitive)))
     }
@@ -170,12 +301,15 @@ private fun extension(item: InterchangeItem): String {
         "</Value></Item></CustomData>"
 }
 
-private fun exportKeePass(items: List<InterchangeItem>) = buildString {
+private fun exportKeePass(items: List<InterchangeItem>, database: Boolean = false) = buildString {
     append("<KeePassFile><Meta/><Root>")
-    items.groupBy { it.folder }.forEach { (folder, entries) ->
+    if (database) append("<Group><Name>PassVault</Name><UUID>AAAAAAAAAAAAAAAAAAAAAQ==</UUID>")
+    items.groupBy { it.folder }.entries.forEachIndexed { groupIndex, (folder, entries) ->
         append("<Group><Name>").append(xml(folder.orEmpty())).append("</Name>")
-        entries.forEach { item ->
+        if (database) append("<UUID>").append(keePassId(0, groupIndex)).append("</UUID>")
+        entries.forEachIndexed { index, item ->
             append("<Entry>")
+            if (database) append("<UUID>").append(keePassId(groupIndex + 1, index)).append("</UUID>")
             fun field(name: String, value: String?, hidden: Boolean = false) {
                 val protection = if (hidden) " ProtectInMemory=\"True\"" else ""
                 if (value != null) append("<String><Key>").append(xml(name)).append("</Key><Value")
@@ -194,5 +328,10 @@ private fun exportKeePass(items: List<InterchangeItem>) = buildString {
         }
         append("</Group>")
     }
+    if (database) append("</Group>")
     append("</Root></KeePassFile>")
 }
+
+private fun keePassId(group: Int, entry: Int): String = kotlin.io.encoding.Base64.encode(
+    okio.Buffer().writeInt(1).writeInt(group).writeInt(entry).writeInt(0).readByteArray(),
+)

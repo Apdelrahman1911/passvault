@@ -12,7 +12,7 @@
             <button id="lang" lang="ar">العربية</button>
         </header>
         <main>
-            <p role="status" id="status"></p>
+            <p role="status" aria-live="polite" aria-atomic="true" id="status"></p>
             <section id="pair">
                 <button id="connect"></button>
                 <p id="words" dir="ltr"></p>
@@ -21,16 +21,25 @@
             <section id="vault" hidden>
                 <p id="origin" dir="ltr"></p>
                 <button id="refresh"></button
-                ><select id="switch"></select
-                ><input id="search" type="search" /><label
+                ><select id="switch"></select>
+                <label for="search" data-label="search">Search logins</label>
+                <input id="search" type="search" maxlength="256" dir="auto" /><label
                     ><input type="checkbox" id="fav" /><span data-label="favorites"></span
                 ></label>
                 <div id="items"></div>
+                <p id="noResults" data-label="noResults" hidden></p>
+                <div><button id="previous" disabled></button><button id="next" disabled></button></div>
+                <button id="passkeys" hidden></button>
+                <ul id="passkeyItems"></ul>
                 <article id="detail" hidden>
-                    <h2 id="title"></h2>
-                    <p id="user"></p>
-                    <button id="fill"></button><button id="copy"></button><button id="otp"></button
-                    ><button id="fillOtp"></button><output id="code" dir="ltr"></output>
+                    <h2 id="title" dir="auto"></h2>
+                    <p id="user" dir="auto"></p>
+                    <button id="fill"></button><button id="copy" aria-describedby="copyUnavailable"></button>
+                    <p id="copyUnavailable" data-label="copyUnavailable" hidden></p>
+                    <button id="otp"></button><button id="fillOtp"></button>
+                    <output id="code" aria-live="off"
+                        ><bdi id="otpValue" dir="ltr"></bdi><span id="otpTime"></span
+                    ></output>
                 </article>
             </section>
             <button id="lock" hidden></button>

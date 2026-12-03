@@ -1,6 +1,6 @@
 # Mobile widgets and shortcuts
 
-The Android home-screen widget exposes a lock-status badge and three verbs. The iOS widget and App Shortcuts expose only the verbs. Both launcher surfaces can outlive the app process. Treat labels and timelines as public, cached data.
+The Android home-screen widget exposes a lock-status badge and three verbs. The staged iOS widget and App Shortcuts expose only the verbs after Xcode integration. Both launcher surfaces can outlive the app process. Treat labels and timelines as public, cached data.
 
 ## Android
 

@@ -19,6 +19,8 @@ import com.passvault.core.domain.repository.CredentialRepository
 import com.passvault.core.domain.repository.FolderRepository
 import com.passvault.core.domain.repository.TagRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -32,8 +34,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
+
+data class VaultTypedSummary(
+    val summary: CredentialSummary.Decrypted,
+    val typedItemKind: String? = null,
+    val expiresAtEpochMs: Long? = null,
+)
 
 class VaultViewModel(
     private val credentialRepository: CredentialRepository,
@@ -41,6 +51,9 @@ class VaultViewModel(
     private val tagRepository: TagRepository,
     private val typedSummaries: suspend () -> List<CredentialSummary.Decrypted> = { emptyList() },
     private val updateTypedFavorite: suspend (CredentialId, Boolean) -> Boolean = { _, _ -> false },
+    private val filterDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val typedItems: (suspend () -> List<VaultTypedSummary>)? = null,
+    private val clock: Clock = Clock.System,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(VaultState(isLoading = true))
@@ -51,6 +64,7 @@ class VaultViewModel(
     private val loadMutex = Mutex()
     private val folderMutex = Mutex()
     private var loadJob: Job? = null
+    private var filterJob: Job? = null
     private var favoriteRevision = 0L
     private val favoriteTargets = mutableMapOf<CredentialId, Boolean>()
     private val favoriteJobs = mutableMapOf<CredentialId, Job>()
@@ -62,32 +76,32 @@ class VaultViewModel(
 
     private fun loadData() {
         loadJob?.cancel()
+        filterJob?.cancel()
         val favoriteRevisionAtStart = favoriteRevision
         loadJob = viewModelScope.launch {
             loadMutex.withLock {
-                _state.update {
-                    it.copy(
-                        isLoading = true,
-                        errorMessage = null,
-                        canRetryLoad = false,
-                    )
-                }
+                _state.update { it.copy(isLoading = true, errorMessage = null, canRetryLoad = false) }
                 try {
-                    val credentials = credentialRepository.getAllSummaries().getOrThrow() + typedSummaries()
+                    val legacy = credentialRepository.getAllSummaries().getOrThrow()
+                    val typed = typedItems?.invoke() ?: typedSummaries().map { VaultTypedSummary(it) }
+                    val credentials = legacy + typed.map(VaultTypedSummary::summary)
+                    val searchKeys = withContext(filterDispatcher) { credentials.searchKeys() }
+                    val metadata = typed.associateBy { it.summary.id }
                     currentCoroutineContext().ensureActive()
                     val folders = folderRepository.getAll().getOrThrow()
                     currentCoroutineContext().ensureActive()
                     val tags = tagRepository.getAll().getOrThrow()
                     currentCoroutineContext().ensureActive()
                     _state.update { current ->
-                        val loaded = current.copy(
+                        current.copy(
                             isLoading = false,
                             credentials = reconcileLoadedCredentials(
                                 loaded = credentials,
                                 current = current.credentials,
                                 favoriteRevisionAtStart = favoriteRevisionAtStart,
                             ),
-                            searchKeys = credentials.searchKeys(),
+                            searchKeys = searchKeys,
+                            typedItemMetadata = metadata,
                             folders = folders,
                             tags = tags,
                             selectedFolderId = current.selectedFolderId?.takeIf { selectedId ->
@@ -102,8 +116,8 @@ class VaultViewModel(
                             errorMessage = null,
                             canRetryLoad = false,
                         )
-                        loaded.copy(filteredCredentials = filterCredentials(loaded))
                     }
+                    refreshFilteredCredentials()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -195,7 +209,9 @@ class VaultViewModel(
             VaultEvent.OnDismissError -> {
                 _state.update { it.copy(errorMessage = null, canRetryLoad = false) }
             }
-            is VaultEvent.CategorySelected -> updateFilters { it.copy(category = event.type) }
+            is VaultEvent.CategorySelected -> updateFilters {
+                it.copy(category = event.type, typedItemKind = event.typedItemKind)
+            }
             is VaultEvent.OnFilterChanged -> {
                 updateFilters { it.copy(activeFilter = event.filter) }
             }
@@ -348,14 +364,14 @@ class VaultViewModel(
                     val result = folderRepository.delete(folder.id)
                     currentCoroutineContext().ensureActive()
                     result.onSuccess {
-                        _state.update { current ->
+                        updateFilters { current ->
                             current.copy(
                                 folders = current.folders.filterNot { it.id == folder.id },
                                 selectedFolderId = current.selectedFolderId
                                     .takeUnless { it == folder.id },
                                 folderPendingDeletion = null,
                                 isDeletingFolder = false,
-                            ).withFilteredCredentials()
+                            )
                         }
                         loadData()
                     }
@@ -385,7 +401,18 @@ class VaultViewModel(
     }
 
     private fun updateFilters(transform: (VaultState) -> VaultState) {
-        _state.update { current -> transform(current).withFilteredCredentials() }
+        _state.update(transform)
+        refreshFilteredCredentials()
+    }
+
+    private fun refreshFilteredCredentials() {
+        filterJob?.cancel()
+        val snapshot = _state.value
+        filterJob = viewModelScope.launch {
+            val filtered = withContext(filterDispatcher) { filterCredentials(snapshot, clock.now()) }
+            currentCoroutineContext().ensureActive()
+            _state.update { it.copy(filteredCredentials = filtered) }
+        }
     }
 
     private fun reconcileLoadedCredentials(
@@ -407,14 +434,14 @@ class VaultViewModel(
         val originalFavorite = credential.isFavorite
         val targetFavorite = !originalFavorite
         favoriteRevision++
-        _state.update { current ->
+        updateFilters { current ->
             current.copy(
                 credentials = current.credentials.map {
                     if (it.id == credentialId) it.copy(isFavorite = targetFavorite) else it
                 },
                 errorMessage = null,
                 canRetryLoad = false,
-            ).withFilteredCredentials()
+            )
         }
 
         favoriteTargets[credentialId] = targetFavorite
@@ -451,7 +478,7 @@ class VaultViewModel(
 
             if (favoriteTargets[credentialId] != targetFavorite) continue
             favoriteTargets.remove(credentialId)
-            _state.update { current ->
+            updateFilters { current ->
                 current.copy(
                     credentials = current.credentials.map { credential ->
                         if (credential.id == credentialId) {
@@ -466,7 +493,7 @@ class VaultViewModel(
                         uiText(Res.string.error_favorite_update)
                     },
                     canRetryLoad = if (succeeded) current.canRetryLoad else false,
-                ).withFilteredCredentials()
+                )
             }
             return
         }
@@ -474,6 +501,8 @@ class VaultViewModel(
 
     fun clearForLock() {
         loadJob?.cancel()
+        filterJob?.cancel()
+        filterJob = null
         favoriteJobs.values.forEach(Job::cancel)
         favoriteJobs.clear()
         favoriteTargets.clear()
@@ -505,7 +534,9 @@ class VaultViewModel(
         val folderError: UiText? = null,
         val folderPendingDeletion: Folder? = null,
         val isDeletingFolder: Boolean = false,
-        internal val searchKeys: Map<CredentialId, List<String>> = credentials.searchKeys(),
+        internal val searchKeys: Map<CredentialId, List<String>> = emptyMap(),
+        val typedItemKind: String? = null,
+        val typedItemMetadata: Map<CredentialId, VaultTypedSummary> = emptyMap(),
     ) {
         override fun toString() = "VaultState([REDACTED])"
 
@@ -527,7 +558,7 @@ class VaultViewModel(
         data class OnTagSelected(val tagId: String?) : VaultEvent
         data class OnCredentialClick(val credentialId: CredentialId) : VaultEvent
         data class OnCredentialFavoriteClick(val credentialId: CredentialId) : VaultEvent
-        data class CategorySelected(val type: CredentialType?) : VaultEvent
+        data class CategorySelected(val type: CredentialType?, val typedItemKind: String? = null) : VaultEvent
         data class OnFilterChanged(val filter: CredentialFilter) : VaultEvent
         data class OnSortChanged(val sortOrder: SortOrder) : VaultEvent
         data object OnAddCredentialClick : VaultEvent
@@ -562,11 +593,11 @@ class VaultViewModel(
     }
 
     enum class CredentialFilter {
-        ALL, FAVORITES, WEAK_PASSWORDS, DUPLICATES, EXPIRED
+        ALL, FAVORITES, WEAK_PASSWORDS, DUPLICATES, EXPIRED, OLD_PASSWORDS
     }
 
     enum class SortOrder {
-        NAME_ASC, NAME_DESC, LAST_USED, CREATED
+        NAME_ASC, NAME_DESC, LAST_USED, CREATED, LAST_MODIFIED
     }
 
 }
@@ -582,47 +613,65 @@ private fun folderNameError(name: String, folders: List<Folder>): UiText? = when
     else -> null
 }
 
-private fun filterCredentials(
+private suspend fun filterCredentials(
     state: VaultViewModel.VaultState,
+    now: Instant,
 ): List<CredentialSummary.Decrypted> {
+    val context = currentCoroutineContext()
     val query = state.searchQuery.takeIf(String::isNotBlank)?.lowercase()
-    val matchingText = state.credentials.filter { credential ->
-        (state.category == null || credential.type::class == state.category::class) &&
-            (query == null || state.searchKeys[credential.id].orEmpty().any { query in it })
+    val matched = state.credentials.filter { credential ->
+        context.ensureActive()
+        val metadata = state.typedItemMetadata[credential.id]
+        val categoryMatches = state.typedItemKind?.let { it == credential.itemKind(metadata) }
+            ?: (state.category == null || credential.type == state.category)
+        categoryMatches &&
+            (query == null || state.searchKeys[credential.id].orEmpty().any { query in it }) &&
+            (state.selectedFolderId == null || credential.folderId == state.selectedFolderId) &&
+            (state.selectedTagId == null || state.selectedTagId in credential.tagIds) &&
+            credential.matches(state.activeFilter, metadata, now)
     }
-    val matchingFolder = state.selectedFolderId?.let { folderId ->
-        matchingText.filter { it.folderId == folderId }
-    } ?: matchingText
-    val matchingTag = state.selectedTagId?.let { tagId ->
-        matchingFolder.filter { tagId in it.tagIds }
-    } ?: matchingFolder
-    return matchingTag
-        .matching(state.activeFilter)
-        .sorted(state.sortOrder, state.searchKeys)
+    return matched.sortedWith { first, second ->
+        context.ensureActive()
+        compareCredentials(first, second, state)
+    }
 }
 
-private fun List<CredentialSummary.Decrypted>.matching(
+internal fun CredentialSummary.Decrypted.itemKind(metadata: VaultTypedSummary?): String? =
+    metadata?.typedItemKind ?: (type as? CredentialType.Custom)?.id
+
+private fun CredentialSummary.Decrypted.matches(
     filter: VaultViewModel.CredentialFilter,
-): List<CredentialSummary.Decrypted> = when (filter) {
-    VaultViewModel.CredentialFilter.FAVORITES -> filter(CredentialSummary.Decrypted::isFavorite)
-    VaultViewModel.CredentialFilter.WEAK_PASSWORDS -> filter { it.passwordHealth.isWeak }
-    VaultViewModel.CredentialFilter.DUPLICATES -> filter { it.passwordHealth.isDuplicate }
-    VaultViewModel.CredentialFilter.EXPIRED -> filter { it.passwordHealth.isOld }
-    VaultViewModel.CredentialFilter.ALL -> this
+    metadata: VaultTypedSummary?,
+    now: Instant,
+): Boolean = when (filter) {
+    VaultViewModel.CredentialFilter.FAVORITES -> isFavorite
+    VaultViewModel.CredentialFilter.WEAK_PASSWORDS -> passwordHealth.isWeak
+    VaultViewModel.CredentialFilter.DUPLICATES -> passwordHealth.isDuplicate
+    VaultViewModel.CredentialFilter.OLD_PASSWORDS -> passwordHealth.isOld
+    VaultViewModel.CredentialFilter.EXPIRED ->
+        (metadata?.expiresAtEpochMs?.let(Instant::fromEpochMilliseconds) ?: expiresAt)?.let { it <= now } ?: false
+    VaultViewModel.CredentialFilter.ALL -> true
 }
 
-private fun List<CredentialSummary.Decrypted>.sorted(
-    order: VaultViewModel.SortOrder,
-    searchKeys: Map<CredentialId, List<String>>,
-): List<CredentialSummary.Decrypted> = when (order) {
-    VaultViewModel.SortOrder.NAME_ASC -> sortedBy { searchKeys.getValue(it.id).first() }
-    VaultViewModel.SortOrder.NAME_DESC -> sortedByDescending { searchKeys.getValue(it.id).first() }
-    VaultViewModel.SortOrder.LAST_USED -> sortedByDescending { it.lastUsedAt }
-    VaultViewModel.SortOrder.CREATED -> sortedByDescending { it.createdAt }
+private fun compareCredentials(
+    first: CredentialSummary.Decrypted,
+    second: CredentialSummary.Decrypted,
+    state: VaultViewModel.VaultState,
+): Int = when (state.sortOrder) {
+    VaultViewModel.SortOrder.NAME_ASC -> state.titleKey(first).compareTo(state.titleKey(second))
+    VaultViewModel.SortOrder.NAME_DESC -> state.titleKey(second).compareTo(state.titleKey(first))
+    VaultViewModel.SortOrder.LAST_USED -> compareValues(second.lastUsedAt, first.lastUsedAt)
+    VaultViewModel.SortOrder.CREATED -> second.createdAt.compareTo(first.createdAt)
+    VaultViewModel.SortOrder.LAST_MODIFIED -> second.updatedAt.compareTo(first.updatedAt)
 }
 
-private fun VaultViewModel.VaultState.withFilteredCredentials(): VaultViewModel.VaultState =
-    copy(filteredCredentials = filterCredentials(this))
+private fun VaultViewModel.VaultState.titleKey(credential: CredentialSummary.Decrypted): String =
+    searchKeys[credential.id]?.first() ?: credential.title.lowercase()
 
-private fun List<CredentialSummary.Decrypted>.searchKeys(): Map<CredentialId, List<String>> =
-    associate { it.id to listOfNotNull(it.title, it.displayUsername).map(String::lowercase) }
+private suspend fun List<CredentialSummary.Decrypted>.searchKeys(): Map<CredentialId, List<String>> {
+    val context = currentCoroutineContext()
+    return associate {
+        context.ensureActive()
+        it.id to listOfNotNull(it.title, it.displayUsername).map(String::lowercase)
+    }
+}

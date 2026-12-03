@@ -129,7 +129,7 @@ internal fun BackupImportContent(
         )
     }
 
-    RestoreConfirmationDialog(state.showRestoreConfirmation, onEvent)
+    RestoreConfirmationDialog(state, onEvent)
 }
 
 @Composable

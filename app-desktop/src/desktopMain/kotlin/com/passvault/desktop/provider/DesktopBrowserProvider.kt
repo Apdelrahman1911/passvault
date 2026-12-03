@@ -2,68 +2,94 @@ package com.passvault.desktop.provider
 
 import com.ionspin.kotlin.crypto.LibsodiumInitializer
 import com.passvault.core.crypto.PasswordGenerator
+import com.passvault.core.database.repository.VaultSessionManager
+import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.model.VaultSessionState
+import com.passvault.core.domain.provider.RevocationGenerationTracker
+import com.passvault.core.domain.repository.AppSettings
+import com.passvault.core.domain.repository.AppSettingsStore
 import com.passvault.core.domain.repository.VaultRepository
-import com.passvault.provider.ProviderPort
+import com.passvault.core.passkeys.EncryptedVaultPasskeyStore
+import com.passvault.core.security.ClipboardService
+import com.passvault.desktop.DesktopDialogText
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.awt.Window
-import java.nio.channels.Channels
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.Executors
-import java.util.concurrent.FutureTask
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.prefs.Preferences
-import javax.swing.JOptionPane
-import javax.swing.JTextArea
-import javax.swing.SwingUtilities
+import javax.swing.JTextField
 
 internal class DesktopBrowserProvider(
-    private val port: ProviderPort,
     private val vault: VaultRepository,
     private val generator: PasswordGenerator,
     private val sessions: DesktopBrokerSessions,
+    private val clipboard: ClipboardService,
+    private val settings: AppSettingsStore,
+    private val passkeyStore: () -> EncryptedVaultPasskeyStore,
+    private val verification: VaultSessionManager,
 ) {
     private val preferences = Preferences.userNodeForPackage(DesktopBrowserProvider::class.java)
     private val window = PairingWindow()
+    private val generations = RevocationGenerationTracker()
     @Volatile private var broker: DesktopProviderBroker? = null
     @Volatile private var registration: BrowserRegistration? = null
 
     fun configure(owner: Window) {
-        val family = JOptionPane.showInputDialog(
-            owner, "Browser", "Pair with PassVault", JOptionPane.PLAIN_MESSAGE,
-            null, arrayOf("firefox", "chrome", "edge", "safari"), "firefox",
-        ) as? String ?: return
-        val id = JOptionPane.showInputDialog(owner, "Installed extension ID", preferences.get("extensionId", ""))
-            ?.trim() ?: return
+        val text = DesktopDialogText()
+        val title = text.text("Pair with PassVault", "الاقتران مع باس فولت")
+        val families = listOf("firefox", "chrome", "edge", "safari")
+        val names = listOf("Firefox", "Chrome", "Edge", "Safari").map(text::identifier)
+        val browser = text.choose(owner, text.text("Browser", "المتصفح"), title, names) ?: return
+        val family = families[browser]
+        val field = JTextField(preferences.get("extensionId", ""), 30)
+        val label = text.label(text.text("Installed extension ID", "معرّف الإضافة المثبتة"))
+        if (!text.confirm(owner, arrayOf<Any>(label, field), title)) return
+        val id = field.text.trim()
         val valid = if (family in setOf("chrome", "edge")) id.matches(Regex("[a-p]{32}"))
             else id.matches(Regex("[a-zA-Z0-9@._-]{1,200}"))
         if (valid) {
             val selected = BrowserRegistration(family, id)
             preferences.put("family", family)
             preferences.put("extensionId", id)
-            broker?.revoke()
-            window.start(selected)
+            revoke()
             registration = selected
+            window.start(selected)
+        } else {
+            text.notice(owner, text.text("Invalid extension ID.", "معرّف الإضافة غير صالح."), title)
         }
     }
 
+    fun revoke() {
+        generations.revoke()
+        window.clear()
+        broker?.revoke()
+    }
+
     suspend fun listen(owner: Window) = withContext(Dispatchers.IO) {
+        val root = Path.of(System.getProperty("user.home"), ".passvault")
         val location = System.getenv("PASSVAULT_SOCKET_DIR")?.let(Path::of)
-            ?: Path.of(System.getProperty("user.home"), ".passvault", "native-messaging")
+            ?: com.passvault.desktop.security.createOrHardenPrivateDesktopDirectory(root).resolve("native-messaging")
         val timer = Executors.newSingleThreadScheduledExecutor()
         try {
             DesktopProviderBroker.bind(location).use { endpoint ->
                 broker = endpoint
                 coroutineScope {
-                    val observer = launch {
+                    val observer = launch(start = CoroutineStart.UNDISPATCHED) {
+                        var previous: VaultSessionState? = null
                         vault.getSessionState().collect {
-                            if (it !is VaultSessionState.Unlocked) endpoint.revoke()
+                            val replaced = previous is VaultSessionState.Unlocked && previous != it
+                            if (it !is VaultSessionState.Unlocked || replaced) revoke()
+                            previous = it
                         }
                     }
                     try {
@@ -79,48 +105,66 @@ internal class DesktopBrowserProvider(
         }
     }
 
-    private suspend fun accept(
-        endpoint: DesktopProviderBroker, owner: Window, timer: java.util.concurrent.ScheduledExecutorService,
-    ) {
-        val trust = NativeTrust(preferences, owner)
-        val requests = DesktopRequests(port, generator, { consent(owner, it) }) { prompt, labels ->
-            val task = FutureTask {
-                val entries = labels.mapIndexed { index, label -> "${index + 1}. $label" }
-                val selected = JOptionPane.showInputDialog(
-                    owner, JTextArea(prompt).apply { isEditable = false }, "PassVault",
-                    JOptionPane.QUESTION_MESSAGE, null, entries.toTypedArray(), entries.first(),
-                )
-                entries.indexOf(selected).takeIf { it >= 0 }
-            }
-            SwingUtilities.invokeAndWait(task)
-            task.get()
-        }
+    private suspend fun accept(endpoint: DesktopProviderBroker, owner: Window, timer: ScheduledExecutorService) {
         LibsodiumInitializer.initialize()
         while (true) {
             runInterruptible {
-                endpoint.serveOne { socket, _ ->
-                    runCatching {
-                        val profile = registration ?: savedRegistration()
-                        val binding = kotlinx.coroutines.runBlocking { checkNotNull(sessions.open()) }
-                        val channel = NativeConnection(profile, HostIdentity.load(), window, timer, trust)
-                        val expiry = timer.schedule({ socket.close() }, 1, TimeUnit.HOURS)
-                        try {
-                            channel.authenticate(socket).use { encrypted ->
-                                kotlinx.coroutines.runBlocking {
-                                    check(binding.isCurrent())
-                                    requests.serve(
-                                        Channels.newInputStream(socket), Channels.newOutputStream(socket),
-                                        encrypted, binding,
-                                    )
-                                }
-                            }
-                        } finally {
-                            expiry.cancel(false)
-                            port.revoke()
-                        }
-                    }
+                endpoint.serveOne { peer, _ ->
+                    runCatching { servePeer(peer, owner, timer) }
                 }
             }
+        }
+    }
+
+    private fun servePeer(peer: BrokerPeer, owner: Window, timer: ScheduledExecutorService) {
+        val profile = registration ?: savedRegistration()
+        BrowserInbox(peer).use { inbox ->
+            val binding = runBlocking { checkNotNull(sessions.open { inbox.isOpen }) }
+            binding.use {
+                val expiry = timer.schedule({ peer.close() }, 1, TimeUnit.HOURS)
+                try {
+                    val connected = { inbox.isOpen }
+                    val trust = NativeTrust(preferences, owner, connected)
+                    val channel = NativeConnection(profile, HostIdentity.load(), window, timer, trust)
+                    channel.authenticate(peer, inbox::read) { inbox.isOpen }.use { encrypted ->
+                        runBlocking {
+                            check(binding.isCurrent())
+                            requests(owner, binding, connected).serve(inbox::read, peer.output, encrypted, binding)
+                        }
+                    }
+                } finally {
+                    expiry.cancel(false)
+                }
+            }
+        }
+    }
+
+    private fun requests(
+        owner: Window, binding: DesktopBrokerSessions.Binding, connected: () -> Boolean,
+    ): DesktopRequests {
+        val authenticator = DesktopPasskeys(passkeyStore, generations)
+        return DesktopRequests(
+            generator, clipboard, {
+                settings.load().getOrDefault(AppSettings()).normalized().clipboardClearSeconds
+            },
+            approve = { prompt -> DesktopDialogText().confirm(owner, prompt, "PassVault", connected) },
+            select = { prompt, choices -> DesktopDialogText().choose(owner, prompt, "PassVault", choices, connected) },
+            passkeys = { vaultId -> authenticator.takeIf { binding.primaryId == vaultId } },
+            verify = { verifyPresence(owner, it, connected) },
+        )
+    }
+
+    private suspend fun verifyPresence(owner: Window, prompt: String, active: () -> Boolean): Boolean {
+        val text = DesktopDialogText()
+        val title = text.text("Verify passkey request", "التحقق من طلب مفتاح المرور")
+        val password = text.password(owner, prompt, title, active)
+            ?: return false
+        val secret = SensitiveText.from(password)
+        return try {
+            verification.matchesMasterPassword(secret)
+        } finally {
+            password.fill('\u0000')
+            secret.clear()
         }
     }
 
@@ -128,15 +172,22 @@ internal class DesktopBrowserProvider(
         requireNotNull(preferences.get("family", null)), requireNotNull(preferences.get("extensionId", null)),
     )
 
-    private class NativeTrust(private val prefs: Preferences, private val owner: Window) : BrowserTrust {
+    private class NativeTrust(
+        private val prefs: Preferences, private val owner: Window, private val connected: () -> Boolean,
+    ) : BrowserTrust {
         private fun key(registration: BrowserRegistration): String {
             val bytes = "${registration.family}/${registration.extensionId}".encodeToByteArray()
             return "pin." + Base64.getUrlEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
         }
 
         override fun currentPin(registration: BrowserRegistration): String? = prefs.get(key(registration), null)
-        override fun compare(registration: BrowserRegistration, words: String) =
-            consent(owner, "Do the words in ${registration.family} match?\n$words")
+
+        override fun compare(registration: BrowserRegistration, words: String): Boolean {
+            val text = DesktopDialogText()
+            val browser = text.identifier(registration.family)
+            val prompt = text.text("Do the words in $browser match?", "هل تتطابق الكلمات في $browser؟")
+            return text.confirm(owner, "$prompt\n${text.identifier(words)}", "PassVault", connected)
+        }
 
         @Synchronized
         override fun confirmPin(registration: BrowserRegistration, previous: String?, authenticated: String): Boolean {
@@ -144,18 +195,6 @@ internal class DesktopBrowserProvider(
             prefs.put(key(registration), authenticated)
             prefs.flush()
             return true
-        }
-    }
-
-    private companion object {
-        fun consent(owner: Window, message: String): Boolean {
-            val task = FutureTask {
-                val label = JTextArea(message).apply { isEditable = false }
-                val choice = JOptionPane.showConfirmDialog(owner, label, "PassVault", JOptionPane.YES_NO_OPTION)
-                choice == JOptionPane.YES_OPTION
-            }
-            SwingUtilities.invokeAndWait(task)
-            return task.get()
         }
     }
 }

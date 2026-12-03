@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import com.passvault.core.database.entity.PasswordHistoryRecordEntity
 
 /**
@@ -13,11 +14,17 @@ import com.passvault.core.database.entity.PasswordHistoryRecordEntity
  */
 @Dao
 interface PasswordHistoryDao {
+    @Query("DELETE FROM password_history_records WHERE credential_id = :credentialId")
+    suspend fun clear(credentialId: String)
+
     @Query(
         "SELECT credential_id AS credentialId, MAX(changed_at) AS changedAt FROM password_history_records " +
             "WHERE credential_id IN (:ids) GROUP BY credential_id",
     )
     suspend fun latestChanges(ids: List<String>): List<LatestPasswordChange>
+
+    @Update
+    suspend fun update(entity: PasswordHistoryRecordEntity): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: PasswordHistoryRecordEntity): Long

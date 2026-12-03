@@ -3,6 +3,7 @@ package com.passvault.core.database.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import com.passvault.core.database.entity.ItemHistoryEntity
 import com.passvault.core.database.entity.ItemStateEntity
 import com.passvault.core.database.entity.ItemTemplateEntity
@@ -28,8 +29,14 @@ interface ItemEnvelopeDao {
     )
     suspend fun trimRevisions(id: String, keep: Int)
 
-    @androidx.room.Update
+    @Update
     suspend fun update(state: ItemStateEntity): Int
+
+    @Update
+    suspend fun update(history: ItemHistoryEntity): Int
+
+    @Update
+    suspend fun update(template: ItemTemplateEntity): Int
 
     @Query("SELECT * FROM item_templates WHERE id = :id")
     suspend fun template(id: String): ItemTemplateEntity?
@@ -42,6 +49,9 @@ interface ItemEnvelopeDao {
 
     @Query("SELECT COUNT(*) FROM item_templates")
     suspend fun templateCount(): Int
+
+    @Query("SELECT * FROM item_state WHERE credential_id IN (:ids)")
+    suspend fun statesById(ids: List<String>): List<ItemStateEntity>
 
     @Query("SELECT * FROM item_state WHERE credential_id > :after ORDER BY credential_id LIMIT :limit")
     suspend fun states(after: String, limit: Int): List<ItemStateEntity>

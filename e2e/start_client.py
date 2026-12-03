@@ -10,12 +10,14 @@ def drive():
     # Import the exact same upstream revision as the server.
     sys.path.insert(0, str(Path(".ui-driver").resolve()))
     from agent import Client
-    from e2e.check_result import report
+    from e2e.check_result import Evidence, report
     from e2e.scenarios import exercise
 
     work = Path(os.environ["PV_WORK"])
     ignored = set(json.loads(os.environ["PV_OLD_SESSIONS"]))
-    completed = set()
+    evidence = Evidence(os.environ["PV_MODE"])
+    screenshots = work / "screenshots"
+    screenshots.mkdir(exist_ok=True)
     client = None
     status = 1
     diag = []
@@ -39,13 +41,15 @@ def drive():
         if client is None:
             raise TimeoutError("Timed out waiting for local ui-test-actions connection")
         if os.environ["PV_ROW"] == "ios":
-            # v4.5.4 can silently continue with AXe after an XCTest startup failure.
+            # The driver can silently continue with AXe after an XCTest startup failure.
             if b"UitaXCTestRunner started inside session on 127.0.0.1:" not in path.with_name("session.log").read_bytes():
                 raise RuntimeError("XCTest runner did not start")
-        exercise(client, completed, diag=diag)
+        exercise(client, evidence, screenshots, diag=diag)
         status = 0
     except Exception as exc:
-        diag.append(f"error={type(exc).__name__}: {str(exc)[:180]}")
+        if evidence.active is not None:
+            evidence.finish("fail")
+        diag.append(f"error={type(exc).__name__}")
         raise
     finally:
         try:
@@ -57,7 +61,9 @@ def drive():
             raise
         finally:
             (work / "diagnostic.txt").write_text("\n".join(diag[-20:]) + "\n", encoding="utf-8")
-            (work / "result.xml").write_bytes(report(os.environ["PV_MODE"], completed))
+            (work / "result.xml").write_bytes(report(evidence.results))
+            manifest = evidence.manifest(os.environ["GITHUB_SHA"], os.environ["PV_ROW"])
+            (work / "evidence.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             pending = work / "exit.tmp"
             pending.write_text(str(status))
             pending.replace(work / "exit")

@@ -1,6 +1,9 @@
 package com.passvault.android.di
 
 import android.content.Context
+import com.passvault.android.credentials.AndroidPasskeyPort
+import com.passvault.android.credentials.AndroidPasskeys
+import com.passvault.android.credentials.VaultAndroidPasskeyPort
 import kotlinx.coroutines.CoroutineScope
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.android.widget.PassVaultQuickWidgetProvider
@@ -23,6 +26,7 @@ import com.passvault.core.security.ScreenshotProtection
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
+import com.passvault.provider.ProviderPort
 import com.passvault.provider.providerModule
 import org.koin.dsl.module
 
@@ -40,7 +44,7 @@ val androidModule = module {
     if (android.os.Build.VERSION.SDK_INT >= 26) {
         single<com.passvault.android.autofill.AutofillVault> {
             com.passvault.android.autofill.AndroidAutofillVault(
-                get(), get(), androidContext().packageName,
+                get(), get(), androidContext(),
                 com.passvault.android.autofill.AndroidTargetVerifier.browserPins, get(),
             )
         }
@@ -48,11 +52,13 @@ val androidModule = module {
 
     if (android.os.Build.VERSION.SDK_INT >= 34) {
         single { com.passvault.android.credentials.CredentialUnlockWindow(androidContext(), get(), get()) }
+        single<AndroidPasskeyPort> {
+            val scope = this
+            VaultAndroidPasskeyPort(get<ProviderPort>()::session, get()) { scope.get() }
+        }
+        single { AndroidPasskeys(androidContext(), get(), get(), get()) }
         single<com.passvault.android.credentials.CredentialVault> {
-            val passkeys = getOrNull<com.passvault.android.credentials.AndroidPasskeyPort>()?.let {
-                com.passvault.android.credentials.AndroidPasskeys(androidContext(), get(), it)
-            }
-            com.passvault.android.credentials.PasswordCredentialVault(androidContext(), get(), passkeys)
+            com.passvault.android.credentials.PasswordCredentialVault(androidContext(), get(), get())
         }
     }
     single<ScreenOffObserver> { AndroidScreenOffObserver(androidContext()) }

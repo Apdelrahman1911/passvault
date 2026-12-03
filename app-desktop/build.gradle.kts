@@ -1069,6 +1069,7 @@ kotlin {
                 implementation(project(":shared"))
                 implementation(project(":core:designsystem"))
                 implementation(project(":core:devtools"))
+                implementation(project(":core:passkeys"))
                 implementation(compose.desktop.currentOs)
                 implementation(libs.compose.components.resources)
                 implementation(libs.koin.core)

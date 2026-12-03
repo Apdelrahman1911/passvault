@@ -4,8 +4,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -61,7 +60,11 @@ class EndpointConsent {
 }
 
 @Composable
-fun DeveloperToolsScreen(state: DeveloperState, actions: DeveloperActions?) {
+fun DeveloperToolsScreen(
+    state: DeveloperState,
+    actions: DeveloperActions?,
+    onOpenDevVaultProfiles: (() -> Unit)? = null,
+) {
     val consent = remember(actions) { EndpointConsent() }
     ToolStatus(Res.string.exp_ssh, state.sshActive)
     state.keys.forEach { (fingerprint, policy) ->
@@ -75,14 +78,17 @@ fun DeveloperToolsScreen(state: DeveloperState, actions: DeveloperActions?) {
     ToolStatus(Res.string.exp_git, state.helperConfigured)
     SetupCommand("git config --local credential.helper '!passvault-cli git-credential'")
     Endpoint.entries.forEach { endpoint ->
-        Text(stringResource(endpoint.title))
-        Switch(
+        SettingsToggleRow(
+            label = stringResource(endpoint.title),
             checked = endpoint in state.endpoints,
-            onCheckedChange = { if (it) consent.request(endpoint) else actions?.setEndpoint(endpoint, false) },
+            role = Role.Switch,
             enabled = actions != null,
             modifier = Modifier.testTag("dev." + endpoint.name),
-        )
+        ) {
+            if (it) consent.request(endpoint) else actions?.setEndpoint(endpoint, false)
+        }
     }
+    onOpenDevVaultProfiles?.let { Action(Res.string.settings_dev_vault_profiles, click = it) }
     if (actions == null) Text(stringResource(Res.string.exp_unavailable))
     consent.pending?.let { endpoint ->
         AlertDialog(
@@ -93,8 +99,14 @@ fun DeveloperToolsScreen(state: DeveloperState, actions: DeveloperActions?) {
                     Text(stringResource(Res.string.exp_disclosure))
                     GrantList(state.grants[endpoint].orEmpty())
                     ToolStatus(Res.string.exp_audit, state.auditActive)
-                    Checkbox(consent.acknowledged, consent::acknowledge, Modifier.testTag("dev.ack"))
-                    Text(stringResource(Res.string.exp_ack))
+                    SettingsToggleRow(
+                        label = stringResource(Res.string.exp_ack),
+                        checked = consent.acknowledged,
+                        role = Role.Checkbox,
+                        enabled = actions != null,
+                        modifier = Modifier.testTag("dev.ack"),
+                        onCheckedChange = consent::acknowledge,
+                    )
                 }
             },
             confirmButton = {

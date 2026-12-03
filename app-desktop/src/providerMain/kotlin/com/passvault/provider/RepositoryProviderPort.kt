@@ -1,28 +1,39 @@
 package com.passvault.provider
 
 import com.passvault.core.database.dao.CredentialDao
+import com.passvault.core.database.item.VaultItemRepository
+import com.passvault.core.domain.item.ItemPayload
+import com.passvault.core.domain.item.VaultItem
+import com.passvault.core.domain.item.VaultItemType
 import com.passvault.core.domain.model.Credential
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.CredentialType
 import com.passvault.core.domain.model.SensitiveText
+import com.passvault.core.domain.model.UrlValue
 import com.passvault.core.domain.model.VaultSessionState
 import com.passvault.core.domain.repository.CredentialRepository
-import com.passvault.core.domain.repository.CredentialTotpRepository
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.otp.TotpService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 internal class RepositoryProviderPort(
     private val vault: VaultRepository,
     private val credentials: CredentialRepository,
-    private val otpRecords: CredentialTotpRepository,
+    private val items: VaultItemRepository,
     private val totp: TotpService,
     private val dao: CredentialDao,
     private val writer: ProviderWriter,
@@ -30,11 +41,14 @@ internal class RepositoryProviderPort(
 ) : ProviderPort {
     private class Lease(
         val context: ProviderContext, val id: CredentialId, val version: RowVersion,
-        val fields: Set<RequestedField>, val pending: Credential? = null,
+        val fields: Set<RequestedField>, val pending: Credential? = null, val typedRevision: String? = null,
     ) {
         val issued = System.nanoTime()
     }
-    private val leases = mutableMapOf<String, Lease>()
+    private val leases = linkedMapOf<String, Lease>()
+    private val selectionKey = ByteArray(32).also(SecureRandom()::nextBytes).let {
+        SecretKeySpec(it, "HmacSHA256").also { _ -> it.fill(0) }
+    }
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -54,32 +68,116 @@ internal class RepositoryProviderPort(
     override suspend fun session() = (vault.getSessionState().first() as? VaultSessionState.Unlocked)?.sessionId?.value
     override suspend fun vaultId() = vault.getMetadata().getOrThrow().id.value
 
-    override suspend fun candidates(context: ProviderContext, fields: Set<RequestedField>): List<Candidate> {
-        check(session() == context.generation)
+    override suspend fun candidates(context: ProviderContext, fields: Set<RequestedField>): List<Candidate> =
+        page(context, fields, CandidateQuery()).items
+
+    override suspend fun page(
+        context: ProviderContext, fields: Set<RequestedField>, query: CandidateQuery,
+    ): CandidatePage {
+        require(query.limit in 1..50 && query.search.length <= 256)
+        checkCurrent(context)
         val found = mutableListOf<Candidate>()
-        for (summary in credentials.getAllSummaries().getOrThrow().sortedByDescending { it.isFavorite }) {
-            if (summary.type == CredentialType.Login) {
-                candidate(context, summary.id, fields)?.let(found::add)
+        var after = query.after
+        val next = loginIds(after).firstOrNull { entry ->
+            val candidate = candidate(context, entry, fields, query, found.size < query.limit)
+            if (candidate != null && found.size == query.limit) true else {
+                candidate?.let(found::add)
+                after = entry.cursor
+                false
             }
-            if (found.size == 20) break
         }
-        check(session() == context.generation)
-        return found
+        checkCurrent(context)
+        return CandidatePage(found, after.takeIf { next != null })
     }
 
+    private fun loginIds(after: String?) = flow {
+        val typedOnly = after?.startsWith("typed:") == true
+        if (!typedOnly) {
+            var cursor = after
+            do {
+                val rows = dao.loginPage(cursor, 32)
+                rows.forEach { emit(LoginEntry(CredentialId(it.id), typed = false)) }
+                cursor = rows.lastOrNull()?.id
+            } while (rows.size == 32)
+        }
+        var cursor = if (typedOnly) requireNotNull(after).removePrefix("typed:") else ""
+        do {
+            val page = items.listSummariesPage(cursor, 32)
+            page.items.filter { it.type == VaultItemType.LOGIN }.forEach { emit(LoginEntry(it.id, typed = true)) }
+            cursor = page.nextCursor ?: break
+        } while (true)
+    }
+
+    private class LoginEntry(val id: CredentialId, val typed: Boolean) {
+        val cursor = if (typed) "typed:${id.value}" else id.value
+    }
+
+    private class BrowserRecord(val record: Credential, val typedRevision: String? = null)
+
+    private suspend fun read(id: CredentialId, typed: Boolean): BrowserRecord? =
+        if (typed) items.get(id)?.let(::readTyped)
+        else credentials.getById(id).getOrThrow()?.let { BrowserRecord(it) }
+
+    private fun readTyped(item: VaultItem): BrowserRecord? {
+        val login = item.body as? ItemPayload.Login
+        if (login == null) {
+            item.clearSensitiveValues()
+            return null
+        }
+        val title = item.title.withExposed(CharArray::concatToString)
+        val urls = login.urls.map { UrlValue(it.withExposed(CharArray::concatToString)) }
+        item.title.clear()
+        login.urls.forEach(SensitiveText::clear)
+        val record = Credential(
+            item.id, CredentialType.Login, title, login.username, login.email, login.password, urls, item.notes,
+            emptyList(), emptyList(), emptyList(), item.fields, item.folder, item.tags, item.favorite,
+            emptyList(), emptyList(), Instant.fromEpochMilliseconds(item.createdAt),
+            Instant.fromEpochMilliseconds(item.updatedAt), null, totp = login.otp,
+        )
+        return BrowserRecord(record, item.revision)
+    }
+
+    private fun matches(record: Credential, context: ProviderContext, query: CandidateQuery): Boolean =
+        record.type == CredentialType.Login && context.target.matches(record) &&
+            (!query.favoritesOnly || record.isFavorite) &&
+            (record.title.contains(query.search, ignoreCase = true) ||
+                listOfNotNull(record.username, record.email).any { value ->
+                    value.withExposed { chars -> chars.concatToString().contains(query.search, ignoreCase = true) }
+                })
+
     private suspend fun candidate(
-        context: ProviderContext, id: CredentialId, fields: Set<RequestedField>,
+        context: ProviderContext, entry: LoginEntry, fields: Set<RequestedField>, query: CandidateQuery,
+        issueHandle: Boolean,
     ): Candidate? {
+        val id = entry.id
         val version = dao.version(id.value)
-        val record = credentials.getById(id).getOrThrow() ?: return null
+        val loaded = read(id, entry.typed) ?: return null
+        val record = loaded.record
         return try {
-            if (context.target.matches(record) && version == dao.version(id.value)) {
-                val token = issue(Lease(context, record.id, version, fields.toSet()))
-                Candidate(token, record.title, mask(record.username ?: record.email), record.isFavorite)
+            if (matches(record, context, query) && version == dao.version(id.value)) {
+                val lease = Lease(context, record.id, version, fields.toSet(), typedRevision = loaded.typedRevision)
+                val token = if (issueHandle) issue(lease) else ""
+                Candidate(
+                    token, record.title, mask(record.username ?: record.email), record.isFavorite,
+                    selectionId(context, id),
+                )
             } else null
         } finally {
             record.clearSensitiveValues()
         }
+    }
+
+    private fun selectionId(context: ProviderContext, id: CredentialId): String {
+        val identity = listOf(context.vault, context.target.value, context.selectionDocument, id.value)
+        val hash = Mac.getInstance("HmacSHA256").run {
+            init(selectionKey)
+            doFinal(identity.joinToString("\u0000").encodeToByteArray())
+        }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(hash)
+    }
+
+    private suspend fun checkCurrent(context: ProviderContext) {
+        check(session() == context.generation && (context.vault.isEmpty() || vaultId() == context.vault))
     }
 
     override suspend fun resolve(context: ProviderContext, handle: String, fields: Set<RequestedField>): Resolved {
@@ -88,47 +186,39 @@ internal class RepositoryProviderPort(
         val values = mutableMapOf<RequestedField, CharArray>()
         var success = false
         try {
-            val record = requireNotNull(credentials.getById(lease.id).getOrThrow())
-            try {
-                require(context.target.matches(record))
-                for (field in fields) {
-                    val secret = when (field) {
-                        RequestedField.USERNAME -> record.username
-                        RequestedField.EMAIL -> record.email
-                        RequestedField.PASSWORD -> record.password
-                        RequestedField.OTP -> null
-                    }
-                    secret?.expose()?.let { values[field] = it }
-                }
+            val loaded = requireNotNull(read(lease.id, lease.typedRevision != null))
+            val record = loaded.record
+            val code = try {
+                require(loaded.typedRevision == lease.typedRevision && context.target.matches(record))
+                for (field in fields) record.secret(field)?.expose()?.let { values[field] = it }
+                if (RequestedField.OTP in fields) {
+                    record.totp?.let { totp.generate(it, Clock.System.now()).getOrThrow() }
+                } else null
             } finally {
                 record.clearSensitiveValues()
             }
-            val code = if (RequestedField.OTP in fields) currentOtp(lease.id) else null
             code?.let { values[RequestedField.OTP] = it.value.toCharArray() }
             check(dao.version(lease.id.value) == lease.version && session() == context.generation)
-            val updateHandle = issue(Lease(context, lease.id, lease.version, emptySet()))
+            check(lease.typedRevision == null || currentTypedRevision(lease.id) == lease.typedRevision)
             success = true
-            return Resolved(values, code?.expiresAt?.toEpochMilliseconds(), updateHandle)
+            val update = issue(Lease(context, lease.id, lease.version, emptySet(), typedRevision = lease.typedRevision))
+            return Resolved(values, code?.expiresAt?.toEpochMilliseconds(), update)
         } finally {
             if (!success) values.values.forEach { it.fill('\u0000') }
         }
     }
 
-    private suspend fun currentOtp(id: CredentialId) = otpRecords.getCredentialsForTotpDisplay().getOrThrow().let {
-        val inputs = requireNotNull(it.take())
-        try {
-            inputs.singleOrNull { input -> input.id == id }?.let { input ->
-                totp.generate(input.configuration, Clock.System.now()).getOrThrow()
-            }
-        } finally {
-            inputs.forEach { input -> input.clear() }
-        }
+    private fun Credential.secret(field: RequestedField): SensitiveText? = when (field) {
+        RequestedField.USERNAME -> username
+        RequestedField.EMAIL -> email
+        RequestedField.PASSWORD -> password
+        RequestedField.OTP -> null
     }
 
     override suspend fun propose(
         context: ProviderContext, username: CharArray, password: CharArray, selected: String?,
     ): String? {
-        check(session() == context.generation)
+        checkCurrent(context)
         require(password.size in 1..4096 && username.size <= 4096)
         if (selected == null && duplicate(context, username, password)) return null
         return stage(context, username, password, selected)
@@ -141,14 +231,17 @@ internal class RepositoryProviderPort(
         val id = lease?.id ?: CredentialId(UUID.randomUUID().toString())
         val version = lease?.version ?: RowVersion(null, emptySet())
         require(dao.version(id.value) == version)
-        val existing = lease?.let { requireNotNull(credentials.getById(id).getOrThrow()) }
+        val loaded = lease?.let { requireNotNull(read(id, it.typedRevision != null)) }
+        val existing = loaded?.record
         var staged: Credential? = null
         var retained = false
         try {
+            require(loaded?.typedRevision == lease?.typedRevision)
             val updated = updatedRecord(context.target, id, existing, username, password) ?: return null
             staged = updated
             check(session() == context.generation)
-            return issue(Lease(context, id, version, emptySet(), updated)).also { retained = true }
+            return issue(Lease(context, id, version, emptySet(), updated, lease?.typedRevision))
+                .also { retained = true }
         } finally {
             if (!retained) {
                 existing?.clearSensitiveValues()
@@ -158,22 +251,18 @@ internal class RepositoryProviderPort(
     }
 
     /** Identical submissions require no prompt. A changed matching account must be explicitly selected for update. */
-    private suspend fun duplicate(context: ProviderContext, username: CharArray, password: CharArray): Boolean {
-        val summaries = credentials.getAllSummaries().getOrThrow().filter { it.type == CredentialType.Login }
-        for (summary in summaries) {
-            val record = credentials.getById(summary.id).getOrThrow() ?: continue
-            try {
+    private suspend fun duplicate(context: ProviderContext, username: CharArray, password: CharArray): Boolean =
+        loginIds(null).firstOrNull { entry ->
+            val record = read(entry.id, entry.typed)?.record
+            if (record == null) false else try {
                 val sameUser = record.username?.withExposed { it.contentEquals(username) } ?: username.isEmpty()
-                if (sameUser && context.target.matches(record)) {
-                    require(record.password?.withExposed { it.contentEquals(password) } == true)
-                    return true
+                (sameUser && context.target.matches(record)).also { matching ->
+                    if (matching) require(record.password?.withExposed { it.contentEquals(password) } == true)
                 }
             } finally {
                 record.clearSensitiveValues()
             }
-        }
-        return false
-    }
+        } != null
 
     private fun updatedRecord(
         target: Target, id: CredentialId, existing: Credential?, username: CharArray, password: CharArray,
@@ -207,16 +296,39 @@ internal class RepositoryProviderPort(
         val lease = take(context, handle, save = true)
         val pending = requireNotNull(lease.pending)
         try {
-            writer.save(pending, lease.version) { session() == context.generation }
+            if (lease.typedRevision == null) {
+                writer.save(pending, lease.version) { session() == context.generation }
+            } else {
+                updateTyped(lease, pending)
+            }
         } finally {
             pending.clearSensitiveValues()
+        }
+    }
+
+    private suspend fun currentTypedRevision(id: CredentialId): String? =
+        items.get(id)?.let { item -> item.revision.also { item.clearSensitiveValues() } }
+
+    private suspend fun updateTyped(lease: Lease, pending: Credential) {
+        val item = requireNotNull(items.get(lease.id))
+        try {
+            require(item.revision == lease.typedRevision)
+            val login = item.body as ItemPayload.Login
+            checkCurrent(lease.context)
+            val replacement = ItemPayload.Login(pending.username, login.email, pending.password, login.urls, login.otp)
+            items.update(item.copy(body = replacement)).clearSensitiveValues()
+        } finally {
+            item.clearSensitiveValues()
         }
     }
 
     private fun issue(lease: Lease): String {
         val token = UUID.randomUUID().toString()
         synchronized(leases) {
-            check(leases.size < 256)
+            if (leases.size >= 256) {
+                val oldest = leases.keys.first()
+                leases.remove(oldest)?.pending?.clearSensitiveValues()
+            }
             leases[token] = lease
         }
         scope.launch {
@@ -243,10 +355,13 @@ internal class RepositoryProviderPort(
         if (it.isEmpty()) "•••" else "${it.first()}•••"
     } ?: "•••"
 
-    override fun revoke() {
+    override fun revoke(client: String?) {
         synchronized(leases) {
-            leases.values.forEach { it.pending?.clearSensitiveValues() }
-            leases.clear()
+            leases.values.removeAll { lease ->
+                (client == null || lease.context.client == client).also { drop ->
+                    if (drop) lease.pending?.clearSensitiveValues()
+                }
+            }
         }
     }
 }

@@ -20,7 +20,7 @@ class CredentialPayloadRedactionTest {
         List::class.java -> listOf("sentinel-secret")
         Boolean::class.javaPrimitiveType -> true
         Int::class.javaPrimitiveType, Int::class.javaObjectType -> 1
-        Long::class.javaObjectType -> 1L
+        Long::class.javaPrimitiveType, Long::class.javaObjectType -> 1L
         else -> {
             val constructor = type.declaredConstructors.firstOrNull { !it.isSynthetic && it.parameterCount > 0 }
                 ?: type.declaredConstructors.single { !it.isSynthetic && it.parameterCount == 0 }

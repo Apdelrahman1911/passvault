@@ -181,10 +181,15 @@ class HealthViewModelSensitiveCleanupTest {
             val source = TestData.loginCredential(password = "weak")
             backingRepository.setupCredentials(source)
             val updateStarted = CompletableDeferred<Unit>()
+            val updateCancelled = CompletableDeferred<Unit>()
             val repository = object : CredentialRepository by backingRepository {
                 override suspend fun updateHealth(id: CredentialId, health: PasswordHealth): Result<Unit> {
                     updateStarted.complete(Unit)
-                    awaitCancellation()
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        updateCancelled.complete(Unit)
+                    }
                 }
             }
             val viewModel = HealthViewModel(repository, analysisDispatcher = dispatcher)
@@ -193,6 +198,9 @@ class HealthViewModelSensitiveCleanupTest {
                 viewModel.onEvent(HealthViewModel.HealthEvent.OnRefreshScan)
                 runCurrent()
                 assertTrue(updateStarted.isCompleted)
+                assertFalse(viewModel.state.value.isLoading)
+                assertEquals(1, viewModel.state.value.totalAnalyzed)
+                assertTrue(viewModel.state.value.lastScanAt != null)
 
                 val scannedCredential = backingRepository.getLastHealthInputsForTest().single()
                 assertHealthInputCleared(scannedCredential)
@@ -200,7 +208,9 @@ class HealthViewModelSensitiveCleanupTest {
                 viewModel.clearForLock()
                 runCurrent()
                 assertHealthInputCleared(scannedCredential)
-                assertFalse(viewModel.state.value.isLoading)
+                assertTrue(updateCancelled.isCompleted)
+                assertNull(viewModel.state.value.lastScanAt)
+                assertTrue(viewModel.state.value.credentials.isEmpty())
             } finally {
                 viewModel.clearForLock()
                 source.password?.clear()

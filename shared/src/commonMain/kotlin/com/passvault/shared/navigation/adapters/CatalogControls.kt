@@ -26,9 +26,6 @@ import com.passvault.core.domain.vault.VaultCatalogEntry
 import com.passvault.core.domain.vault.VaultSecurityMode
 import com.passvault.feature.vault.ui.LocalVaultCatalogControls
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -38,14 +35,7 @@ internal fun SessionExpansionBindings(session: VaultSessionState, content: @Comp
     val services = koinInject<ExpansionServices>()
     // Key only the capability collection. The navigation host retains its own lock cleanup lifecycle.
     val bindings = key(session, services) {
-        val updates = remember(session, services) {
-            flow {
-                val platform = services.platform
-                if (session is VaultSessionState.Unlocked && platform != null) {
-                    emitAll(platform.observe(session.sessionId))
-                }
-            }.catch { emit(ExpansionBindings()) }
-        }
+        val updates = remember(session, services) { services.observe(session) }
         updates.collectAsState(ExpansionBindings()).value
     }
     val catalog = bindings.catalog
@@ -58,7 +48,7 @@ internal fun SessionExpansionBindings(session: VaultSessionState, content: @Comp
     )
 }
 
-private enum class CatalogCommand(val title: StringResource) {
+internal enum class CatalogCommand(val title: StringResource) {
     Create(Res.string.item_vault_create), Rename(Res.string.item_vault_rename),
     Switch(Res.string.exp_confirm), Lock(Res.string.ui_lock_vault), Delete(Res.string.item_vault_wipe),
 }
@@ -134,7 +124,7 @@ private fun CatalogCommandDialog(
     }, dismissButton = { TextButton({ dismiss() }) { Text(stringResource(Res.string.action_cancel)) } })
 }
 
-private suspend fun CatalogSession.execute(action: CatalogCommand, name: String, id: String?, secret: SensitiveText) {
+internal suspend fun CatalogSession.execute(action: CatalogCommand, name: String, id: String?, secret: SensitiveText) {
     when (action) {
         CatalogCommand.Create -> access { it.create(name, secret, VaultSecurityMode.INDEPENDENT_PASSWORD) }
         CatalogCommand.Rename -> access { it.rename(requireNotNull(id), name) }

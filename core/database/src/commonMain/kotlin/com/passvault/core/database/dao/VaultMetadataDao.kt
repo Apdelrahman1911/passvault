@@ -44,6 +44,22 @@ interface VaultMetadataDao {
     @Query("SELECT EXISTS(SELECT 1 FROM vault_metadata WHERE id = 1)")
     suspend fun exists(): Boolean
 
+    // Reserved negative ID keeps local pacing out of portable backups and preserves Room schema v7.
+    @Query(
+        "SELECT from_version AS failures, completed_at AS nextAllowedAttemptEpochMs FROM migration_state WHERE id = -1",
+    )
+    suspend fun passwordAttemptState(): PasswordAttemptState?
+
+    @Query(
+        "INSERT OR REPLACE INTO migration_state " +
+            "(id, from_version, to_version, migration_name, is_successful, started_at, completed_at, is_rolled_back) " +
+            "VALUES (-1, :failures, 0, 'local-password-attempts', 1, 0, :nextAllowedAttemptEpochMs, 0)",
+    )
+    suspend fun writePasswordAttemptState(failures: Int, nextAllowedAttemptEpochMs: Long)
+
+    @Query("DELETE FROM migration_state WHERE id = -1")
+    suspend fun clearPasswordAttemptState()
+
     /**
      * Update the vault metadata with new encryption parameters.
      * Used when changing master password.
@@ -74,3 +90,5 @@ interface VaultMetadataDao {
     )
 
 }
+
+data class PasswordAttemptState(val failures: Int, val nextAllowedAttemptEpochMs: Long)

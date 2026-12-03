@@ -53,6 +53,8 @@ class BackupViewModel(
     private val vaultRepository: VaultRepository,
     private val backupService: VaultBackupService,
     private val fileStore: BackupFileStore,
+    private val restoreFreshness: suspend (VaultBackupService.BackupInspection) -> BackupRestoreFreshness =
+        { BackupRestoreFreshness() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BackupState())
@@ -97,6 +99,7 @@ class BackupViewModel(
                             selectedImportDisplayName = displayName,
                             detectedImportFormat = detectFormat(displayName),
                             importPreview = null,
+                            showRestoreConfirmation = false,
                             importError = null,
                         )
                     }
@@ -109,6 +112,7 @@ class BackupViewModel(
                     it.copy(
                         importPassword = password,
                         importPreview = null,
+                        showRestoreConfirmation = false,
                         importError = password.backupPasswordInputError,
                     )
                 }
@@ -318,12 +322,13 @@ class BackupViewModel(
                 val sensitivePassword = SensitiveText.from(passwordValue)
                 password = sensitivePassword
                 val source = fileStore.source(file).getOrThrow()
-                val preview = backupService.inspectBackup(source, sensitivePassword).getOrThrow()
+                val inspection = backupService.inspectBackup(source, sensitivePassword).getOrThrow()
+                val preview = inspection.toImportPreview(readFreshness(inspection))
                 currentCoroutineContext().ensureActive()
                 _state.update {
                     it.copy(
                         isAnalyzingFile = false,
-                        importPreview = preview.toImportPreview(),
+                        importPreview = preview,
                     )
                 }
             } catch (cancel: CancellationException) {
@@ -342,6 +347,16 @@ class BackupViewModel(
             }
         }
     }
+
+    @Suppress("TooGenericExceptionCaught") // Loss of a freshness anchor must fall back to explicit confirmation.
+    private suspend fun readFreshness(inspection: VaultBackupService.BackupInspection): BackupRestoreFreshness =
+        try {
+            restoreFreshness(inspection)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            BackupRestoreFreshness()
+        }
 
     @Suppress("TooGenericExceptionCaught") // Normalize provider failures while preserving actionable storage errors.
     private fun launchImport(file: BackupFile, password: String) {
@@ -506,6 +521,7 @@ class BackupViewModel(
         val tagCount: Int,
         val attachmentCount: Int,
         val warnings: List<UiText>,
+        val freshness: BackupRestoreFreshness = BackupRestoreFreshness(),
     )
 
     sealed interface BackupEvent {
@@ -601,7 +617,7 @@ private fun BackupViewModel.BackupState.withRestoreConfirmationRequest(): Backup
 
 private fun BackupViewModel.BackupState.confirmedRestoreFile(): BackupFile? =
     selectedImportFile
-        ?.takeIf { showRestoreConfirmation && importPreview != null }
+        ?.takeIf { showRestoreConfirmation && canImport }
         ?.let { path -> BackupFile(path, selectedImportDisplayName) }
 
 private fun BackupViewModel.BackupState.restoreStarted(): BackupViewModel.BackupState = copy(
@@ -657,12 +673,15 @@ internal fun backupCreateError(error: Exception): UiText =
         uiText(Res.string.error_backup_save)
     }
 
-private fun VaultBackupService.BackupInspection.toImportPreview(): BackupViewModel.ImportPreview =
+private fun VaultBackupService.BackupInspection.toImportPreview(
+    freshness: BackupRestoreFreshness = BackupRestoreFreshness(),
+): BackupViewModel.ImportPreview =
     BackupViewModel.ImportPreview(
         credentialCount = credentialCount,
         folderCount = folderCount,
         tagCount = tagCount,
         attachmentCount = attachmentCount,
+        freshness = freshness,
         warnings = warnings.map { warning ->
             when (warning) {
                 VaultBackupService.BackupWarning.ATTACHMENT_FILES_NOT_INCLUDED_IN_PREVIEW ->

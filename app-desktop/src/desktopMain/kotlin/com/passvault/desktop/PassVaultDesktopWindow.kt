@@ -31,7 +31,9 @@ import com.passvault.core.security.ClipboardService
 import com.passvault.core.security.VaultUiSecurityCoordinator
 import com.passvault.desktop.components.DesktopMenuBar
 import com.passvault.desktop.components.KeyboardShortcuts
+import com.passvault.desktop.provider.DesktopBrowserProvider
 import com.passvault.desktop.quickaccess.QuickAccessController
+import com.passvault.desktop.security.DesktopSystemSessionObserver
 import com.passvault.desktop.security.DesktopWindowProtection
 import com.passvault.desktop.security.biometric.DesktopBiometricHost
 import com.passvault.desktop.tray.DesktopSystemTray
@@ -154,11 +156,9 @@ private fun DesktopApplicationWindow(
         },
     ) {
         val owner = window
-        if (getOperatingSystem() != OperatingSystem.WINDOWS) {
-            LaunchedEffect(owner) {
-                val browser = GlobalContext.get().get<com.passvault.desktop.provider.DesktopBrowserProvider>()
-                runCatching { browser.listen(owner) }
-            }
+        LaunchedEffect(owner) {
+            val browser = GlobalContext.get().get<DesktopBrowserProvider>()
+            runCatching { browser.listen(owner) }
         }
         BindDesktopNativeWindow(windowProtection, systemTray, biometricHost)
         BindDesktopQuickAccess(sessionState, windowProtection, commandDispatcher, systemTray, trayStrings, requestClose)
@@ -302,6 +302,7 @@ private fun DesktopWindowEffects(
     biometricHost: DesktopBiometricHost,
 ) {
     BindBiometricPromptFocusPolicy(windowProtection, biometricHost)
+    BindSystemSessionLock(windowProtection)
     val canAutoLock = areDesktopSessionActionsEnabled(sessionState)
     LaunchedEffect(canAutoLock, windowProtection) {
         windowProtection.configureAutoLock(
@@ -322,6 +323,7 @@ private fun DesktopWindowEffects(
         biometricHost,
     ) {
         val lockListener = {
+            revokeDesktopCompanions()
             biometricHost.cancelActive()
             securityScope.launch {
                 val contentSecured = lockClearAndAwaitUiSecurity(
@@ -344,6 +346,24 @@ private fun DesktopWindowEffects(
             windowProtection.setLockListener(null)
         }
     }
+}
+
+@Composable
+private fun BindSystemSessionLock(windowProtection: DesktopWindowProtection) {
+    DisposableEffect(windowProtection) {
+        val observer = DesktopSystemSessionObserver.install {
+            revokeDesktopCompanions()
+            if (SwingUtilities.isEventDispatchThread()) windowProtection.lock()
+            else SwingUtilities.invokeLater(windowProtection::lock)
+        }
+        onDispose(observer::close)
+    }
+}
+
+private fun revokeDesktopCompanions() {
+    val koin = GlobalContext.get()
+    runCatching { koin.get<DesktopBrowserProvider>().revoke() }
+    runCatching { koin.get<DesktopDeveloperToolsHost>().disable() }
 }
 
 @Composable
@@ -427,11 +447,11 @@ private fun FrameWindowScope.DesktopWindowMenu(
             val session = sessionState as? VaultSessionState.Unlocked
             if (session != null) menuScope.launch {
                 val koin = GlobalContext.get()
-                configureLocalApi(window, session, koin.get(), koin.get())
+                configureLocalApi(window, session, koin.get(), koin.get(), koin.get())
             }
         },
         onPairBrowser = {
-            GlobalContext.get().get<com.passvault.desktop.provider.DesktopBrowserProvider>().configure(window)
+            GlobalContext.get().get<DesktopBrowserProvider>().configure(window)
         },
         onToggleDarkMode = { commandDispatcher.dispatch(AppCommand.TOGGLE_THEME) },
         onToggleFullscreen = {
