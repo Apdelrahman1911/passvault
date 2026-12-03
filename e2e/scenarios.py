@@ -181,10 +181,20 @@ class UI:
             for tid in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id") or "")
             if tid in known_tags
         })
+        reverse_labels = {v: k for k, v in labels(self.language).items() if v}
+        seen_keys = sorted({
+            reverse_labels[part.strip()]
+            for n in self.last_nodes
+            for raw in (n.get("name"), n.get("label"), n.get("text"))
+            if isinstance(raw, str)
+            for line in raw.splitlines()
+            for part in line.split(",")
+            if part.strip() in reverse_labels
+        })
         self.diag.append(
             f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
             f"match={match_state} roles={dict(roles.most_common(8))} "
-            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]}"
+            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]} keys={seen_keys[:14]}"
         )
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
@@ -696,6 +706,11 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("action_save")
     ui.wait("ui_edit_credential", "button")
     ui.click("action_back")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        time.sleep(0.4)
+        if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button"):
+            ui.click("action_back")
+        ui.wait("ui_search_credentials", "button")
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
@@ -834,11 +849,13 @@ def exercise(client, evidence, screenshots, diag=None):
     if not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
         import re
         b = slider.get("bounds") or {}
+        ui.diag.append(f"slider_bounds={b} vp={ui.last_snapshot.get('viewport')}")
         if b and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
             lo = float(b["x"])
             hi = float(b["x"] + b["width"])
             cy = int(b["y"] + b["height"] // 2)
             probe = lo + (hi - lo) * 0.10
+            seen_vals = []
             for _ in range(10):
                 ui.cmd("pointer.click", x=int(round(probe)), y=cy)
                 time.sleep(0.25)
@@ -855,11 +872,13 @@ def exercise(client, evidence, screenshots, diag=None):
                                 break
                     if current is not None:
                         break
+                seen_vals.append(current)
                 if current is None or current < 6:
                     lo = probe
                 else:
                     hi = probe
                 probe = (lo + hi) / 2.0
+            ui.diag.append(f"slider_vals={seen_vals}")
     ui.wait("Lock after 6 minutes of inactivity", literal=True)
     ui.click("ui_go_back")
     evidence.finish()
