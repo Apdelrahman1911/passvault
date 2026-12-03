@@ -120,6 +120,7 @@ class UI:
                 top_bar_keys = {
                     "action_save", "action_back", "ui_go_back", "ui_edit_credential",
                     "ui_title", "ui_password", "ui_passphrase", "ui_new", "action_copy",
+                    "ui_all_folders",
                 }
                 if not (os.environ["PV_ROW"] in ("android", "ios") and key in top_bar_keys):
                     try:
@@ -128,26 +129,37 @@ class UI:
                         if error.code not in {"element_not_found", "target_not_found", "unsupported_command",
                                               "condition_timeout", "scroll_container_not_found"}:
                             raise
-                if os.environ["PV_ROW"] in ("android", "ios"):
+                node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                if node and (enabled is None or node.get("enabled") is enabled):
+                    return node
+                directions = (
+                    ("up", "up", "up", "up", "down", "down")
+                    if key in top_bar_keys
+                    else ("down", "down", "down", "up", "up", "up")
+                )
+                for direction in directions:
+                    try:
+                        self.cmd("element.scroll", direction=direction, distance=0.45)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
+                            raise
+                        if os.environ["PV_ROW"] not in ("android", "ios"):
+                            try:
+                                vp = self.last_snapshot.get("viewport") or {}
+                                cx = int((vp.get("width") or 800) // 2)
+                                cy = int((vp.get("height") or 600) // 2)
+                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-360 if direction == "down" else 360)
+                            except ClientError:
+                                try:
+                                    self.cmd("keyboard.press", keys=["pagedown" if direction == "down" else "pageup"])
+                                except ClientError:
+                                    continue
+                        else:
+                            continue
+                    time.sleep(0.2)
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
-                    directions = (
-                        ("up", "up", "up", "up", "down", "down")
-                        if key in top_bar_keys
-                        else ("down", "down", "down", "up", "up", "up")
-                    )
-                    for direction in directions:
-                        try:
-                            self.cmd("element.scroll", direction=direction, distance=0.45)
-                        except ClientError as error:
-                            if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
-                                raise
-                            continue
-                        time.sleep(0.2)
-                        node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
-                        if node and (enabled is None or node.get("enabled") is enabled):
-                            return node
                 scrolled = True
             time.sleep(0.25)
         from collections import Counter
@@ -691,10 +703,10 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click(folder, role=None, literal=True)
     ui.wait("ui_delete_folder")
     ui.absent(title)
-    for key in ("ui_all_folders", "ui_all_items"):
-        if resolve(ui.nodes(), key, ui.language):
-            ui.click(key, role=None)
-            break
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        ui.click("ui_all_folders", role=None)
+    else:
+        ui.click("ui_all_items", role=None)
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
@@ -777,7 +789,34 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.wait("ui_theme_dark")
     ui.click("ui_security_settings")
     slider = ui.wait("ui_auto_lock", "slider")
-    ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
+    from agent import ClientError
+    try:
+        ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
+    except ClientError as error:
+        if error.code not in {"element_not_actionable", "unsupported_command"}:
+            raise
+        import re
+        b = slider.get("bounds") or {}
+        if b and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+            ui.cmd("pointer.click", x=int(b["x"] + max(8, b["width"] * 4 // 59)), y=int(b["y"] + b["height"] // 2))
+            time.sleep(0.2)
+        for _ in range(12):
+            nodes = ui.nodes()
+            if resolve(nodes, "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
+                break
+            current = None
+            for n in nodes:
+                for val in (n.get("name"), n.get("label"), n.get("text"), n.get("value")):
+                    if isinstance(val, str):
+                        m = re.search(r"Lock after (\d+) minutes? of inactivity", val)
+                        if m:
+                            current = int(m.group(1))
+                            break
+                if current is not None:
+                    break
+            step_key = "left" if (current is not None and current > 6) else "right"
+            ui.cmd("keyboard.press", keys=[step_key])
+            time.sleep(0.15)
     ui.wait("Lock after 6 minutes of inactivity", literal=True)
     ui.click("ui_go_back")
     evidence.finish()
