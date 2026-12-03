@@ -240,13 +240,26 @@ class UI:
                         if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                             raise
                         break
+            dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "ui_open_password_health", "action_settings"}
+            if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
+                bounds = node.get("bounds") or {}
+                vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
+                if bounds and vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h * 0.78:
+                    try:
+                        self.cmd("element.scroll", direction="down", distance=0.4)
+                        time.sleep(0.25)
+                        node = self.wait(key, **opts)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
+                            raise
             try:
                 if attempt > 0 and os.environ["PV_ROW"] not in ("android", "ios"):
                     bounds = node.get("bounds") or {}
                     if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                        click_x = int(bounds["x"] + (min(80, bounds["width"] // 4) if bounds["width"] > 300 else bounds["width"] // 2))
                         self.cmd(
                             "pointer.click",
-                            x=int(bounds["x"] + bounds["width"] // 2),
+                            x=click_x,
                             y=int(bounds["y"] + bounds["height"] // 2),
                         )
                         return
@@ -799,6 +812,19 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_security_settings")
     slider = ui.wait("ui_auto_lock", "slider")
     from agent import ClientError
+    sb = slider.get("bounds") or {}
+    vp_h = (ui.last_snapshot.get("viewport") or {}).get("height") or 0
+    if sb and vp_h and sb.get("y", 0) + (sb.get("height") or 0) > vp_h * 0.76:
+        try:
+            ui.cmd("element.scroll", direction="down", distance=0.45)
+        except ClientError:
+            try:
+                vp = ui.last_snapshot.get("viewport") or {}
+                ui.cmd("pointer.scroll", x=int((vp.get("width") or 800) // 2), y=int(vp_h // 2), delta_y=-600)
+            except ClientError:
+                pass
+        time.sleep(0.3)
+        slider = ui.wait("ui_auto_lock", "slider")
     try:
         ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
         time.sleep(0.35)
@@ -812,7 +838,6 @@ def exercise(client, evidence, screenshots, diag=None):
             lo = float(b["x"])
             hi = float(b["x"] + b["width"])
             cy = int(b["y"] + b["height"] // 2)
-            # First probe near 6/60 (~10% of slider width), then binary-search exact track x.
             probe = lo + (hi - lo) * 0.10
             for _ in range(10):
                 ui.cmd("pointer.click", x=int(round(probe)), y=cy)

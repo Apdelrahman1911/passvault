@@ -279,43 +279,45 @@ private fun CompactFolderFilters(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
-    LazyRow(
-        modifier = Modifier.testTag("vault.folder.row"),
-        contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        item {
-            FolderFilterChip(
-                modifier = Modifier.testTag("vault.folder.all"),
-                label = stringResource(Res.string.ui_all_folders),
-                selected = state.selectedFolderId == null,
-                onClick = { onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null)) },
-            )
-        }
-        items(state.folders, key = { it.id.value }) { folder ->
-            FolderFilterChip(
-                modifier = Modifier.testTag("vault.folder.row.${folder.id.value}"),
-                label = folder.name,
-                selected = state.selectedFolderId == folder.id,
-                onClick = {
-                    onEvent(VaultViewModel.VaultEvent.OnFolderSelected(folder.id.value))
-                },
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        LazyRow(
+            modifier = Modifier.testTag("vault.folder.row"),
+            contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            item {
+                FolderFilterChip(
+                    modifier = Modifier.testTag("vault.folder.all"),
+                    label = stringResource(Res.string.ui_all_folders),
+                    selected = state.selectedFolderId == null,
+                    onClick = { onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null)) },
+                )
+            }
+            items(state.folders, key = { it.id.value }) { folder ->
+                FolderFilterChip(
+                    modifier = Modifier.testTag("vault.folder.row.${folder.id.value}"),
+                    label = folder.name,
+                    selected = state.selectedFolderId == folder.id,
+                    onClick = {
+                        onEvent(VaultViewModel.VaultEvent.OnFolderSelected(folder.id.value))
+                    },
+                )
+            }
+            item {
+                AssistChip(
+                    modifier = Modifier.testTag("vault.folder.add"),
+                    onClick = { onEvent(VaultViewModel.VaultEvent.OnNewFolderClick) },
+                    label = { Text(stringResource(Res.string.ui_new_folder)) },
+                )
+            }
         }
         val selectedFolderId = state.selectedFolderId
         if (selectedFolderId != null && state.folders.any { it.id == selectedFolderId }) {
-            item(key = "delete-folder-${selectedFolderId.value}") {
+            Row(modifier = Modifier.padding(horizontal = ComponentSpacing.screenHorizontal)) {
                 SelectedFolderDeleteChip {
                     onEvent(VaultViewModel.VaultEvent.OnDeleteFolderClick(selectedFolderId))
                 }
             }
-        }
-        item {
-            AssistChip(
-                modifier = Modifier.testTag("vault.folder.add"),
-                onClick = { onEvent(VaultViewModel.VaultEvent.OnNewFolderClick) },
-                label = { Text(stringResource(Res.string.ui_new_folder)) },
-            )
         }
     }
 }
