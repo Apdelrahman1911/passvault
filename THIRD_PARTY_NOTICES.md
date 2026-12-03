@@ -30,7 +30,7 @@ publish the exact directory as `THIRD_PARTY_LICENSES.zip`.
 | Kotlin Coroutines | Core and Swing runtime artifacts | 1.11.0 | Apache-2.0 | <https://github.com/Kotlin/kotlinx.coroutines> |
 | Kotlin Serialization | Core and JSON runtime artifacts | 1.13.0 | Apache-2.0 | <https://github.com/Kotlin/kotlinx.serialization> |
 | AndroidX Room | `androidx.room:room-runtime` | 2.8.5 | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/room> |
-| AndroidX SQLite | SQLite runtime and bundled-driver artifacts | 2.7.1 | Apache-2.0; bundled SQLite is public domain | <https://developer.android.com/jetpack/androidx/releases/sqlite> |
+| AndroidX SQLite | SQLite runtime and bundled-driver artifacts | 2.6.2 | Apache-2.0; bundled SQLite is public domain | <https://developer.android.com/jetpack/androidx/releases/sqlite> |
 | IonSpin Kotlin Multiplatform Libsodium Bindings | `com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings` | 0.9.6 | Apache-2.0 | <https://github.com/ionspin/kotlin-multiplatform-libsodium> |
 | libsodium | Native libraries bundled by the IonSpin bindings | 1.0.19 | ISC | <https://github.com/jedisct1/libsodium> |
 | Okio | `com.squareup.okio:okio` | 3.18.2 | Apache-2.0 | <https://github.com/square/okio> |

@@ -45,10 +45,12 @@ private struct ComposeView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         let controller = MainViewControllerKt.mainViewController()
-        // mainViewController() starts Koin before it returns. Re-drive native
-        // readiness explicitly because SwiftUI's initial scenePhase callback
-        // may have run while the dependency graph was still unavailable.
-        onControllerReady()
+        // mainViewController() starts Koin before it returns. Dispatch native
+        // readiness onto the next main run-loop turn so SwiftUI @State updates
+        // never execute inside makeUIViewController during a view update pass.
+        DispatchQueue.main.async {
+            onControllerReady()
+        }
         return controller
     }
 

@@ -6,6 +6,7 @@ import UIKit
 struct PassVaultApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("theme") private var themePreference = "SYSTEM"
+    @State private var currentScenePhase: ScenePhase = .inactive
     @State private var privacyCoverVisible = true
     @State private var privacyRecoveryRequired = false
     @State private var hasCompletedInitialLaunch = false
@@ -35,7 +36,7 @@ struct PassVaultApp: App {
                         onControllerReady: {
                             runtimeControllerAttached = true
                             lifecycleBridge.composeRuntimeDidStart()
-                            if scenePhase == .active {
+                            if currentScenePhase == .active {
                                 requestContentReadiness()
                             }
                         },
@@ -87,7 +88,13 @@ struct PassVaultApp: App {
             ) { _ in
                 protectedDataDidBecomeAvailable()
             }
+            .onChange(of: runtimeControllerAttached) { _, attached in
+                if attached && currentScenePhase == .active {
+                    requestContentReadiness()
+                }
+            }
             .onChange(of: scenePhase, initial: true) { _, newPhase in
+                currentScenePhase = newPhase
                 if newPhase != .active {
                     privacyCoverVisible = true
                     privacyRecoveryRequired = false
@@ -126,13 +133,13 @@ struct PassVaultApp: App {
         privacyRecoveryRequired = false
         lifecycleBridge.applicationDidBecomeActive(
             onReady: {
-                if scenePhase == .active {
+                if currentScenePhase == .active {
                     hasCompletedInitialLaunch = true
                     privacyCoverVisible = false
                 }
             },
             onRecoveryRequired: {
-                if scenePhase == .active {
+                if currentScenePhase == .active {
                     privacyCoverVisible = true
                     privacyRecoveryRequired = true
                 }
@@ -173,7 +180,7 @@ struct PassVaultApp: App {
     private func protectedDataDidBecomeAvailable() {
         protectedDataAvailable = true
         lifecycleBridge.applicationProtectedDataDidBecomeAvailable()
-        if scenePhase == .active {
+        if currentScenePhase == .active {
             activateAvailableRuntime()
         }
     }
@@ -207,7 +214,7 @@ struct PassVaultApp: App {
         }
         protectedDataTransitionInFlight = false
         protectedDataBackgroundTask.end()
-        if scenePhase == .active {
+        if currentScenePhase == .active {
             activateAvailableRuntime()
         }
     }

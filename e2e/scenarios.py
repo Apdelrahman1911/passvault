@@ -15,6 +15,8 @@ class UI:
         self.language = "en"
         self.diag = diag if diag is not None else []
         self.last_nodes = []
+        self.last_snapshot = {}
+        self._ios_scope = None
 
     def cmd(self, command, **params):
         reply = self.client.command(command, params, uuid.uuid4().hex)
@@ -26,9 +28,23 @@ class UI:
         return reply["result"]
 
     def nodes(self):
-        snapshot = self.cmd("tree.snapshot", limit=2500, force_refresh=True)
+        params = {"limit": 2500, "force_refresh": True}
+        if self._ios_scope:
+            params["scope"] = self._ios_scope
+        snapshot = self.cmd("tree.snapshot", **params)
+        nodes = snapshot["nodes"]
+        if os.environ["PV_ROW"] == "ios" and not self._ios_scope:
+            container_roles = {"application", "group", "window", "unknown"}
+            if not any((n.get("canonical_role") or n.get("role") or "unknown") not in container_roles for n in nodes):
+                xc_snapshot = self.cmd("tree.snapshot", limit=2500, force_refresh=True, scope="all")
+                xc_nodes = xc_snapshot["nodes"]
+                if any((n.get("canonical_role") or n.get("role") or "unknown") not in container_roles for n in xc_nodes):
+                    self._ios_scope = "all"
+                    snapshot = xc_snapshot
+                    nodes = xc_nodes
         self.snapshot_id = snapshot["snapshot_id"]
-        self.last_nodes = snapshot["nodes"]
+        self.last_snapshot = snapshot
+        self.last_nodes = nodes
         return self.last_nodes
 
     def target(self, node):
@@ -86,9 +102,12 @@ class UI:
         roles = Counter((n.get("canonical_role") or n.get("role") or "unknown") for n in self.last_nodes)
         any_match = resolve(self.last_nodes, key, self.language, role, literal, substitution, unique=False)
         match_state = f"enabled={any_match.get('enabled')}" if any_match else "none"
+        perf = self.last_snapshot.get("performance") or {}
+        owners = sorted({str(w.get("owner_app") or "") for w in (self.last_snapshot.get("windows") or ()) if w.get("owner_app")})
         self.diag.append(
             f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
-            f"match={match_state} roles={dict(roles.most_common(8))}"
+            f"match={match_state} roles={dict(roles.most_common(8))} "
+            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]}"
         )
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
@@ -202,9 +221,11 @@ def exercise(client, completed, diag=None):
     launch_session_app(ui)
     wait_for_welcome(ui)
     ui.click("ui_get_started")
-    time.sleep(0.5)
-    if resolve(ui.nodes(), "ui_get_started", ui.language, "button"):
-        ui.click("ui_get_started")
+    if os.environ["PV_ROW"] == "linux":
+        time.sleep(0.5)
+        welcome = resolve(ui.nodes(), "ui_get_started", ui.language, "button")
+        if welcome and welcome.get("enabled") is True:
+            ui.click("ui_get_started")
     ui.fill("ui_master_password", "x")
     ui.wait("ui_continue", "button", enabled=False)
     ui.fill("ui_master_password", master)
