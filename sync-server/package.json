@@ -1,0 +1,15 @@
+{
+  "name": "passvault-sync-server",
+  "version": "1.0.0",
+  "description": "PassVault zero-knowledge self-hosted synchronization server (opaque E2EE objects & CAS device heads)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.mjs",
+    "admin": "node src/cli.js"
+  },
+  "license": "Apache-2.0"
+}

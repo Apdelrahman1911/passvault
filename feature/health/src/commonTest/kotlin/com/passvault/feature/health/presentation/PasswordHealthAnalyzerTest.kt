@@ -14,6 +14,31 @@ import kotlin.time.Instant
 class PasswordHealthAnalyzerTest {
 
     @Test
+    fun titleFindingAffectsOnlyTheIncompleteItem() = runTest {
+        val complete = healthInput("complete", "unique").copy(password = null)
+        val incomplete = complete.copy(id = CredentialId("unnamed"), title = "")
+        val analysis = buildHealthAnalysis(listOf(complete, incomplete), TEST_NOW)
+        assertEquals(mapOf(complete.id to 100, incomplete.id to 95), analysis.scoresByItem)
+        assertEquals(98, analysis.overallScore)
+        assertEquals(listOf(HealthActionItem(incomplete.id, HealthRemediation.ADD_TITLE)), analysis.actionItems)
+    }
+
+    @Test
+    fun scoreAggregatesAndPrioritizesObservedIssues() = runTest {
+        val item = healthInput("account", "password").copy(
+            breached = true, insecureHttp = true, sensitiveAccountWithoutTwoFactor = true, expiresAt = TEST_NOW,
+        )
+        try {
+            val analysis = buildHealthAnalysis(listOf(item), TEST_NOW)
+            assertEquals(0, analysis.overallScore)
+            assertEquals(HealthRemediation.REPLACE_BREACHED, analysis.actionItems.first().action)
+            assertEquals(5, analysis.actionItems.size)
+        } finally {
+            item.password?.clear()
+        }
+    }
+
+    @Test
     fun `predictable password is scored through the buffer-native evaluator`() = runTest {
         val credential = healthInput("predictable", "Summer2024!!")
 
@@ -53,7 +78,7 @@ class PasswordHealthAnalyzerTest {
     }
 }
 
-private fun healthInput(id: String, password: String): CredentialHealthInput = CredentialHealthInput(
+internal fun healthInput(id: String, password: String): CredentialHealthInput = CredentialHealthInput(
     id = CredentialId(id),
     type = CredentialType.Login,
     title = id,
@@ -70,4 +95,4 @@ private fun healthInput(id: String, password: String): CredentialHealthInput = C
     passwordChangedAt = TEST_NOW,
 )
 
-private val TEST_NOW = Instant.fromEpochSeconds(1_800_000_000L)
+internal val TEST_NOW = Instant.fromEpochSeconds(1_800_000_000L)

@@ -31,6 +31,7 @@ import platform.Foundation.NSFileTypeRegular
 import platform.Foundation.NSInputStream
 import platform.Foundation.NSOutputStream
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.NSUUID
 import platform.Foundation.inputStreamWithFileAtPath
@@ -109,6 +110,15 @@ class IosAttachmentFileStore(
             ),
         )
         val path = "$directory/$fileName"
+        var protectionApplied = false
+        try {
+            protectPath(directory)
+            check(fileManager.createFileAtPath(path, contents = null, attributes = IOS_PLAINTEXT_PROTECTION))
+            protectPath(path)
+            protectionApplied = true
+        } finally {
+            if (!protectionApplied) fileManager.removeItemAtPath(directory, error = null)
+        }
         Result.success(
             IosPreparedAttachmentOutput(
                 path = path,
@@ -318,6 +328,7 @@ class IosAttachmentFileStore(
         )
         val destination = "$directory/$fileName"
         return try {
+            protectPath(directory)
             val moved = fileManager.moveItemAtPath(sourcePath, destination, error = null)
             if (!moved) {
                 check(fileManager.copyItemAtPath(sourcePath, destination, error = null))
@@ -415,13 +426,7 @@ private class IosPreparedAttachmentOutput(
         withContext(NonCancellable + Dispatchers.Default) {
             stream?.close()
             stream = null
-            if (!fileManager.fileExistsAtPath(path)) {
-                // Ensure an empty attachment still has a real output file.
-                val empty = NSOutputStream.outputStreamToFileAtPath(path, append = false)
-                empty.open()
-                empty.close()
-            }
-            check(fileManager.setAttributes(IOS_PLAINTEXT_PROTECTION, ofItemAtPath = path, error = null))
+            protectIosAttachmentPath(fileManager, path)
         }
         sinkCommitted = true
     }
@@ -523,6 +528,9 @@ internal fun prepareIosAttachmentImportPath(
 internal fun protectIosAttachmentPath(fileManager: NSFileManager, path: String) {
     check(fileManager.setAttributes(IOS_PLAINTEXT_PROTECTION, ofItemAtPath = path, error = null)) {
         "The temporary attachment file could not be protected"
+    }
+    check(NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)) {
+        "The temporary attachment file could not be excluded from backups"
     }
 }
 

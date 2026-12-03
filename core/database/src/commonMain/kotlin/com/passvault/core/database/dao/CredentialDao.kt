@@ -98,6 +98,7 @@ interface CredentialReadQueries {
                summary_payload, summary_nonce,
                created_at, updated_at, last_used_at
         FROM credential_records
+        WHERE type != 'pv6:item'
         ORDER BY updated_at DESC
         """,
     )
@@ -105,6 +106,22 @@ interface CredentialReadQueries {
 
     @Query("SELECT EXISTS(SELECT 1 FROM credential_records WHERE id = :id)")
     suspend fun exists(id: String): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM credential_records WHERE id = :id AND type != 'pv6:item')")
+    suspend fun legacyExists(id: String): Boolean
+
+    @Query(
+        "SELECT id, type, folder_id, is_favorite, summary_payload, summary_nonce, " +
+            "created_at, updated_at, last_used_at " +
+            "FROM credential_records WHERE type NOT IN ('pv6:item', 'Login') AND id > :after ORDER BY id LIMIT :limit",
+    )
+    suspend fun nonLoginHealthPage(after: String, limit: Int): List<CredentialSummaryProjection>
+
+    @Query("SELECT * FROM item_state WHERE credential_id > :after ORDER BY credential_id LIMIT :limit")
+    suspend fun typedHealthPage(after: String, limit: Int): List<com.passvault.core.database.entity.ItemStateEntity>
+
+    @Query("SELECT vault_id FROM vault_metadata WHERE id = 1")
+    suspend fun healthVaultId(): String
 
     @Query("SELECT * FROM credential_records WHERE type = 'Login' ORDER BY updated_at ASC")
     suspend fun getLoginsForHealthAnalysis(): List<CredentialRecordEntity>

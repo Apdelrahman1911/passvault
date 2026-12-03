@@ -10,9 +10,9 @@ import kotlin.test.assertTrue
 
 class ThemeColorSchemeTest {
     @Test
-    fun darkThemeUsesPureBlackCanvasForEveryAccent() {
+    fun darkThemeUsesObsidianCanvasForEveryAccent() {
         PassVaultAccent.entries.forEach { accent ->
-            assertEquals(Color.Black, colorSchemeFor(darkTheme = true, accent = accent).background)
+            assertEquals(Color(0xFF0B0F17), colorSchemeFor(darkTheme = true, accent = accent).background)
         }
     }
 
@@ -26,18 +26,40 @@ class ThemeColorSchemeTest {
     }
 
     @Test
-    fun accentTextRolesMeetReadableContrast() {
-        listOf(false, true).forEach { darkTheme ->
-            PassVaultAccent.entries.forEach { accent ->
-                val scheme = colorSchemeFor(darkTheme, accent)
-                assertTrue(
-                    contrastRatio(scheme.primary, scheme.onPrimary) >= MIN_TEXT_CONTRAST,
-                    "$accent primary contrast is too low for darkTheme=$darkTheme",
+    fun textAndControlRolesMeetContrastTargetsAcrossThemes() {
+        for (dark in listOf(false, true)) for (high in listOf(false, true)) {
+            val threshold = if (high) 7.0 else MIN_TEXT_CONTRAST
+            val extended = extendedColorsFor(dark, high)
+            val status = securityColors(dark)
+            for (accent in PassVaultAccent.entries) {
+                val s = colorSchemeFor(dark, accent, high)
+                val textPairs = listOf(
+                    s.onPrimary to s.primary, s.onPrimaryContainer to s.primaryContainer,
+                    s.onSecondary to s.secondary, s.onSecondaryContainer to s.secondaryContainer,
+                    s.onTertiary to s.tertiary, s.onTertiaryContainer to s.tertiaryContainer,
+                    s.onError to s.error, s.onErrorContainer to s.errorContainer,
+                    s.onBackground to s.background, s.onSurfaceVariant to s.surfaceVariant,
+                    s.inverseOnSurface to s.inverseSurface, s.inversePrimary to s.inverseSurface,
+                    s.onPrimaryFixed to s.primaryFixed, s.onPrimaryFixed to s.primaryFixedDim,
+                    s.onPrimaryFixedVariant to s.primaryFixed, s.onPrimaryFixedVariant to s.primaryFixedDim,
+                    s.onSecondaryFixed to s.secondaryFixed, s.onSecondaryFixed to s.secondaryFixedDim,
+                    s.onSecondaryFixedVariant to s.secondaryFixed, s.onSecondaryFixedVariant to s.secondaryFixedDim,
+                    s.onTertiaryFixed to s.tertiaryFixed, s.onTertiaryFixed to s.tertiaryFixedDim,
+                    s.onTertiaryFixedVariant to s.tertiaryFixed, s.onTertiaryFixedVariant to s.tertiaryFixedDim,
+                    extended.onSuccess to extended.success, extended.onSuccessContainer to extended.successContainer,
+                    extended.onWarning to extended.warning, extended.onWarningContainer to extended.warningContainer,
                 )
-                assertTrue(
-                    contrastRatio(scheme.primaryContainer, scheme.onPrimaryContainer) >= MIN_TEXT_CONTRAST,
-                    "$accent container contrast is too low for darkTheme=$darkTheme",
-                )
+                val surfaces = listOf(s.surface, s.surfaceContainerLowest, s.surfaceContainerLow,
+                    s.surfaceContainer, s.surfaceContainerHigh, s.surfaceContainerHighest)
+                val statusText = listOf(status.strong, status.moderate, status.weak, status.breached,
+                    status.expiring, status.synced, status.offline, status.locked)
+                for ((ink, fill) in textPairs + surfaces.flatMap { surface ->
+                    (statusText + listOf(s.onSurface, s.onSurfaceVariant)).map { it to surface }
+                }) {
+                    val ratio = contrastRatio(ink, fill)
+                    assertTrue(ratio >= threshold, "$ink on $fill is $ratio for $accent dark=$dark high=$high")
+                }
+                assertTrue(contrastRatio(s.outline, s.surface) >= 3.0)
             }
         }
     }

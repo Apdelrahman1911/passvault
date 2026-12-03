@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>PassVault</title>
+        <link rel="stylesheet" href="styles.css" />
+    </head>
+    <body>
+        <header>
+            <h1>PassVault</h1>
+            <button id="lang" lang="ar">العربية</button>
+        </header>
+        <main>
+            <p role="status" id="status"></p>
+            <section id="pair">
+                <button id="connect"></button>
+                <p id="words" dir="ltr"></p>
+                <button id="approve" hidden></button>
+            </section>
+            <section id="vault" hidden>
+                <p id="origin" dir="ltr"></p>
+                <button id="refresh"></button
+                ><select id="switch"></select
+                ><input id="search" type="search" /><label
+                    ><input type="checkbox" id="fav" /><span data-label="favorites"></span
+                ></label>
+                <div id="items"></div>
+                <article id="detail" hidden>
+                    <h2 id="title"></h2>
+                    <p id="user"></p>
+                    <button id="fill"></button><button id="copy"></button><button id="otp"></button
+                    ><button id="fillOtp"></button><output id="code" dir="ltr"></output>
+                </article>
+            </section>
+            <button id="lock" hidden></button>
+            <details>
+                <summary data-label="generator"></summary>
+                <button id="password"></button><button id="phrase"></button
+                ><output id="generated" dir="ltr"></output>
+            </details>
+            <details>
+                <summary data-label="settings"></summary>
+                <label><input id="inline" type="checkbox" /><span data-label="trigger"></span></label
+                ><label
+                    ><span data-label="theme"></span
+                    ><select id="theme">
+                        <option value="auto" data-label="system"></option>
+                        <option value="light" data-label="light"></option>
+                        <option value="dark" data-label="dark"></option></select
+                ></label>
+            </details>
+        </main>
+        <script src="popup.js"></script>
+    </body>
+</html>

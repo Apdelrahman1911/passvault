@@ -23,6 +23,15 @@ import com.passvault.core.database.entity.VaultMetadataEntity
 @Dao
 @Suppress("TooManyFunctions") // Room requires every step of the atomic replacement on the transaction-owning DAO.
 interface VaultBackupDao {
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM item_state UNION ALL SELECT 1 FROM item_history " +
+            "UNION ALL SELECT 1 FROM item_templates)",
+    )
+    suspend fun hasItemEnvelopes(): Boolean
+
+    @Query("DELETE FROM item_templates")
+    suspend fun deleteItemTemplates()
+
     @Query("SELECT * FROM vault_metadata WHERE id = 1 LIMIT 1")
     suspend fun getVaultMetadata(): VaultMetadataEntity?
 
@@ -146,8 +155,12 @@ interface VaultBackupDao {
         limit: Int,
     ): List<PasswordHistoryRecordEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM passkey_records)")
+    suspend fun hasPasskeys(): Boolean
+
     @Transaction
     suspend fun readSnapshot(): VaultBackupEntities {
+        check(!hasItemEnvelopes() && !hasPasskeys()) { "Vault requires backup format 3" }
         return VaultBackupEntities(
             metadata = getVaultMetadata()
                 ?: error("Vault metadata is missing"),
@@ -181,6 +194,9 @@ interface VaultBackupDao {
 
     @Query("DELETE FROM tag_records")
     suspend fun deleteTags()
+
+    @Query("DELETE FROM passkey_records")
+    suspend fun deletePasskeys()
 
     @Query("DELETE FROM vault_metadata")
     suspend fun deleteVaultMetadata()
@@ -229,9 +245,11 @@ interface VaultBackupDao {
         deleteCredentials()
         deleteFolders()
         deleteTags()
+        deletePasskeys()
         deleteVaultMetadata()
         deleteMigrationState()
         deleteCurrentVersionInfo()
+        deleteItemTemplates()
         deleteCorruptionLogs()
 
         insertVaultMetadata(snapshot.metadata)

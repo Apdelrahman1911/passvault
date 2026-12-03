@@ -380,6 +380,7 @@ private fun ExternalNavigationIntent.toStackTarget(): ExternalStackTarget = when
         TopLevelDestination.HOME,
         VaultRoute.CredentialDetail(credentialId),
     )
+    ExternalNavigationIntent.Search -> ExternalStackTarget(TopLevelDestination.HOME)
     ExternalNavigationIntent.Generator -> ExternalStackTarget(TopLevelDestination.GENERATOR)
     ExternalNavigationIntent.Health -> ExternalStackTarget(TopLevelDestination.GENERATOR, HealthRoute.Health)
     ExternalNavigationIntent.TwoFactorCodes -> ExternalStackTarget(TopLevelDestination.TWO_FACTOR_CODES)

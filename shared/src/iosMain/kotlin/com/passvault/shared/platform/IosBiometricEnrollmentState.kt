@@ -27,7 +27,6 @@ internal class IosBiometricEnrollmentState(
     private val keychain: IosBiometricKeychainLifecycle,
 ) {
     fun contains(vaultId: String): Result<Boolean> {
-        reconcile(vaultId)
         return keychain.containsWithoutAuthentication(vaultId).map { exists ->
             if (exists) marker.mark(vaultId) else marker.clear(vaultId)
             exists

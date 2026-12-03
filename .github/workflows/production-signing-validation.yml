@@ -95,7 +95,6 @@ jobs:
     needs: [ candidate, sign-and-validate ]
     runs-on: ubuntu-latest
     permissions:
-      actions: write
       artifact-metadata: write
       attestations: write
       contents: read

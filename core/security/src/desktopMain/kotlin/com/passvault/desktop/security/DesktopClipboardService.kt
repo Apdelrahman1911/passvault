@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicReference
  * remain necessary.
  */
 class DesktopClipboardService internal constructor(
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val clipboardProvider: () -> Clipboard,
     registerShutdownHook: Boolean,
     private val securityHints: List<NativeClipboardHint> = nativeClipboardHints(),
@@ -48,6 +48,7 @@ class DesktopClipboardService internal constructor(
         registerShutdownHook = true,
     )
 
+    private val expiryScope = CoroutineScope(scope.coroutineContext.minusKey(Job) + SupervisorJob())
     private val clipboard: Clipboard by lazy(clipboardProvider)
     private val ownedTransferable = AtomicReference<OwnedSensitiveSelection?>(null)
     private val clipboardMutex = Mutex()
@@ -74,7 +75,7 @@ class DesktopClipboardService internal constructor(
                 clearJob?.cancel()
                 ownedTransferable.set(selection)
 
-                clearJob = scope.launch {
+                clearJob = expiryScope.launch {
                     delay(timeout)
                     clipboardMutex.withLock { clearIfOwned(selection) }
                 }
@@ -95,6 +96,7 @@ class DesktopClipboardService internal constructor(
         clipboardMutex.withLock {
             val owned = ownedTransferable.get() ?: return@withLock
             clearIfOwned(owned)
+            check(ownedTransferable.get() !== owned) { "Clipboard clearing pending" }
         }
     }
 
@@ -111,7 +113,7 @@ class DesktopClipboardService internal constructor(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                false
+                true
             }
         }
     }
@@ -134,7 +136,8 @@ class DesktopClipboardService internal constructor(
             // retry window. Retain ownership and continue retrying instead of
             // silently leaving a secret with no expiry job.
             if (ownedTransferable.get() === expected) {
-                clearJob = scope.launch {
+                clearJob?.cancel()
+                clearJob = expiryScope.launch {
                     delay(CLIPBOARD_RETRY_RESCHEDULE_MS)
                     clipboardMutex.withLock {
                         if (ownedTransferable.get() === expected) clearIfOwned(expected)
@@ -163,10 +166,8 @@ class DesktopClipboardService internal constructor(
         current: Transferable?,
         expected: OwnedSensitiveSelection,
     ): Boolean {
-        val markerMatches = current?.isDataFlavorSupported(OWNERSHIP_FLAVOR) == true &&
-            runCatching { current.getTransferData(OWNERSHIP_FLAVOR) == expected.token }
-                .getOrDefault(false)
-        return current === expected || markerMatches
+        return current === expected || (current?.isDataFlavorSupported(OWNERSHIP_FLAVOR) == true &&
+            current.getTransferData(OWNERSHIP_FLAVOR) == expected.token)
     }
 
     private fun releaseOwnership(expected: OwnedSensitiveSelection) {

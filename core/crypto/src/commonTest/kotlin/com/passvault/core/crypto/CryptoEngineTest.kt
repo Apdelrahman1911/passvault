@@ -35,6 +35,26 @@ class CryptoEngineTest {
     // ==================== Encryption/Decryption Tests ====================
 
     @Test
+    fun `production AEAD authenticates empty plaintext and binds its context`() = runTest {
+        val engine = LibsodiumCryptoEngine()
+        val key = ByteArray(32)
+        val aad = byteArrayOf(1)
+        val first = engine.encrypt(byteArrayOf(), key, aad).getOrThrow()
+        try {
+            val second = engine.encrypt(byteArrayOf(), key, aad).getOrThrow()
+            try {
+                assertFalse(first.nonce.contentEquals(second.nonce))
+                assertTrue(engine.decrypt(first.ciphertext, first.nonce, key, aad).getOrThrow().isEmpty())
+                assertTrue(engine.decrypt(first.ciphertext, first.nonce, key, byteArrayOf(2)).isFailure)
+            } finally {
+                second.clear()
+            }
+        } finally {
+            first.clear()
+        }
+    }
+
+    @Test
     fun `encrypt produces different ciphertext for same plaintext`() = runTest {
         val plaintext = "Test message".encodeToByteArray()
         val key = ByteArray(32) { it.toByte() }

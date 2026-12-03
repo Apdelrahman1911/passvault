@@ -7,6 +7,11 @@ rules:
       category: security
       confidence: HIGH
       cwe: CWE-327
+    paths:
+      exclude:
+        # Legitimate KDBX 3.1/4.0 third-party container import (AES-KDF & AES-256-CBC per KeePass spec).
+        # PassVault's own vault & backup encryption strictly uses XChaCha20-Poly1305.
+        - core/interchange/src/jvmCommon/kotlin/com/passvault/core/interchange/JvmAes.kt
     pattern-regex: '"(?i:(?:AES|DES|DESEDE|RC2|RC4)(?:/ECB(?:/[A-Z0-9-]+)?)?)"'
 
   - id: passvault.kotlin.weak-random-in-security-code
@@ -45,6 +50,7 @@ rules:
         - "**/src/*Test/**"
         - "**/src/test/**"
         - "**/src/androidHostTest/**"
+        - core/testing/**
         - app-desktop/src/desktopMain/kotlin/com/passvault/desktop/Main.kt
         - scripts/testdata/security-analysis/**
     pattern-either:

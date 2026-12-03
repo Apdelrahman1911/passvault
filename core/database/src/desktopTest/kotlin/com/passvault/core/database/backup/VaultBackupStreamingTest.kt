@@ -61,6 +61,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import com.passvault.core.database.item.TemplateRepository
+import com.passvault.core.database.item.VaultItemRepository
+import com.passvault.core.domain.item.ItemPayload
+import com.passvault.core.domain.item.ItemTemplate
+import com.passvault.core.domain.item.VaultItem
+import com.passvault.core.domain.item.VaultItemType
 import kotlin.test.assertNull
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
@@ -1256,6 +1262,98 @@ class VaultBackupStreamingTest {
         }
     }
 
+    @Test
+    fun `format three preserves typed items trash history templates and existing attachment objects`() = runTest {
+        val items = VaultItemRepository(
+            database, vaultRepository, cryptoEngine, credentialRepository, attachmentRepository,
+        )
+        val templates = TemplateRepository(database, vaultRepository, cryptoEngine)
+        val secret = SensitiveText.from("format three fixture")
+        try {
+            val template = templates.create(ItemTemplate("", "", secret, VaultItemType.SECURE_NOTE, emptyList(), 0, 0))
+            val item = items.create(
+                VaultItem(CredentialId(""), "", secret, ItemPayload.SecureNote(secret), createdAt = 0, updatedAt = 0),
+            )
+            items.moveToTrash(item.id, Long.MAX_VALUE)
+            createBackup()
+            assertContentEquals(BACKUP_V3_MAGIC, Files.newInputStream(backupPath).use { it.readNBytes(8) })
+            items.permanentlyDelete(item.id)
+            templates.delete(template)
+            withBackupPassword { password ->
+                backupService.restoreBackup(PathBackupSource(backupPath), password).getOrThrow()
+            }
+            unlockExistingVault()
+            assertNull(items.get(item.id))
+            assertEquals(item.id, items.trash().single().id)
+            assertEquals(item.revision, items.revisions(item.id).single())
+            assertEquals(template.revision, templates.list().single().revision)
+            assertEquals(item.id, items.restoreRevision(item.id, item.revision).id)
+            assertEquals("format three fixture", assertNotNull(items.get(item.id)).title.toStringUnsafe())
+            assertEquals(1, database.attachmentDao().getByCredential(credentialId.value).size)
+        } finally {
+            secret.clear()
+        }
+    }
+
+    @Test
+    fun `duplicate authenticates and reencrypts the legacy attachment under a new owner`() = runTest {
+        val items = VaultItemRepository(
+            database, vaultRepository, cryptoEngine, credentialRepository, attachmentRepository,
+        )
+        val copied = items.duplicateItem(credentialId)
+        val newObject = database.attachmentDao().getByCredential(copied.id.value).single()
+        val original = database.attachmentDao().getByCredential(credentialId.value).single()
+        assertTrue(original.storagePath != newObject.storagePath)
+        assertTrue(original.keyDerivationContext != newObject.keyDerivationContext)
+        val sink = RecordingAttachmentSink()
+        attachmentRepository.copyContentTo(copied.id, copied.attachments.single(), sink).getOrThrow()
+        assertContentEquals(attachmentContent, sink.bytes())
+        items.moveToTrash(copied.id, Long.MAX_VALUE)
+        items.purgeExpiredTrash(Long.MAX_VALUE)
+        assertFalse(blobStore.exists(newObject.storagePath))
+        assertTrue(blobStore.exists(original.storagePath))
+    }
+
+    @Test
+    fun `format three excludes device bound passkeys and requires a provider to restore software keys`() = runTest {
+        val ciphertext = vaultRepository.withUnlockedSession { vek ->
+            PaddedPayload.encrypt(cryptoEngine, byteArrayOf(1, 2, 3), vek, maxPlaintextBytes = 64).getOrThrow()
+        }
+        val record = PortableSoftwarePasskey(ByteArray(32) { it.toByte() }, ciphertext.nonce.copyOf(),
+            CryptoEnvelope.encode(ciphertext))
+        ciphertext.clear()
+        val provider = PasskeyFixture(record)
+        val service = createBackupService(passkeys = provider)
+        withBackupPassword { password ->
+            val inspection = service.createBackup(password, PathBackupSink(backupPath)).getOrThrow()
+            assertEquals(PasskeyBackupCounts(1, 2, 1), inspection.passkeys)
+            val inspected = backupService.inspectBackup(PathBackupSource(backupPath), password).getOrThrow()
+            assertEquals(inspection.passkeys, inspected.passkeys)
+            assertTrue(backupService.restoreBackup(PathBackupSource(backupPath), password).isFailure)
+            assertNotNull(credentialRepository.getById(credentialId).getOrThrow()).clearSensitiveValues()
+            service.restoreBackup(PathBackupSource(backupPath), password).getOrThrow()
+            val imported = assertNotNull(provider.restored)
+            assertContentEquals(record.credentialId, imported.credentialId)
+            assertContentEquals(record.nonce, imported.nonce)
+            assertContentEquals(record.encryptedSoftwareCredential, imported.encryptedSoftwareCredential)
+            assertEquals(1, provider.emitted)
+        }
+    }
+
+    private class PasskeyFixture(private val exportable: PortableSoftwarePasskey) : PortablePasskeyBackupAdapter {
+        var restored: PortableSoftwarePasskey? = null
+        var emitted = 0
+
+        override suspend fun counts() = PasskeyBackupCounts(1, skippedDeviceBound = 2, skippedByPolicy = 1)
+        override suspend fun forEachEligibleSoftwareRecord(consume: suspend (PortableSoftwarePasskey) -> Unit) {
+            emitted++
+            consume(exportable)
+        }
+        override suspend fun clearPortableRecords() { restored = null }
+        override suspend fun insertPortableRecord(record: PortableSoftwarePasskey) { restored = record }
+        override suspend fun verifyRestoredRecords() { checkNotNull(restored) }
+    }
+
     private suspend fun readMagic(source: BackupContentSource): ByteArray {
         val magic = ByteArray(BACKUP_V2_MAGIC.size)
         var offset = 0
@@ -1279,7 +1377,9 @@ class VaultBackupStreamingTest {
     private fun createBackupService(
         backupDao: VaultBackupDao = database.vaultBackupDao(),
         attachmentLifecycleManager: AttachmentLifecycleManager = attachmentRepository,
+        passkeys: PortablePasskeyBackupAdapter? = null,
     ) = VaultBackupService(
+        passkeyAdapter = passkeys,
         backupDao = backupDao,
         database = database,
         cryptoEngine = cryptoEngine,
@@ -1565,7 +1665,7 @@ class VaultBackupStreamingTest {
         Files.list(path).use { assertEquals(0, it.count()) }
     }
 
-    private class ByteArrayAttachmentSource(
+    internal class ByteArrayAttachmentSource(
         override val displayName: String,
         private val content: ByteArray,
     ) : AttachmentContentSource {
@@ -1604,7 +1704,7 @@ class VaultBackupStreamingTest {
         override suspend fun close() = Unit
     }
 
-    private class RecordingAttachmentSink : AttachmentContentSink {
+    internal class RecordingAttachmentSink : AttachmentContentSink {
         private val output = java.io.ByteArrayOutputStream()
         var committed = false
 
@@ -1623,7 +1723,7 @@ class VaultBackupStreamingTest {
         fun bytes(): ByteArray = output.toByteArray()
     }
 
-    private class PathBackupSink(private val path: Path) : BackupContentSink {
+    internal class PathBackupSink(private val path: Path) : BackupContentSink {
         private var output: OutputStream? = Files.newOutputStream(path)
         var committed = false
         var aborted = false
@@ -1648,7 +1748,7 @@ class VaultBackupStreamingTest {
         }
     }
 
-    private open class PathBackupSource(
+    internal open class PathBackupSource(
         private val path: Path,
         private val maximumChunkBytes: Int = Int.MAX_VALUE,
     ) : BackupContentSource {

@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 
 class GeneratorViewModel(
     private val cryptoEngine: CryptoEngine,
+    private val siteRule: SitePasswordRule? = null,
 ) : ViewModel(), EntrySensitiveStateOwner {
 
     private val passwordGenerator = SecurePasswordGenerator(cryptoEngine)
@@ -50,6 +51,12 @@ class GeneratorViewModel(
 
     fun onEvent(event: GeneratorEvent) {
         when (event) {
+            is GeneratorEvent.ApplyWebsiteRule -> {
+                if (event.rule == null || event.rule.valid) {
+                    _state.update { it.copy(websiteRule = event.rule, isPassphraseMode = false) }
+                    generatePassword()
+                }
+            }
             is PasswordOptionEvent -> updatePasswordOptions(event)
             is PassphraseOptionEvent -> updatePassphraseOptions(event)
             GeneratorEvent.OnGenerateClick -> generateCurrentMode()
@@ -115,7 +122,7 @@ class GeneratorViewModel(
         clearGeneratedOutput()
         generationJob = viewModelScope.launch {
             val currentState = _state.value
-            if (!currentState.hasSelectedCharacterSet()) {
+            if (currentState.websiteRule == null && !currentState.hasSelectedCharacterSet()) {
                 _state.update {
                     it.copy(
                         isGenerating = false,
@@ -126,7 +133,9 @@ class GeneratorViewModel(
             }
 
             try {
-                val password = passwordGenerator.generate(currentState.toGenerationOptions()).getOrThrow()
+                val options = currentState.toGenerationOptions()
+                val password = currentState.websiteRule?.generate(currentState.length, ::secureRandomIndex)
+                    ?: passwordGenerator.generate(siteRule?.apply(options) ?: options).getOrThrow()
                 currentCoroutineContext().ensureActive()
                 _state.update {
                     it.copy(
@@ -231,7 +240,6 @@ class GeneratorViewModel(
                 includeSymbols = it.includeSymbols,
                 excludeAmbiguous = it.excludeAmbiguous,
                 isPassphraseMode = it.isPassphraseMode,
-                wordSeparator = it.wordSeparator,
             )
         }
     }
@@ -242,6 +250,7 @@ class GeneratorViewModel(
     }
 
     data class GeneratorState(
+        val websiteRule: WebsiteRule? = null,
         val length: Int = 16,
         val includeUppercase: Boolean = true,
         val includeLowercase: Boolean = true,
@@ -256,9 +265,12 @@ class GeneratorViewModel(
         val isGenerating: Boolean = false,
         val errorMessage: UiText? = null,
         val statusMessage: UiText? = null,
-    )
+    ) {
+        override fun toString() = "GeneratorState([REDACTED])"
+    }
 
     sealed interface GeneratorEvent {
+        data class ApplyWebsiteRule(val rule: WebsiteRule?) : GeneratorEvent
         data class OnLengthChanged(val length: Int) : PasswordOptionEvent
         data class OnIncludeUppercaseChanged(val include: Boolean) : PasswordOptionEvent
         data class OnIncludeLowercaseChanged(val include: Boolean) : PasswordOptionEvent
@@ -266,7 +278,9 @@ class GeneratorViewModel(
         data class OnIncludeSymbolsChanged(val include: Boolean) : PasswordOptionEvent
         data class OnExcludeAmbiguousChanged(val exclude: Boolean) : PasswordOptionEvent
         data class OnWordCountChanged(val count: Int) : PassphraseOptionEvent
-        data class OnWordSeparatorChanged(val separator: String) : PassphraseOptionEvent
+        data class OnWordSeparatorChanged(val separator: String) : PassphraseOptionEvent {
+            override fun toString() = "OnWordSeparatorChanged([REDACTED])"
+        }
         data object OnGenerateClick : GeneratorEvent
         data object OnCopyClick : GeneratorEvent
         data object OnUseClick : GeneratorEvent
@@ -280,8 +294,12 @@ class GeneratorViewModel(
     sealed interface PassphraseOptionEvent : GeneratorEvent
 
     sealed interface GeneratorEffect {
-        data class CopyToClipboard(val password: String) : GeneratorEffect
-        data class UsePassword(val password: String) : GeneratorEffect
+        data class CopyToClipboard(val password: String) : GeneratorEffect {
+            override fun toString() = "CopyToClipboard([REDACTED])"
+        }
+        data class UsePassword(val password: String) : GeneratorEffect {
+            override fun toString() = "UsePassword([REDACTED])"
+        }
     }
 
     enum class PasswordStrength {

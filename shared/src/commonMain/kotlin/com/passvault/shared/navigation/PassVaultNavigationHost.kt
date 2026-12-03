@@ -40,6 +40,7 @@ import com.passvault.core.domain.repository.LockReason
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.domain.repository.lockWithBoundedRetry
 import com.passvault.core.navigation.AppCommand
+import com.passvault.core.navigation.AppNavigator
 import com.passvault.core.navigation.AppCommandDispatcher
 import com.passvault.core.navigation.AuthRoute
 import com.passvault.core.navigation.BackDisposition
@@ -47,6 +48,8 @@ import com.passvault.core.navigation.BackupRoute
 import com.passvault.core.navigation.ExternalNavigationDispatcher
 import com.passvault.core.navigation.ExternalNavigationParseResult
 import com.passvault.core.navigation.ExternalNavigationParser
+import com.passvault.core.navigation.ExternalNavigationIntent
+import com.passvault.core.navigation.NavigationMutation
 import com.passvault.core.navigation.GeneratorRoute
 import com.passvault.core.navigation.HealthRoute
 import com.passvault.core.navigation.NavigationRoot
@@ -105,8 +108,9 @@ private fun rememberNavigationHostRuntime(
     val unlockViewModel: UnlockViewModel = koinInject()
     val credentialRepository: CredentialRepository = koinInject()
     val folderRepository: FolderRepository = koinInject()
-    val validator = remember(credentialRepository, folderRepository) {
-        RestoredNavigationValidator(credentialRepository, folderRepository)
+    val items = koinInject<com.passvault.shared.di.VaultItemAccess>()
+    val validator = remember(credentialRepository, folderRepository, items) {
+        RestoredNavigationValidator(credentialRepository, folderRepository, items::exists)
     }
     val backCoordinator = remember(composition.navigator) {
         NavigationBackCoordinator(composition.navigator)
@@ -161,10 +165,7 @@ internal fun PassVaultNavigationHost(
     var previousSessionObservation by remember { mutableStateOf(SessionCleanupObservation()) }
     var pendingSecurityAcknowledgement by remember { mutableLongStateOf(0L) }
 
-    DisposableEffect(navigator, hostResumed) {
-        navigator.setHostResumed(hostResumed)
-        onDispose { navigator.setHostResumed(false) }
-    }
+    ObserveHostResumed(navigator, hostResumed)
     DisposableEffect(userActivitySignal) { onDispose(userActivitySignal::close) }
 
     ObserveAuthenticationNavigationEffects(context)
@@ -206,7 +207,9 @@ internal fun PassVaultNavigationHost(
         userActivitySignal = userActivitySignal,
     )
 
-    NavigationDisplay(context, userActivitySignal, hostResumed)
+    com.passvault.shared.navigation.adapters.SessionExpansionBindings(sessionState) {
+        NavigationDisplay(context, userActivitySignal, hostResumed)
+    }
 }
 
 @Composable
@@ -223,8 +226,9 @@ private fun NavigationDisplay(
     val activeEntries = entryCollections.active(root, selected)
     val disposition = context.backCoordinator.effectiveDisposition(hostResumed)
     val visibleEntries = entriesAllowedByBackPolicy(activeEntries, disposition)
-    val transitions = remember(layoutDirection) {
-        platformNavigationTransitionSpecs(layoutDirection)
+    val reducedMotion = com.passvault.core.designsystem.tokens.LocalReducedMotion.current
+    val transitions = remember(layoutDirection, reducedMotion) {
+        platformNavigationTransitionSpecs(layoutDirection, reducedMotion)
     }
     val modifier = Modifier
         .fillMaxSize()
@@ -503,7 +507,7 @@ private fun applyUnlockedCommand(context: RouteAdapterContext, command: AppComma
                 resetStack = true,
                 token = token,
             ).checkExpected()
-            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnSearchClick)
+            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.QuickAccess(true))
         }
         AppCommand.GENERATOR -> openCommandTarget(context, TopLevelDestination.GENERATOR, token = token)
         AppCommand.HEALTH -> openCommandTarget(
@@ -621,7 +625,11 @@ private suspend fun applyPendingExternal(
     envelope: com.passvault.core.navigation.ExternalNavigationEnvelope,
 ) {
     if (validator.validateExternal(envelope.intent)) {
-        context.navigator.applyValidatedExternal(envelope).checkExpected()
+        val result = context.navigator.applyValidatedExternal(envelope)
+        result.checkExpected()
+        if (result == NavigationMutation.Applied && envelope.intent == ExternalNavigationIntent.Search) {
+            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnSearchClick)
+        }
     } else {
         context.navigator.rejectPendingExternal(envelope.deliveryId)
     }
@@ -643,5 +651,13 @@ private fun ObserveAutoLock(
                 onLockFailed = { context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnLockFailed) },
             ).run()
         }
+    }
+}
+
+@Composable
+private fun ObserveHostResumed(navigator: AppNavigator, hostResumed: Boolean) {
+    DisposableEffect(navigator, hostResumed) {
+        navigator.setHostResumed(hostResumed)
+        onDispose { navigator.setHostResumed(false) }
     }
 }

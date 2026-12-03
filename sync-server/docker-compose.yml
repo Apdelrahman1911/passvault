@@ -1,0 +1,28 @@
+services:
+  passvault-sync:
+    build: .
+    image: passvault-sync-server:1.0.0
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8443:8443"
+    environment:
+      PASSVAULT_SYNC_HOST: "0.0.0.0"
+      PASSVAULT_SYNC_PORT: "8443"
+      PASSVAULT_SYNC_DATA_DIR: "/data"
+      PASSVAULT_SYNC_TLS_CERT_PATH: "/certs/fullchain.pem"
+      PASSVAULT_SYNC_TLS_KEY_PATH: "/certs/privkey.pem"
+      PASSVAULT_SYNC_TOKENS_FILE: "/config/tokens.json"
+      PASSVAULT_SYNC_MAX_NAMESPACE_BYTES: "1073741824"
+      PASSVAULT_SYNC_RATE_LIMIT_PER_MIN: "120"
+    volumes:
+      - passvault_sync_data:/data
+      - ./certs:/certs:ro
+      - ./config:/config:ro
+
+volumes:
+  passvault_sync_data:

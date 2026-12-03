@@ -337,7 +337,7 @@ jobs:
           cache-disabled: true
 
       - name: Compile the shared Desktop graph
-        run: ./gradlew :shared:compileKotlinDesktop :app-desktop:compileKotlinDesktop --stacktrace
+        run: ./gradlew compileKotlinDesktop :core:navigation:compileKotlinJvm :app-cli:compileKotlin --stacktrace
 
       - name: Upload compact verification evidence
         if: always()

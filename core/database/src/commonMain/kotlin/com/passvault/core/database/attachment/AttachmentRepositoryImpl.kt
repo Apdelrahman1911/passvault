@@ -35,6 +35,8 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
+private val transferMutex = Mutex()
+
 private object StableAttachmentOperationKey : CoroutineContext.Key<StableAttachmentOperation>
 
 private object StableAttachmentOperation : AbstractCoroutineContextElement(StableAttachmentOperationKey)
@@ -148,6 +150,73 @@ class AttachmentRepositoryImpl(
             }
         }
     }
+
+    /** Caller owns both vault sessions and attachment operation locks, and the destination Room transaction. */
+    internal suspend fun copyUnlocked(
+        entity: AttachmentRecordEntity,
+        sourceKey: ByteArray,
+        target: AttachmentRepositoryImpl,
+        targetId: CredentialId,
+        targetKey: ByteArray,
+    ): AttachmentMetadata {
+        val filename = readAttachmentFilename(entity, entity.credentialId, sourceKey, cryptoEngine)
+        require(filename is AttachmentFilenameRead.Readable)
+        if (entity.requireStableStorageKind() == AttachmentStorageKind.LEGACY) {
+            return target.copyLegacyMetadata(entity, filename, targetId, targetKey)
+        }
+        require(!filename.requiresRename) { "Managed attachment needs a filename repair before duplication" }
+        val key = deriveAttachmentKey(sourceKey, entity.keyDerivationContext)
+        return try {
+            requireManagedEntity(entity)
+            transferAttachment(
+                filename.value, entity.sizeBytes,
+                decrypt = { sink ->
+                    codec.decryptObject(entity.storagePath, entity.sizeBytes, key, entity.toBinding(), sink)
+                },
+                import = { source -> target.importUnlocked(targetId, source, targetKey) },
+            )
+        } finally {
+            cryptoEngine.secureWipe(key)
+            // A rollback after object publication leaves an unreferenced encrypted object for the next recovery sweep.
+            target.recoveryCompleted = false
+        }
+    }
+
+    private suspend fun copyLegacyMetadata(
+        original: AttachmentRecordEntity, filename: AttachmentFilenameRead.Readable,
+        target: CredentialId, vek: ByteArray,
+    ): AttachmentMetadata {
+        requireAttachmentSlot(attachmentDao.getOccupiedSlotCount(target.value))
+        val id = Uuid.random().toString()
+        val context = Uuid.random().toString()
+        val key = deriveAttachmentKey(vek, context)
+        try {
+            val encrypted = encryptFilename(filename.value, id, target.value, key)
+            try {
+                val copy = original.copy(
+                    id = id, credentialId = target.value, encryptedFilename = CryptoEnvelope.encode(encrypted),
+                    filenameNonce = encrypted.nonce.copyOf(), keyDerivationContext = context,
+                    storagePath = "legacy/$id", createdAt = clock.now().toEpochMilliseconds(),
+                )
+                attachmentDao.insert(copy)
+                return copy.toMetadata(filename.value).copy(availability = AttachmentAvailability.LEGACY_METADATA_ONLY)
+            } finally {
+                encrypted.clear()
+            }
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    internal suspend fun <T> withCopyLocks(target: AttachmentRepositoryImpl, block: suspend () -> T): T =
+        transferMutex.withLock {
+            withStableAttachments {
+                if (target === this) block() else target.operationMutex.withLock {
+                    target.recoverInterruptedOperations()
+                    block()
+                }
+            }
+        }
 
     private suspend fun validateImportBounds(
         credentialId: CredentialId,

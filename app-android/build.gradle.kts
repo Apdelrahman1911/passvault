@@ -638,6 +638,7 @@ android {
     }
 
     sourceSets {
+        getByName("main").kotlin.directories.add("../app-desktop/src/providerMain/kotlin")
         getByName("debug") {
             assets.directories.add("src/debug/assets")
         }
@@ -809,6 +810,7 @@ tasks.named("check") {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(libs.room.runtime)
 
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)

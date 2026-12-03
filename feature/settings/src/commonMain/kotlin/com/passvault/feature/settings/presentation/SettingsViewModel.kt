@@ -550,6 +550,8 @@ class SettingsViewModel(
         val isBiometricLoading: Boolean = false,
         val isLockingVault: Boolean = false,
     ) {
+        override fun toString() = "SettingsState([REDACTED])"
+
         val passwordsMatch: Boolean
             get() = newPassword == confirmPassword && confirmPassword.isNotEmpty()
 
@@ -620,9 +622,15 @@ class SettingsViewModel(
         data object OnExportClick : SettingsEvent
         data object OnImportClick : SettingsEvent
         data object OnBackupClick : SettingsEvent
-        data class OnCurrentPasswordChanged(val password: String) : SettingsEvent
-        data class OnNewPasswordChanged(val password: String) : SettingsEvent
-        data class OnConfirmPasswordChanged(val password: String) : SettingsEvent
+        data class OnCurrentPasswordChanged(val password: String) : SettingsEvent {
+            override fun toString() = "OnCurrentPasswordChanged([REDACTED])"
+        }
+        data class OnNewPasswordChanged(val password: String) : SettingsEvent {
+            override fun toString() = "OnNewPasswordChanged([REDACTED])"
+        }
+        data class OnConfirmPasswordChanged(val password: String) : SettingsEvent {
+            override fun toString() = "OnConfirmPasswordChanged([REDACTED])"
+        }
         data object OnChangePasswordConfirm : SettingsEvent
         data object OnChangePasswordCancel : SettingsEvent
         data object OnDismissError : SettingsEvent

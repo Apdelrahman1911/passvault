@@ -122,7 +122,7 @@ object Breakpoints {
     val mediumMin = 600.dp
 
     /**
-     * Expanded width (tablet landscape, desktop) - 840dp and up.
+     * Expanded width (tablet landscape, desktop) - 1024dp and up.
      */
-    val expandedMin = 840.dp
+    val expandedMin = 1024.dp
 }

@@ -15,13 +15,17 @@ sealed interface UiText {
     data class Resource(
         val resource: StringResource,
         val arguments: List<Any> = emptyList(),
-    ) : UiText
+    ) : UiText {
+        override fun toString(): String = "Resource(redacted)"
+    }
 
     /**
      * Text originating outside the application catalog, such as a user-selected file name.
      */
     @Immutable
-    data class Dynamic(val value: String) : UiText
+    data class Dynamic(val value: String) : UiText {
+        override fun toString(): String = "Dynamic(redacted)"
+    }
 }
 
 fun uiText(resource: StringResource, vararg arguments: Any): UiText =

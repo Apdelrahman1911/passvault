@@ -10,6 +10,16 @@ import kotlin.test.assertTrue
 
 class Argon2Test {
     @Test
+    fun `production Argon2 rejects either cost below the historical read floor`() = runTest {
+        val engine = LibsodiumCryptoEngine()
+        val minimum = Argon2Parameters.MINIMUM
+        val password = byteArrayOf(1)
+        val salt = ByteArray(16)
+        assertTrue(engine.deriveKey(password, salt, minimum.opsLimit - 1, minimum.memLimit).isFailure)
+        assertTrue(engine.deriveKey(password, salt, minimum.opsLimit, minimum.memLimit - 1).isFailure)
+    }
+
+    @Test
     fun `lowercase hexadecimal KDF input is byte exact and always cleared`() {
         val password = byteArrayOf(0x00, 0x0F, 0x10, 0xFF.toByte())
         var successfulTemporary: ByteArray? = null
@@ -36,14 +46,14 @@ class Argon2Test {
     fun `production Argon2 preserves the historical lowercase hex input`() = runTest {
         val password = byteArrayOf(0x00, 0xFF.toByte(), 0x01)
         val salt = ByteArray(16) { it.toByte() }
-        val expected = decodeHex("2bc5a714c8397bb9e89e70c957231bd3cd4f0b4ffe32bb6ca1f5067196b60b15")
+        val expected = decodeHex("1a0d76dff86c7492e7558a566c66e6c51e91eb20bcf4ef179edfef064b25eaef")
         var derived: DerivedKey? = null
         try {
             derived = LibsodiumCryptoEngine().deriveKey(
                 password = password,
                 salt = salt,
-                opsLimit = 1,
-                memLimit = 8 * 1024,
+                opsLimit = 2,
+                memLimit = 32 * 1024 * 1024,
             ).getOrThrow()
 
             assertContentEquals(expected, derived.key)
@@ -59,14 +69,14 @@ class Argon2Test {
     fun `production Argon2 matches the established text password vector`() = runTest {
         val password = "TestPassword123!".encodeToByteArray()
         val salt = ByteArray(16) { it.toByte() }
-        val expected = decodeHex("4c1422bcf6ea79ca8b843170ffbaf713f854f1b97e4fd0df07d741a650cacab7")
+        val expected = decodeHex("e1cc35342fdd3430fa51e8392a017096772e453c752f0be2e57d0620d76b6814")
         var derived: DerivedKey? = null
         try {
             derived = LibsodiumCryptoEngine().deriveKey(
                 password = password,
                 salt = salt,
-                opsLimit = 1,
-                memLimit = 8 * 1024,
+                opsLimit = 2,
+                memLimit = 32 * 1024 * 1024,
             ).getOrThrow()
 
             assertContentEquals(expected, derived.key)

@@ -1,7 +1,12 @@
 package com.passvault.shared.navigation.adapters
 
+import com.passvault.core.designsystem.generated.resources.error_vault_load
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.passvault.shared.di.VaultItemAccess
 import org.koin.compose.koinInject
 import com.passvault.shared.navigation.GeneratedPasswordHandoff
 import androidx.compose.runtime.DisposableEffect
@@ -64,7 +69,7 @@ private fun VaultRootEntry(context: RouteAdapterContext, route: VaultRoute.Vault
                     context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnSearchDismiss)
             }
         },
-        blocksForwardNavigation = disposition == BackDisposition.HandleInPlace,
+        blocksForwardNavigation = state.showNewFolderDialog || state.folderPendingDeletion != null,
     )
     ObserveVaultEffects(context, token)
     VaultScreen(
@@ -81,25 +86,55 @@ private fun CredentialDetailEntry(context: RouteAdapterContext, route: VaultRout
     val state by viewModel.state.collectAsState()
     val token = entryNavigationToken(context.navigator, route)
     RegisterCredentialBack(context, token, viewModel, credentialBackDisposition(state))
-    ObserveCredentialEffects(
-        context = context,
-        viewModel = viewModel,
-        token = token,
-        onNavigateBack = {
-            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
-            context.popAfterGuard(token)
-        },
-    )
-    LaunchedEffect(viewModel, route.credentialId) {
-        viewModel.loadCredential(CredentialId(route.credentialId))
+    ObserveDetailEffects(context, viewModel, token)
+    val items = koinInject<VaultItemAccess>()
+    val id = CredentialId(route.credentialId)
+    var typed by remember(id) { mutableStateOf<Boolean?>(null) }
+    var failed by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(viewModel, id) {
+        try {
+            typed = items.isTyped(id)
+            if (typed == false) viewModel.loadCredential(id)
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) { failed = true }
+    }
+    val copied: (CredentialId) -> Unit = { newId ->
+        context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+        context.replaceCurrent(VaultRoute.CredentialDetail(newId.value), token)
     }
     DisposableEffect(viewModel) { onDispose { viewModel.clearForLock() } }
-    CredentialDetailScreen(
-        modifier = Modifier.testTag("screen.vault.credential-detail"),
-        state = state,
-        credentialId = CredentialId(route.credentialId),
-        onEvent = viewModel::onEvent,
-        onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
+    val vault by context.vaultViewModel.state.collectAsState()
+    ObserveVaultEffects(context, token)
+    com.passvault.feature.vault.ui.CredentialListScreen(
+        state = vault,
+        onEvent = context.vaultViewModel::onEvent,
+        detail = {
+            if (failed) {
+                androidx.compose.material3.Text(org.jetbrains.compose.resources.stringResource(
+                    com.passvault.core.designsystem.generated.resources.Res.string.error_vault_load,
+                ))
+            } else if (typed == true) {
+                ItemDetails(items, id, {
+                    context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                    context.popAfterGuard(token)
+                }, copied)
+            } else if (typed == false) CredentialDetailScreen(
+                encryptedTrash = true,
+                itemActions = {
+                    DuplicateAction(items, id, copied)
+                    LegacyExpiryAction(items, id) {
+                        viewModel.clearForLock()
+                        typed = true
+                        context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                    }
+                },
+                modifier = Modifier.testTag("screen.vault.credential-detail"),
+                state = state,
+                credentialId = CredentialId(route.credentialId),
+                onEvent = viewModel::onEvent,
+                onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
+            )
+        },
     )
 }
 
@@ -132,6 +167,12 @@ private fun CredentialCreateEntry(context: RouteAdapterContext, route: VaultRout
     }
     CredentialEditScreen(
         modifier = Modifier.testTag("screen.vault.credential-create"),
+        typeSelector = {
+            ItemTypeSelector(koinInject(), route.folderId, !state.isDirty && !state.isBusy) { id ->
+                context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                context.replaceCurrent(VaultRoute.CredentialDetail(id.value), token)
+            }
+        },
         state = state,
         onEvent = viewModel::onEvent,
     )
@@ -169,7 +210,12 @@ private fun ObserveVaultEffects(context: RouteAdapterContext, token: NavigationT
             if (!context.navigator.isCurrent(token)) return@collect
             when (effect) {
                 is VaultViewModel.VaultEffect.NavigateToCredentialDetail ->
-                    context.openCredential(effect.credentialId, token)
+                    if (token.route is VaultRoute.CredentialDetail) {
+                        if (!context.backCoordinator.canLeaveForForwardNavigation()) return@collect
+                        context.replaceCurrent(VaultRoute.CredentialDetail(effect.credentialId.value), token)
+                    } else {
+                        context.openCredential(effect.credentialId, token)
+                    }
                 is VaultViewModel.VaultEffect.NavigateToCredentialEdit -> {
                     val route = effect.credentialId?.let { id -> VaultRoute.CredentialEdit(id.value) }
                         ?: VaultRoute.CredentialCreate()
@@ -267,4 +313,17 @@ private fun selectTab(
 ) {
     if (!context.backCoordinator.canLeaveForForwardNavigation()) return
     context.navigator.selectTab(destination, token).checkExpected()
+}
+
+@Composable
+private fun ObserveDetailEffects(context: RouteAdapterContext, viewModel: CredentialViewModel, token: NavigationToken) {
+    ObserveCredentialEffects(
+        context = context,
+        viewModel = viewModel,
+        token = token,
+        onNavigateBack = {
+            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+            context.popAfterGuard(token)
+        },
+    )
 }

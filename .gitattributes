@@ -18,3 +18,7 @@
 *.pfx binary
 *.jks binary
 *.keystore binary
+
+# Preserve exact byte-for-byte CRLF golden CSV fixtures
+test-fixtures/interchange/**/*.csv -text
+core/interchange/src/desktopTest/resources/interchange/**/*.csv -text

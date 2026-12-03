@@ -30,6 +30,7 @@ import platform.Foundation.NSFileProtectionKey
 import platform.Foundation.NSInputStream
 import platform.Foundation.NSOutputStream
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
 import platform.Foundation.inputStreamWithFileAtPath
@@ -439,6 +440,9 @@ private fun safeImportedDisplayName(name: String): String = name.takeIf {
 internal fun protectIosBackupPath(fileManager: NSFileManager, path: String) {
     check(fileManager.setAttributes(IOS_BACKUP_PROTECTION, ofItemAtPath = path, error = null)) {
         "The temporary backup file could not be protected"
+    }
+    check(NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)) {
+        "The temporary backup file could not be excluded from backups"
     }
 }
 

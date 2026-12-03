@@ -334,7 +334,9 @@ private data class CustomFieldDraft(
     val name: String,
     val value: String,
     val isSecret: Boolean,
-)
+) {
+    override fun toString() = "CustomFieldDraft([REDACTED])"
+}
 
 @Composable
 private fun AddCustomFieldDialog(

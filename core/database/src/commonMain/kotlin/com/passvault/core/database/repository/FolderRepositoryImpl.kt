@@ -42,12 +42,16 @@ class FolderRepositoryImpl(
     override suspend fun getAll(): Result<List<Folder>> {
         return repositoryResult {
             sessionManager.withUnlockedSession { vek ->
-                val projections = folderDao.getAllSummaries()
-                validateFolderHierarchy(projections)
-                projections.map { projection ->
-                    decryptFolder(projection, vek)
-                }
+                listUnlocked(vek)
             }
+        }
+    }
+
+    internal suspend fun listUnlocked(vek: ByteArray): List<Folder> {
+        val projections = folderDao.getAllSummaries()
+        validateFolderHierarchy(projections)
+        return projections.map { projection ->
+            decryptFolder(projection, vek)
         }
     }
 
@@ -80,29 +84,32 @@ class FolderRepositoryImpl(
     override suspend fun save(folder: Folder): Result<FolderId> {
         return repositoryResult {
             sessionManager.withUnlockedSession { vek ->
-                folder.id.value.requireRecordIdentifier("Folder ID")
-                folder.parentId?.value?.requireRecordIdentifier("Parent folder ID")
-                val normalizedName = folder.name.trim()
-                require(normalizedName.isNotEmpty()) { "Folder name is required" }
-                require(
-                    normalizedName.hasAtMostCodePoints(MAX_FOLDER_NAME_LENGTH) &&
-                        normalizedName.hasOnlySafeTextCodePoints(),
-                ) {
-                    "Folder name is too long"
-                }
-                folder.icon.requireBoundedMetadata("Folder icon", MAX_FOLDER_ICON_LENGTH)
-                require(folder.sortOrder >= 0) { "Folder sort order must not be negative" }
-                validateParent(folder)
-                val existingCreatedAt = folderDao.getById(folder.id.value)?.createdAt
-                val entity = encryptFolder(
-                    folder = folder.copy(name = normalizedName),
-                    vek = vek,
-                    createdAt = existingCreatedAt ?: folder.createdAt.toEpochMilliseconds(),
-                )
-                folderDao.insertOrUpdate(entity)
-                folder.id
+                saveUnlocked(folder, vek)
             }
         }
+    }
+
+    internal suspend fun saveUnlocked(folder: Folder, vek: ByteArray): FolderId {
+        folder.id.value.requireRecordIdentifier("Folder ID")
+        folder.parentId?.value?.requireRecordIdentifier("Parent folder ID")
+        val normalizedName = folder.name.trim()
+        require(normalizedName.isNotEmpty()) { "Folder name is required" }
+        require(
+            normalizedName.hasAtMostCodePoints(MAX_FOLDER_NAME_LENGTH) &&
+                normalizedName.hasOnlySafeTextCodePoints(),
+        ) {
+            "Folder name is too long"
+        }
+        folder.icon.requireBoundedMetadata("Folder icon", MAX_FOLDER_ICON_LENGTH)
+        require(folder.sortOrder >= 0) { "Folder sort order must not be negative" }
+        val existingCreatedAt = folderDao.getById(folder.id.value)?.createdAt
+        val entity = encryptFolder(
+            folder = folder.copy(name = normalizedName),
+            vek = vek,
+            createdAt = existingCreatedAt ?: folder.createdAt.toEpochMilliseconds(),
+        )
+        folderDao.saveInHierarchy(entity)
+        return folder.id
     }
 
     override suspend fun delete(id: FolderId): Result<Unit> {
@@ -149,10 +156,6 @@ class FolderRepositoryImpl(
                 32,
             ).getOrThrow()
             nameHash = blindIndex
-            require(
-                folderDao.searchByNameHash(blindIndex)
-                    .none { it.id != folder.id.value },
-            ) { "A folder with this name already exists" }
             val payload = FolderPayload(
                 name = folder.name,
                 description = null,
@@ -224,23 +227,6 @@ class FolderRepositoryImpl(
         } finally {
             cryptoEngine.secureWipe(folderKey)
             payloadJson?.let { cryptoEngine.secureWipe(it) }
-        }
-    }
-
-    private suspend fun validateParent(folder: Folder) {
-        val parentId = folder.parentId?.value ?: return
-        require(parentId != folder.id.value) { "A folder cannot contain itself" }
-        val existingParent = folderDao.getById(parentId)
-            ?: throw IllegalArgumentException("Parent folder does not exist")
-
-        val seen = mutableSetOf(folder.id.value)
-        var current: String? = existingParent.parentId
-        while (current != null) {
-            current.requireRecordIdentifier("Parent folder ID")
-            require(seen.add(current)) { "Folder hierarchy contains a cycle" }
-            val ancestor = folderDao.getById(current)
-                ?: throw IllegalArgumentException("Folder hierarchy contains a missing parent")
-            current = ancestor.parentId
         }
     }
 

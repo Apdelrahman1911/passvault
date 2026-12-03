@@ -1,0 +1,25 @@
+{
+    "manifest_version": 3,
+    "name": "PassVault",
+    "version": "1.0.0",
+    "description": "Use your paired PassVault desktop vault on approved HTTPS sites.",
+    "permissions": ["nativeMessaging", "activeTab", "alarms", "storage", "webNavigation", "clipboardWrite"],
+    "content_security_policy": {
+        "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+    },
+    "action": {
+        "default_title": "PassVault",
+        "default_popup": "popup/index.html"
+    },
+    "content_scripts": [
+        {
+            "matches": ["https://*/*"],
+            "js": ["content.js"],
+            "all_frames": false,
+            "run_at": "document_idle"
+        }
+    ],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}

@@ -76,9 +76,13 @@ class VaultUiSecurityCoordinator {
 
     /** Clears every live entry owner before clipboard cleanup and secure root replacement. */
     fun clearEntrySensitiveStateForLock() {
+        var failure: Throwable? = null
         entrySensitiveStateOwners.load().forEach { registration ->
-            registration.owner.clearForLock()
+            runCatching { registration.owner.clearForLock() }.onFailure { error ->
+                if (failure == null) failure = error
+            }
         }
+        failure?.let { throw it }
     }
 
     private inline fun updateEntrySensitiveStateOwners(

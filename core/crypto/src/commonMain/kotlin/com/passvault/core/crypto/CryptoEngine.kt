@@ -88,8 +88,8 @@ data class DerivedKey(
 ) {
     override fun equals(other: Any?): Boolean =
         other is DerivedKey &&
-            key.contentEquals(other.key) &&
-            salt.contentEquals(other.salt) &&
+            key.constantTimeContentEquals(other.key) &&
+            salt.constantTimeContentEquals(other.salt) &&
             opsLimit == other.opsLimit &&
             memLimit == other.memLimit
 
@@ -117,9 +117,9 @@ data class EncryptedData(
 ) {
     override fun equals(other: Any?): Boolean =
         other is EncryptedData &&
-            ciphertext.contentEquals(other.ciphertext) &&
+            ciphertext.constantTimeContentEquals(other.ciphertext) &&
             nonce.contentEquals(other.nonce) &&
-            tag.contentEquals(other.tag)
+            tag.constantTimeContentEquals(other.tag)
 
     override fun hashCode(): Int {
         var result = ciphertext.contentHashCode()
@@ -201,16 +201,14 @@ class VaultKeyHierarchy(
         vek: ByteArray,
         kek: ByteArray,
     ): Result<WrappedKey> {
+        if (vek.size != VEK_BYTES) return Result.failure(IllegalArgumentException("VEK must be 32 bytes"))
         return cryptoEngine.encrypt(vek, kek, "VEK_WRAP".encodeToByteArray())
             .map { encrypted ->
-                val wrapped = WrappedKey(
-                    ciphertext = encrypted.ciphertext.copyOf(),
-                    nonce = encrypted.nonce.copyOf(),
-                )
-                // WrappedKey takes independent ownership before every temporary
-                // representation, including the duplicate tag, is cleared.
-                encrypted.clear()
-                wrapped
+                try {
+                    WrappedKey(encrypted.ciphertext.copyOf(), encrypted.nonce.copyOf())
+                } finally {
+                    encrypted.clear()
+                }
             }
     }
 
@@ -226,7 +224,13 @@ class VaultKeyHierarchy(
             wrapped.nonce,
             kek,
             "VEK_WRAP".encodeToByteArray(),
-        )
+        ).mapCatching { vek ->
+            if (vek.size != VEK_BYTES) {
+                cryptoEngine.secureWipe(vek)
+                throw IllegalArgumentException("VEK must be 32 bytes")
+            }
+            vek
+        }
     }
 
     /**
@@ -303,7 +307,7 @@ data class WrappedKey(
 ) {
     override fun equals(other: Any?): Boolean =
         other is WrappedKey &&
-            ciphertext.contentEquals(other.ciphertext) &&
+            ciphertext.constantTimeContentEquals(other.ciphertext) &&
             nonce.contentEquals(other.nonce)
 
     override fun hashCode(): Int =
@@ -358,6 +362,10 @@ object CryptoEnvelope {
         return normalizedSize >= MAGIC_SIZE + TAG_SIZE
     }
 
+    /** Includes room for the duplicate tag in historical envelopes. Check before allocating a copy. */
+    internal fun fitsBodyLimit(stored: ByteArray, maximumBodySize: Int): Boolean =
+        stored.size.toLong() <= maximumBodySize.toLong() + MAGIC_SIZE + TAG_SIZE * 2
+
     /** Returns true when [stored] carries the padded variable-payload marker. */
     fun isPaddedPayload(stored: ByteArray): Boolean = stored.startsWith(PADDED_MAGIC)
 
@@ -396,16 +404,25 @@ object CryptoEnvelope {
         size >= prefix.size && prefix.indices.all { index -> this[index] == prefix[index] }
 
     private fun ByteArray.endsWith(suffix: ByteArray): Boolean =
-        size >= suffix.size && suffix.indices.all { index ->
-            this[size - suffix.size + index] == suffix[index]
-        }
+        size >= suffix.size && constantTimeRangeEquals(size - suffix.size, suffix, 0, suffix.size)
 
     private fun ByteArray.hasDuplicatedTrailingTag(): Boolean {
         if (size < MAGIC_SIZE + TAG_SIZE * 2) return false
         val lastStart = size - TAG_SIZE
         val previousStart = lastStart - TAG_SIZE
-        return (0 until TAG_SIZE).all { offset ->
-            this[lastStart + offset] == this[previousStart + offset]
-        }
+        return constantTimeRangeEquals(lastStart, this, previousStart, TAG_SIZE)
     }
 }
+
+internal fun ByteArray.constantTimeContentEquals(other: ByteArray): Boolean =
+    size == other.size && constantTimeRangeEquals(0, other, 0, size)
+
+private fun ByteArray.constantTimeRangeEquals(start: Int, other: ByteArray, otherStart: Int, count: Int): Boolean {
+    var difference = 0
+    for (offset in 0 until count) {
+        difference = difference or (this[start + offset].toInt() xor other[otherStart + offset].toInt())
+    }
+    return difference == 0
+}
+
+private const val VEK_BYTES = 32

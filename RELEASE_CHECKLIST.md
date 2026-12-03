@@ -63,8 +63,8 @@ Schema scope below was inspected at source commit `0dbc12c7f1b7770e75963c751c8c6
 ## Security and publication
 
 - [ ] Independent security review and penetration test are complete for the release candidate.
-- [ ] Every supported prior Room schema (1, 2, 3, and 4) upgrades non-destructively to schema 5, and a fresh
-  schema-5 install matches the exported artifact. Attach source-bound preservation/rollback test receipts.
+- [ ] Every supported prior Room schema (1, 2, 3, 4, 5, and 6) upgrades non-destructively to schema 7, and a fresh
+  schema-7 install matches the exported artifact. Attach source-bound preservation/rollback test receipts.
 - [ ] Publisher identity, license, third-party notices, privacy terms, support address, and private vulnerability
   disclosure channel are verified.
 - [ ] Android signing material and Desktop signing/notarization credentials are stored only in the publisher's secret

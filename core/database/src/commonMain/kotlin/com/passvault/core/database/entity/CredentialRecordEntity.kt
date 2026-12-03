@@ -72,6 +72,8 @@ data class CredentialRecordEntity(
     @ColumnInfo(name = "last_used_at")
     val lastUsedAt: Long?,
 ) {
+    override fun toString(): String = "CredentialRecordEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean =
         this === other ||
             (other is CredentialRecordEntity &&
@@ -139,7 +141,9 @@ data class CredentialFolderCrossRef(
 
     @ColumnInfo(name = "folder_id")
     val folderId: String
-)
+) {
+    override fun toString(): String = "CredentialFolderCrossRef([REDACTED])"
+}
 
 /**
  * Cross-reference table for credential-tag many-to-many relationship.
@@ -171,7 +175,9 @@ data class CredentialTagCrossRef(
 
     @ColumnInfo(name = "tag_id")
     val tagId: String
-)
+) {
+    override fun toString(): String = "CredentialTagCrossRef([REDACTED])"
+}
 
 /**
  * Projection for credential summary data.
@@ -205,6 +211,8 @@ data class CredentialSummaryProjection(
     @ColumnInfo(name = "last_used_at")
     val lastUsedAt: Long?,
 ) {
+    override fun toString(): String = "CredentialSummaryProjection([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false

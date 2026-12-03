@@ -44,21 +44,21 @@ internal val PassVaultTypography = Typography(
 
     // Headline - Section headers
     headlineLarge = TextStyle(
-        fontFamily = DefaultFontFamily,
+        fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Medium,
         fontSize = 34.sp,
         lineHeight = 40.sp,
         letterSpacing = (-0.5).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = DefaultFontFamily,
+        fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Medium,
         fontSize = 29.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.25).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = DefaultFontFamily,
+        fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Medium,
         fontSize = 24.sp,
         lineHeight = 32.sp,
@@ -145,6 +145,7 @@ object PassVaultTextStyles {
      */
     val MonospaceLarge = TextStyle(
         fontFamily = FontFamily.Monospace,
+        fontFeatureSettings = "tnum",
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
@@ -153,6 +154,7 @@ object PassVaultTextStyles {
 
     val MonospaceMedium = TextStyle(
         fontFamily = FontFamily.Monospace,
+        fontFeatureSettings = "tnum",
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
@@ -161,6 +163,7 @@ object PassVaultTextStyles {
 
     val MonospaceSmall = TextStyle(
         fontFamily = FontFamily.Monospace,
+        fontFeatureSettings = "tnum",
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -171,7 +174,8 @@ object PassVaultTextStyles {
      * Secure text - slightly larger letter spacing for readability
      */
     val SecureText = TextStyle(
-        fontFamily = DefaultFontFamily,
+        fontFeatureSettings = "tnum",
+        fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
         fontSize = 16.sp,
         lineHeight = 24.sp,

@@ -55,8 +55,9 @@ class UI:
         row = os.environ["PV_ROW"]
         if row == "android":
             try:
-                self.cmd("keyboard.dismiss")
-                time.sleep(0.3)
+                if self.cmd("keyboard.visible").get("visible"):
+                    self.cmd("keyboard.dismiss")
+                    time.sleep(0.3)
             except ClientError as error:
                 if error.code not in {"unsupported_command", "invalid_arguments"}:
                     raise
@@ -104,23 +105,30 @@ class UI:
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
-                try:
-                    self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
-                except ClientError as error:
-                    if error.code not in {"element_not_found", "target_not_found", "unsupported_command", "condition_timeout",
-                                          "scroll_container_not_found"}:
-                        raise
+                top_bar_keys = {"action_save", "action_back", "ui_go_back", "ui_edit_credential"}
+                if not (os.environ["PV_ROW"] in ("android", "ios") and key in top_bar_keys):
+                    try:
+                        self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
+                    except ClientError as error:
+                        if error.code not in {"element_not_found", "target_not_found", "unsupported_command",
+                                              "condition_timeout", "scroll_container_not_found"}:
+                            raise
                 if os.environ["PV_ROW"] in ("android", "ios"):
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
-                    for _ in range(2):
+                    directions = (
+                        ("up", "up", "up", "up", "down", "down")
+                        if key in top_bar_keys
+                        else ("down", "down", "up", "up", "up")
+                    )
+                    for direction in directions:
                         try:
-                            self.cmd("element.scroll", direction="down", distance=0.65)
+                            self.cmd("element.scroll", direction=direction, distance=0.65)
                         except ClientError as error:
                             if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                                 raise
-                            break
+                            continue
                         time.sleep(0.2)
                         node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                         if node and (enabled is None or node.get("enabled") is enabled):
@@ -269,7 +277,37 @@ class UI:
                                     time.sleep(0.15)
                     elif not (field.get("properties") or {}).get("focused"):
                         self.cmd("element.click", **target)
-                        time.sleep(0.18)
+                        time.sleep(0.22)
+                        if row == "windows":
+                            # Windows JAB omits `focused` when unfocused (only sets `focused: True`).
+                            refreshed = resolve(self.nodes(), key, self.language, "textbox")
+                            if refreshed and not (refreshed.get("properties") or {}).get("focused"):
+                                b = refreshed.get("bounds") or {}
+                                vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
+                                if b and vp_h and (b.get("y", 0) + b.get("height", 0) > vp_h * 0.72):
+                                    try:
+                                        self.cmd("element.scroll", direction="down", distance=0.4)
+                                        time.sleep(0.25)
+                                    except ClientError:
+                                        pass
+                                    refreshed = resolve(self.nodes(), key, self.language, "textbox") or refreshed
+                                    b = refreshed.get("bounds") or {}
+                                if b and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+                                    tap_x = int(b["x"] + max(16, b["width"] // 4))
+                                    tap_y = int(b["y"] + max(16, min(b["height"] // 3, 28)))
+                                    self.cmd("pointer.click", x=tap_x, y=tap_y)
+                                    time.sleep(0.22)
+                                    refreshed = resolve(self.nodes(), key, self.language, "textbox")
+                                if refreshed and not (refreshed.get("properties") or {}).get("focused"):
+                                    for _ in range(6):
+                                        self.cmd("keyboard.press", keys=["tab"])
+                                        time.sleep(0.15)
+                                        refreshed = resolve(self.nodes(), key, self.language, "textbox")
+                                        if refreshed and (refreshed.get("properties") or {}).get("focused") is True:
+                                            break
+                                if refreshed and not (refreshed.get("properties") or {}).get("focused") and attempt < 2:
+                                    time.sleep(0.2)
+                                    continue
                     mod = "meta" if row.startswith("macos") else "ctrl"
                     self.cmd("keyboard.press", keys=[mod, "a"])
                     time.sleep(0.05)
@@ -281,8 +319,17 @@ class UI:
                     time.sleep(0.05)
                     self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
-                    if (field.get("properties") or {}).get("password"):
+                    is_password = (field.get("properties") or {}).get("password") is True
+                    if is_password:
                         self.cmd("clipboard.set", text="")
+                    else:
+                        from e2e.selectors import PASSWORD_KEYS
+                        if key not in PASSWORD_KEYS and attempt < 2:
+                            after = resolve(self.nodes(), key, self.language, "textbox")
+                            observed = (after.get("value") or after.get("text") or "") if after else ""
+                            if value not in observed:
+                                time.sleep(0.2)
+                                continue
                 return
             except ClientError as error:
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:

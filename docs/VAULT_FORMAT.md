@@ -7,7 +7,7 @@ directory format exists.
 
 ## Container
 
-The local vault is a Room/SQLite database at the platform-managed application path. Database schema version 5 stores
+The local vault is a Room/SQLite database at the platform-managed application path. Database schema version 6 stores
 structural metadata and application-encrypted records. The SQLite file itself is not SQLCipher-encrypted.
 
 An existing database must pass a bounded, read-only SQLite `quick_check` before Room opens and a second check after
@@ -20,7 +20,7 @@ The application-level vault format starts at version 1. Saving the first credent
 atomically raises the metadata marker to version 2; it is never lowered. This reader accepts versions 1 and 2. The
 TOTP fields remain inside the encrypted credential payload. Room versions 2 and 3 add justified blind-index lookup
 indexes and attachment object state/version columns. Version 4 removes the unused credential title index; version 5
-enforces the credential-to-folder pointer and repairs legacy orphans. Every change uses an explicit non-destructive
+enforces the credential-to-folder pointer and repairs legacy orphans. Version 6 adds encrypted item state, history and templates. Every change uses an explicit non-destructive
 migration.
 
 ## Key material

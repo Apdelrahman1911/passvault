@@ -1,6 +1,9 @@
 package com.passvault.android.di
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import com.passvault.core.domain.repository.VaultRepository
+import com.passvault.android.widget.PassVaultQuickWidgetProvider
 import com.passvault.android.security.AndroidClipboardService
 import com.passvault.android.security.AndroidScreenshotProtection
 import com.passvault.android.security.AndroidBiometricKeyStore
@@ -20,6 +23,7 @@ import com.passvault.core.security.ScreenshotProtection
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
+import com.passvault.provider.providerModule
 import org.koin.dsl.module
 
 /**
@@ -32,9 +36,32 @@ import org.koin.dsl.module
  * - Vault session manager with Android-specific configuration
  */
 val androidModule = module {
+    includes(providerModule)
+    if (android.os.Build.VERSION.SDK_INT >= 26) {
+        single<com.passvault.android.autofill.AutofillVault> {
+            com.passvault.android.autofill.AndroidAutofillVault(
+                get(), get(), androidContext().packageName,
+                com.passvault.android.autofill.AndroidTargetVerifier.browserPins, get(),
+            )
+        }
+    }
 
+    if (android.os.Build.VERSION.SDK_INT >= 34) {
+        single { com.passvault.android.credentials.CredentialUnlockWindow(androidContext(), get(), get()) }
+        single<com.passvault.android.credentials.CredentialVault> {
+            val passkeys = getOrNull<com.passvault.android.credentials.AndroidPasskeyPort>()?.let {
+                com.passvault.android.credentials.AndroidPasskeys(androidContext(), get(), it)
+            }
+            com.passvault.android.credentials.PasswordCredentialVault(androidContext(), get(), passkeys)
+        }
+    }
     single<ScreenOffObserver> { AndroidScreenOffObserver(androidContext()) }
-    single { AndroidLifecycleLockCoordinator(get(), get(), get(), get(), get()) }
+    single {
+        val repository = get<VaultRepository>()
+        val scope = get<CoroutineScope>()
+        PassVaultQuickWidgetProvider.observe(androidContext(), repository, scope)
+        AndroidLifecycleLockCoordinator(repository, get(), scope, get(), get())
+    }
     single<AppSettingsStore> { AndroidAppSettingsStore(androidContext()) }
     single<AndroidBackupFileStore> { AndroidBackupFileStore(androidContext(), get()) }
     single<BackupFileStore> { get<AndroidBackupFileStore>() }

@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.runTest
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileProtectionComplete
 import platform.Foundation.NSFileProtectionKey
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,7 +18,10 @@ class IosBackupFileStoreTest {
     fun `export staging protects directory and file before writing`() = runTest {
         val fileManager = NSFileManager.defaultManager
         val protectedPaths = mutableListOf<String>()
-        val output = IosBackupFileStore(fileManager) { protectedPaths += it }
+        val output = IosBackupFileStore(fileManager) { path ->
+            protectIosBackupPath(fileManager, path)
+            protectedPaths += path
+        }
             .create("protection-test.pvault")
             .getOrThrow()
         try {
@@ -26,6 +31,11 @@ class IosBackupFileStoreTest {
                 listOf(output.file.path.substringBeforeLast('/'), output.file.path),
                 protectedPaths,
             )
+            for (path in protectedPaths) {
+                val flags = NSURL.fileURLWithPath(path)
+                    .resourceValuesForKeys(listOf(NSURLIsExcludedFromBackupKey), error = null)
+                assertEquals(true, flags?.get(NSURLIsExcludedFromBackupKey))
+            }
             assertTrue(fileManager.fileExistsAtPath(output.file.path))
             assertEquals(NSFileProtectionComplete, iosBackupProtectionAttributes()[NSFileProtectionKey])
         } finally {

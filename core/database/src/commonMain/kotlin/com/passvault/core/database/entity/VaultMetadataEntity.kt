@@ -55,6 +55,8 @@ data class VaultMetadataEntity(
     @ColumnInfo(name = "entry_count")
     val entryCount: Int = 0,
 ) {
+    override fun toString(): String = "VaultMetadataEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean =
         this === other ||
             (other is VaultMetadataEntity &&

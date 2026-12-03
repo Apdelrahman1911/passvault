@@ -206,7 +206,7 @@ private fun LockedVaultVisual(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (compact) 210.dp else 480.dp),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = com.passvault.core.designsystem.theme.VaultShapes.Dialog,
         color = MaterialTheme.colorScheme.inverseSurface,
         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
     ) {

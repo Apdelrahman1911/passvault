@@ -115,6 +115,7 @@ class PassVaultNavigationState(
     }
 
     internal fun pushAuthentication(route: AuthRoute) {
+        check(!route.requiresUnlockedVault())
         if (authenticationBackStack.lastOrNull() == route) return
         val existingIndex = authenticationBackStack.indexOf(route)
         if (existingIndex >= 0) {
@@ -131,6 +132,7 @@ class PassVaultNavigationState(
     }
 
     internal fun replaceAuthenticationRoot(route: AuthRoute) {
+        check(!route.requiresUnlockedVault())
         authenticationBackStack.clear()
         authenticationBackStack.add(route)
         _root.value = NavigationRoot.AUTHENTICATION
@@ -246,7 +248,7 @@ class PassVaultNavigationState(
     }
 
     private fun normalizeAuthenticationStack(fallback: AuthRoute) {
-        if (authenticationBackStack.isEmpty() || authenticationBackStack.any { it !is AuthRoute }) {
+        if (authenticationBackStack.isEmpty() || authenticationBackStack.any(PassVaultRoute::requiresUnlockedVault)) {
             authenticationBackStack.clear()
             authenticationBackStack.add(fallback)
         }

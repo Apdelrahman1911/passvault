@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-09-03
 
-The authoritative Room declaration is `core/database/.../VaultDatabase.kt`. Current database version: **5**.
+The authoritative Room declaration is `core/database/.../VaultDatabase.kt`. The current database version is **6**.
 Schema export is enabled and generated schemas belong under the configured schema directory.
 
 ## Tables
@@ -18,6 +18,7 @@ Schema export is enabled and generated schemas belong under the configured schem
 | `password_history_records` | previous credential passwords | password is encrypted; relationship/time are visible |
 | `attachment_records` | metadata for independently encrypted attachment objects | filename is encrypted; MIME, size, opaque path reference, IDs, format/state, and time are visible |
 | `migration_state` | migration audit state | contains no vault secret by design |
+| `item_state`, `item_history`, `item_templates` | typed item envelopes, revisions and templates | payloads are encrypted |
 | `current_version_info` | schema-health singleton | contains no vault secret |
 | `corruption_logs` | internal corruption/recovery record | must never contain credentials, keys, ciphertext, or raw sensitive exceptions |
 
@@ -67,7 +68,9 @@ The non-destructive migration chain is:
 - **4 → 5:** add `credential_records.folder_id → folder_records.id ON DELETE SET NULL`; orphaned pointers are healed
   to `NULL`, and the compatibility cross-reference is rebuilt from the canonical column.
 
-Android, iOS, and Desktop database builders register every migration explicitly. Exported schemas 1 through 5 are
+- **5 → 6:** add encrypted item state, history and template tables while retaining existing credential anchors.
+
+Android, iOS, and Desktop database builders register every migration explicitly. Exported schemas 1 through 6 are
 kept as test fixtures. Migration tests cover every supported source version through version 5, fresh-schema foreign
 key enforcement, query-plan use, dependent-row and ciphertext preservation, orphan repair, and transactional rollback
 after injected migration failures. Destructive fallback is not configured.

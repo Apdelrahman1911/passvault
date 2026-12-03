@@ -1,6 +1,7 @@
 package com.passvault.feature.vault.ui
 
 import com.passvault.core.designsystem.platform.projectDialogTestTags
+import com.passvault.core.designsystem.components.AdaptiveVaultWorkspace
 import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
@@ -58,10 +59,13 @@ import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.feature.vault.presentation.VaultViewModel
 import com.passvault.feature.vault.ui.components.CredentialCard
+import com.passvault.feature.vault.ui.components.badgeType
 import com.passvault.feature.vault.ui.components.CredentialRow
 import com.passvault.feature.vault.ui.components.FolderSidebar
 import com.passvault.feature.vault.ui.components.FilterChips
 import com.passvault.feature.vault.ui.components.TagCloud
+
+val LocalVaultCatalogControls = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,23 +73,20 @@ fun CredentialListScreen(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier = Modifier,
-    isCompact: Boolean = true,
+    detail: (@Composable () -> Unit)? = null,
 ) {
-    if (isCompact) {
-        // Compact layout - single column with bottom nav or drawer
-        CompactCredentialList(
-            state = state,
-            onEvent = onEvent,
-            modifier = modifier
-        )
-    } else {
-        // Medium/Expanded layout - sidebar + list
-        AdaptiveCredentialList(
-            state = state,
-            onEvent = onEvent,
-            modifier = modifier
-        )
-    }
+    AdaptiveVaultWorkspace(
+        rail = { VaultRail(state, onEvent) },
+        items = { AdaptiveCredentialContent(state, onEvent) },
+        inspector = detail ?: {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(stringResource(Res.string.workspace_select_item))
+            }
+        },
+        mobile = { CompactCredentialList(state, onEvent) },
+        inspecting = detail != null,
+        modifier = modifier,
+    )
 
     if (state.showNewFolderDialog) {
         NewFolderDialog(state, onEvent)
@@ -194,7 +195,9 @@ private fun CompactCredentialList(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
+        LocalVaultCatalogControls.current?.invoke()
         CompactListControls(state, onEvent)
+        if (state.category != null) CategorySelector(state, onEvent)
         CompactFolderFilters(state, onEvent)
         CredentialTagFilters(
             state = state,
@@ -360,12 +363,29 @@ private fun CompactCredentialRows(
 }
 
 @Composable
-private fun AdaptiveCredentialList(
+private fun VaultRail(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier = modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize().padding(start = Spacing.sm)) {
+        val catalog = LocalVaultCatalogControls.current
+        if (catalog != null) catalog() else {
+            OutlinedButton({ onEvent(VaultViewModel.VaultEvent.OnLockClick) }) {
+                Text(stringResource(Res.string.ui_lock_vault))
+            }
+        }
+        FilterChips(
+            activeFilter = state.activeFilter,
+            onFilterChanged = { onEvent(VaultViewModel.VaultEvent.OnFilterChanged(it)) },
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.smMd),
+        )
+        CredentialTagFilters(
+            state = state,
+            onEvent = onEvent,
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        )
+        CategorySelector(state, onEvent)
         FolderSidebar(
             folders = state.folders,
             selectedFolderId = state.selectedFolderId,
@@ -377,14 +397,37 @@ private fun AdaptiveCredentialList(
                 onEvent(VaultViewModel.VaultEvent.OnDeleteFolderClick(it))
             },
             modifier = Modifier
-                .width(300.dp)
+                .fillMaxWidth()
                 .padding(
                     start = ComponentSpacing.screenHorizontal,
                     top = Spacing.sm,
                     bottom = Spacing.md,
                 ),
         )
-        AdaptiveCredentialContent(state, onEvent)
+    }
+}
+
+@Composable
+private fun CategorySelector(state: VaultViewModel.VaultState, onEvent: (VaultViewModel.VaultEvent) -> Unit) {
+    val types = remember(state.credentials) { state.credentials.map { it.type }.distinctBy { it.badgeType() } }
+    if (types.isEmpty() && state.category == null) return
+    var expanded by remember { mutableStateOf(false) }
+    val all = stringResource(Res.string.workspace_all_types)
+    Box(Modifier.padding(horizontal = Spacing.lg)) {
+        OutlinedButton(onClick = { expanded = true }) {
+            Text(state.category?.let { stringResource(it.badgeType().label) } ?: all)
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            (listOf(null) + types).forEach { type ->
+                DropdownMenuItem(
+                    text = { Text(type?.let { stringResource(it.badgeType().label) } ?: all) },
+                    onClick = {
+                        expanded = false
+                        onEvent(VaultViewModel.VaultEvent.CategorySelected(type))
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -394,20 +437,23 @@ private fun AdaptiveCredentialContent(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        FilterChips(
-            activeFilter = state.activeFilter,
-            onFilterChanged = { onEvent(VaultViewModel.VaultEvent.OnFilterChanged(it)) },
-            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.smMd),
-        )
+        if (state.isSearchActive) {
+            VaultSearchHeader(
+                query = state.searchQuery,
+                onQueryChanged = { onEvent(VaultViewModel.VaultEvent.OnSearchQueryChanged(it)) },
+                onDismiss = { onEvent(VaultViewModel.VaultEvent.OnSearchDismiss) },
+                modifier = Modifier.fillMaxWidth().padding(Spacing.sm),
+            )
+        } else {
+            OutlinedButton(
+                onClick = { onEvent(VaultViewModel.VaultEvent.OnSearchClick) },
+                modifier = Modifier.fillMaxWidth().padding(Spacing.sm).testTag("vault.searchOpen"),
+            ) { Text(stringResource(Res.string.ui_search_credentials)) }
+        }
         SortSelector(
             sortOrder = state.sortOrder,
             onSortChanged = { onEvent(VaultViewModel.VaultEvent.OnSortChanged(it)) },
             modifier = Modifier.padding(horizontal = Spacing.lg),
-        )
-        CredentialTagFilters(
-            state = state,
-            onEvent = onEvent,
-            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         )
         AdaptiveCredentialCollection(state, onEvent)
     }
@@ -474,6 +520,7 @@ private fun clearCredentialFilters(onEvent: (VaultViewModel.VaultEvent) -> Unit)
     )
     onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null))
     onEvent(VaultViewModel.VaultEvent.OnTagSelected(null))
+    onEvent(VaultViewModel.VaultEvent.CategorySelected(null))
 }
 
 @Composable

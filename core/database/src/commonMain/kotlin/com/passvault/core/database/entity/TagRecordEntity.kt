@@ -45,6 +45,8 @@ data class TagRecordEntity(
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
 ) {
+    override fun toString(): String = "TagRecordEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false
@@ -91,6 +93,8 @@ data class TagWithCountProjection(
     @ColumnInfo(name = "credential_count")
     val credentialCount: Int,
 ) {
+    override fun toString(): String = "TagWithCountProjection([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false

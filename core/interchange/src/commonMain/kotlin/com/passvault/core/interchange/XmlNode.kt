@@ -1,0 +1,104 @@
+package com.passvault.core.interchange
+
+import com.passvault.core.interchange.model.ImportPlan
+import com.passvault.core.interchange.model.InterchangeCustomField
+import com.passvault.core.interchange.model.InterchangeFolder
+import com.passvault.core.interchange.model.InterchangeItem
+import kotlin.io.encoding.Base64
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+internal class XmlNode(val name: String, val attributes: Map<String, String>) {
+    val children = mutableListOf<XmlNode>()
+    val text = StringBuilder()
+    fun child(name: String) = children.firstOrNull { it.name == name }
+    fun value(name: String) = child(name)?.text?.toString()
+}
+
+private val declarationEncoding = Regex("""encoding\s*=\s*["']([^"']+)["']""")
+
+internal expect fun xmlTree(text: String): XmlNode
+
+internal fun keepassXml(
+    text: String,
+    headerHash: ByteArray? = null,
+    unwrap: ((ByteArray) -> ByteArray)? = null,
+): ImportPlan {
+    require('\u0000' !in text && "<!DOCTYPE" !in text && "<!ENTITY" !in text)
+    if (text.startsWith("<?xml")) {
+        val declaration = text.substringBefore("?>")
+        require(declaration.length <= 1024)
+        val encoding = declarationEncoding.find(declaration)?.groupValues?.get(1)
+        require(encoding == null || encoding.equals("UTF-8", ignoreCase = true))
+    }
+    val root = xmlTree(text)
+    require(root.name == "KeePassFile")
+    fun unprotect(node: XmlNode) {
+        if (node.attributes["Protected"].equals("True", true)) {
+            val value = requireNotNull(unwrap)(Base64.decode(node.text.toString()))
+            node.text.clear().append(value.decodeToString(throwOnInvalidSequence = true))
+            value.fill(0)
+        }
+        node.children.forEach(::unprotect)
+    }
+    unprotect(root)
+    root.child("Meta")?.value("HeaderHash")?.let {
+        require(headerHash == null || Base64.decode(it).contentEquals(headerHash))
+    }
+    val items = mutableListOf<InterchangeItem>()
+    val folders = mutableListOf<InterchangeFolder>()
+    fun group(node: XmlNode, parent: String?) {
+        val path = listOfNotNull(parent, node.value("Name")).filter(String::isNotEmpty).joinToString("/")
+        if (path.isNotEmpty()) folders.add(InterchangeFolder(path, node.value("UUID")))
+        node.children.filter { it.name == "Entry" }.mapTo(items) { entry(it, path.takeIf(String::isNotEmpty)) }
+        node.children.filter { it.name == "Group" }.forEach { group(it, path) }
+    }
+    requireNotNull(root.child("Root")).children.filter { it.name == "Group" }.forEach { group(it, null) }
+    return ImportPlan(items, folders)
+}
+
+internal val standardKeys = setOf("Title", "UserName", "Password", "URL", "Notes", "otp")
+
+private fun entry(node: XmlNode, folder: String?): InterchangeItem {
+    val pairs = node.children.filter { it.name == "String" }
+    val fields = pairs.associate { requireNotNull(it.value("Key")) to requireNotNull(it.value("Value")) }
+    val history = node.child("History")?.children.orEmpty().filter { it.name == "Entry" }
+    val native = InterchangeItem(
+        title = requireNotNull(fields["Title"]), username = fields["UserName"], password = fields["Password"],
+        urls = listOfNotNull(fields["URL"]), notes = fields["Notes"], totp = fields["otp"], folder = folder,
+        sourceItemId = node.value("UUID"),
+        customFields = pairs.filter { it.value("Key") !in standardKeys }.map {
+            InterchangeCustomField(it.value("Key").orEmpty(), it.value("Value").orEmpty(),
+                it.child("Value")?.attributes.orEmpty().any { (key, value) ->
+                    key in setOf("Protected", "ProtectInMemory") && value.equals("True", true)
+                })
+        },
+        metadata = buildJsonObject {
+            if (history.isNotEmpty()) put("history", Json.parseToJsonElement(Json.encodeToString(history.map {
+                entry(it, folder)
+            })))
+        },
+    )
+    val extension = node.child("CustomData")?.children?.singleOrNull { it.value("Key") == PORTABLE_FIELDS }
+        ?.value("Value") ?: return native
+    val supplement = boundedJson(extension) as JsonObject
+    val record = Json.encodeToJsonElement(InterchangeItem.serializer(), native) as JsonObject
+    val restored = buildJsonObject {
+        record.forEach { (key, value) -> put(key, value) }
+        for ((key, value) in supplement) {
+            if (key == "additionalUrls") {
+                put("urls", JsonArray(
+                    native.urls.map(::JsonPrimitive) + value as JsonArray,
+                ))
+            } else {
+                require(key in portableKeys || key == "customFields")
+                put(key, value)
+            }
+        }
+    }
+    return Json.decodeFromJsonElement(InterchangeItem.serializer(), restored)
+}

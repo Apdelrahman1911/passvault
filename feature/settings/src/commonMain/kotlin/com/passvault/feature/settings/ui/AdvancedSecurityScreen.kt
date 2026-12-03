@@ -1,0 +1,138 @@
+package com.passvault.feature.settings.ui
+
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.passvault.core.designsystem.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+enum class KdfProfile(val title: StringResource) {
+    Interactive(Res.string.exp_interactive), Moderate(Res.string.exp_moderate),
+    High(Res.string.exp_high), Paranoid(Res.string.exp_paranoid),
+}
+enum class AuditCategory(val title: StringResource) { Access(Res.string.exp_access), Keys(Res.string.exp_key) }
+enum class AuditIntegrity(val title: StringResource) {
+    Unknown(Res.string.exp_unchecked), Verified(Res.string.exp_verified), Tampered(Res.string.exp_tamper),
+}
+
+enum class AuditEvent(val category: AuditCategory, val title: StringResource) {
+    Revoke(AuditCategory.Access, Res.string.exp_revoke),
+    Approve(AuditCategory.Access, Res.string.exp_approve),
+    Deny(AuditCategory.Access, Res.string.exp_deny),
+    Rotate(AuditCategory.Keys, Res.string.exp_rotate),
+    ChangeProfile(AuditCategory.Keys, Res.string.exp_kdf),
+    GenerateKit(AuditCategory.Keys, Res.string.exp_generate_kit),
+    VerifyKit(AuditCategory.Keys, Res.string.exp_verify_kit),
+}
+
+data class AuditRecord(val epochMillis: Long, val event: AuditEvent)
+data class AdvancedSecurityState(
+    val breachMonitoring: Boolean = false,
+    val profile: KdfProfile? = null,
+    val benchmarkMillis: Long? = null,
+    val waitingDays: Int? = null,
+    val pendingRequest: String? = null,
+    val integrity: AuditIntegrity = AuditIntegrity.Unknown,
+    val events: List<AuditRecord> = emptyList(),
+)
+
+sealed interface SecurityCommand {
+    data class Monitor(val enabled: Boolean) : SecurityCommand
+    data class ChangeProfile(val profile: KdfProfile) : SecurityCommand
+    data class WaitingPeriod(val days: Int) : SecurityCommand
+    data class Review(val requestId: String, val approve: Boolean) : SecurityCommand
+    data object OfflineBundle : SecurityCommand
+    data object Benchmark : SecurityCommand
+    data object GenerateKit : SecurityCommand
+    data object VerifyKit : SecurityCommand
+    data object ReauthenticateAndRotate : SecurityCommand
+}
+
+@Composable
+fun AdvancedSecurityScreen(state: AdvancedSecurityState, onEvent: ((SecurityCommand) -> Unit)?) {
+    AdvancedSecurityScreen(state, onEvent, kdfControls = null)
+}
+
+@Composable
+fun AdvancedSecurityScreen(
+    state: AdvancedSecurityState,
+    onEvent: ((SecurityCommand) -> Unit)?,
+    kdfControls: (@Composable () -> Unit)?,
+) {
+    Text(stringResource(Res.string.exp_breach))
+    Text(stringResource(Res.string.exp_privacy))
+    Switch(state.breachMonitoring, { onEvent?.invoke(SecurityCommand.Monitor(it)) }, enabled = onEvent != null)
+    Action(Res.string.exp_offline, onEvent != null) { onEvent?.invoke(SecurityCommand.OfflineBundle) }
+    Text(stringResource(Res.string.exp_kdf), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(Res.string.exp_downgrade), color = MaterialTheme.colorScheme.error)
+    if (kdfControls != null) kdfControls() else {
+        ProfileSelector(state.profile, onEvent)
+        Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
+        state.benchmarkMillis?.let { Text(it.toString() + " ms") }
+    }
+    RecoveryControls(state, onEvent)
+    AuditViewer(state)
+    RotationControl(onEvent)
+}
+
+@Composable
+private fun ProfileSelector(current: KdfProfile?, onEvent: ((SecurityCommand) -> Unit)?) {
+    var selected by remember(current) { mutableStateOf(current) }
+    Choice(selected, KdfProfile.entries, { it?.let { p -> stringResource(p.title) } ?: "—" }) { selected = it }
+    if (onEvent == null) Text(stringResource(Res.string.exp_unavailable))
+    Action(Res.string.exp_confirm, onEvent != null && selected != null && selected != current) {
+        selected?.let { onEvent?.invoke(SecurityCommand.ChangeProfile(it)) }
+    }
+}
+
+@Composable
+private fun RecoveryControls(state: AdvancedSecurityState, onEvent: ((SecurityCommand) -> Unit)?) {
+    Action(Res.string.exp_generate_kit, onEvent != null) { onEvent?.invoke(SecurityCommand.GenerateKit) }
+    Action(Res.string.exp_verify_kit, onEvent != null) { onEvent?.invoke(SecurityCommand.VerifyKit) }
+    Text(stringResource(Res.string.exp_waiting))
+    if (onEvent != null) Choice(state.waitingDays, listOf(1, 3, 7, 14, 30), { it?.toString() ?: "—" }) {
+        it?.let { days -> onEvent(SecurityCommand.WaitingPeriod(days)) }
+    }
+    state.pendingRequest?.let { id ->
+        Action(Res.string.exp_approve, onEvent != null) { onEvent?.invoke(SecurityCommand.Review(id, true)) }
+        Action(Res.string.exp_deny, onEvent != null) { onEvent?.invoke(SecurityCommand.Review(id, false)) }
+    }
+}
+
+@Composable
+private fun AuditViewer(state: AdvancedSecurityState) {
+    var filter by remember { mutableStateOf<AuditCategory?>(null) }
+    Text(stringResource(Res.string.exp_audit), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(state.integrity.title))
+    Choice(filter, listOf(null) + AuditCategory.entries, { stringResource(it?.title ?: Res.string.exp_all) }) {
+        filter = it
+    }
+    state.events.filter { filter == null || filter == it.event.category }.forEach {
+        val timestamp = kotlin.time.Instant.fromEpochMilliseconds(it.epochMillis)
+        Text(timestamp.toString() + " · " + stringResource(it.event.title))
+    }
+}
+
+@Composable
+private fun RotationControl(onEvent: ((SecurityCommand) -> Unit)?) {
+    var open by remember { mutableStateOf(false) }
+    Action(Res.string.exp_rotate, onEvent != null) { open = true }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        text = { Text(stringResource(Res.string.exp_reauth)) },
+        confirmButton = {
+            Action(Res.string.exp_confirm) {
+                open = false
+                onEvent?.invoke(SecurityCommand.ReauthenticateAndRotate)
+            }
+        },
+        dismissButton = { Action(Res.string.exp_cancel) { open = false } },
+    )
+}

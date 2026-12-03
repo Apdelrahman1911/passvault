@@ -160,8 +160,16 @@ class DesktopShutdownCoordinatorTest {
         assertTrue(databaseClosed)
     }
 
+    @Test
+    fun `developer tools close synchronously before exit`() = runTest {
+        var closed = false
+        val coordinator = coordinator(closeDeveloperTools = { closed = true })
+        coordinator.requestClose({}, { assertTrue(closed) })
+    }
+
     private fun kotlinx.coroutines.test.TestScope.coordinator(
         useBackgroundScope: Boolean = false,
+        closeDeveloperTools: () -> Unit = {},
         cancelBiometric: () -> Unit = {},
         lockVault: suspend () -> Boolean = { true },
         clearClipboard: suspend () -> Unit = {},
@@ -171,6 +179,7 @@ class DesktopShutdownCoordinatorTest {
     ) = DesktopShutdownCoordinator(
         scope = if (useBackgroundScope) backgroundScope else this,
         operations = DesktopShutdownOperations(
+            closeDeveloperTools = closeDeveloperTools,
             cancelBiometricPrompt = cancelBiometric,
             lockVault = lockVault,
             clearClipboard = clearClipboard,

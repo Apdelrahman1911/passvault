@@ -261,6 +261,14 @@ class UnlockViewModelTest {
             (viewModel.state.value.errorMessage as UiText.Resource).resource,
         )
 
+        viewModel.clearForLock()
+        val lastAttempt = repository.lastUnlockPassword
+        viewModel.onEvent(UnlockViewModel.UnlockEvent.OnPasswordChanged("another attempt"))
+        viewModel.onEvent(UnlockViewModel.UnlockEvent.OnUnlockClick)
+        runCurrent()
+        assertTrue(viewModel.state.value.isLockedOut)
+        assertTrue(repository.lastUnlockPassword === lastAttempt)
+
         advanceTimeBy(30_000)
         runCurrent()
 
@@ -367,7 +375,7 @@ class UnlockViewModelTest {
 
         assertEquals("", viewModel.state.value.password)
         assertNull(viewModel.state.value.errorMessage)
-        assertEquals(0, viewModel.state.value.failedAttempts)
+        assertEquals(1, viewModel.state.value.failedAttempts)
         assertFalse(viewModel.state.value.showRecoveryInfo)
     }
 

@@ -5,4 +5,11 @@ package com.passvault.core.navigation
  * unlocked. Keeping the policy beside the route hierarchy prevents a new
  * route from accidentally bypassing the lock-to-authentication redirect.
  */
-fun PassVaultRoute.requiresUnlockedVault(): Boolean = this !is AuthRoute
+fun PassVaultRoute.requiresUnlockedVault(): Boolean = when (this) {
+    AuthRoute.Onboarding,
+    AuthRoute.CreatePassword,
+    AuthRoute.ConfirmPassword,
+    AuthRoute.SecurityExplanation,
+    AuthRoute.Unlock -> false
+    else -> true
+}

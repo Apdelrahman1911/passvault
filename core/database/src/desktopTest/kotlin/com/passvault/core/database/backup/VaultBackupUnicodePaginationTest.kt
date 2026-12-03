@@ -56,6 +56,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import com.passvault.core.domain.model.TotpConfiguration
+import com.passvault.core.domain.model.AttachmentAvailability
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -180,10 +182,23 @@ class VaultBackupUnicodePaginationTest {
             }
             // The producer's Room connection and unlocked session are closed BEFORE copying its encrypted rows.
             // This is current production crypto in genuine exported schema1, not a historical application binary.
-            copyEncryptedSeedIntoSchemaOne(seedPath, originPath)
+            for (version in 2..6) {
+                val file = Files.createDirectory(root.resolve("origin-$version")).resolve("synthetic.db")
+                copyEncryptedSeedIntoSchema(seedPath, file, version)
+                withHistoricalDatabase(file) { migrated ->
+                    withPassword(MASTER_PASSWORD) { migrated.vault.unlock(it).getOrThrow() }
+                    assertEquals(7L, historicalFixtureVersion(migrated))
+                    migrated.assertContents(ids, includeAttachments = false)
+                    assertEquals(
+                        canonicalHistoricalSnapshot(original),
+                        canonicalHistoricalSnapshot(migrated.database.vaultBackupDao().readSnapshot()),
+                    )
+                }
+            }
+            copyEncryptedSeedIntoSchema(seedPath, originPath, 1)
             val created = withHistoricalDatabase(originPath) { migrated ->
                 withPassword(MASTER_PASSWORD) { migrated.vault.unlock(it).getOrThrow() }
-                assertEquals(5L, historicalFixtureVersion(migrated))
+                assertEquals(7L, historicalFixtureVersion(migrated))
                 migrated.assertContents(ids, includeAttachments = false)
                 assertEquals(canonicalHistoricalSnapshot(original),
                     canonicalHistoricalSnapshot(migrated.database.vaultBackupDao().readSnapshot()))
@@ -220,7 +235,7 @@ class VaultBackupUnicodePaginationTest {
             // A new Room instance and repository must recover the source key using only restored, persisted metadata.
             withHistoricalDatabase(targetPath) { reopened ->
                 withPassword(MASTER_PASSWORD) { reopened.vault.unlock(it).getOrThrow() }
-                assertEquals(5L, historicalFixtureVersion(reopened))
+                assertEquals(7L, historicalFixtureVersion(reopened))
                 reopened.assertContents(ids, includeAttachments = false)
                 val restored = reopened.database.vaultBackupDao().readSnapshot()
                 assertEquals(ids.size, restored.metadata.entryCount)
@@ -344,6 +359,42 @@ class VaultBackupUnicodePaginationTest {
         }
     }
 
+    @Test
+    fun `all shipped layouts retain encrypted TOTP history attachment names and managed content`() = runTest {
+        val root = Files.createTempDirectory("passvault-pagination-encrypted-graph-")
+        withHistoricalCleanup(cleanup = { deleteOwnedFixture(root) }) {
+            val seed = Files.createDirectory(root.resolve("seed")).resolve("synthetic.db")
+            val ids = encodings.first().ids
+            val original = withHistoricalDatabase(seed) { fixture ->
+                withPassword(MASTER_PASSWORD) { fixture.vault.create(it).getOrThrow() }
+                withPassword(MASTER_PASSWORD) { fixture.vault.unlock(it).getOrThrow() }
+                fixture.seed(ids, includeAttachments = true, includeTotp = true)
+                fixture.database.vaultBackupDao().readSnapshot()
+            }
+            for (version in 1..5) {
+                val origin = Files.createDirectory(root.resolve("origin-$version")).resolve("synthetic.db")
+                copyEncryptedSeedIntoSchema(seed, origin, version)
+                val managed = version >= 3
+                val rows = original.attachments.map { row ->
+                    if (managed) {
+                        val name = Path.of("vault-files").resolve(row.storagePath)
+                        Files.createDirectories(origin.parent.resolve(name).parent)
+                        Files.copy(seed.parent.resolve(name), origin.parent.resolve(name))
+                        row
+                    } else row.copy(contentFormatVersion = 0, storageState = "LEGACY")
+                }
+                withHistoricalDatabase(origin) { migrated ->
+                    withPassword(MASTER_PASSWORD) { migrated.vault.unlock(it).getOrThrow() }
+                    migrated.assertContents(ids, includeAttachments = true, managed = managed, includeTotp = true)
+                    assertEquals(
+                        canonicalHistoricalSnapshot(original.copy(attachments = rows)),
+                        canonicalHistoricalSnapshot(migrated.database.vaultBackupDao().readSnapshot()),
+                    )
+                }
+            }
+        }
+    }
+
     private suspend fun historicalFixtureVersion(fixture: Fixture): Long =
         fixture.database.useReaderConnection { connection ->
             connection.usePrepared("PRAGMA main.user_version") { statement ->
@@ -353,15 +404,15 @@ class VaultBackupUnicodePaginationTest {
         }
 
     @Suppress("LongMethod") // Materialize the exact exported layout, then copy only encrypted fixture rows.
-    private fun copyEncryptedSeedIntoSchemaOne(seed: Path, origin: Path) {
+    private fun copyEncryptedSeedIntoSchema(seed: Path, origin: Path, version: Int) {
         check(seed.parent.parent == origin.parent.parent)
         check(Files.isRegularFile(seed, LinkOption.NOFOLLOW_LINKS))
         check(!Files.exists(origin, LinkOption.NOFOLLOW_LINKS))
         val resource = requireNotNull(javaClass.classLoader
-            .getResourceAsStream("com.passvault.core.database.VaultDatabase/1.json"))
+            .getResourceAsStream("com.passvault.core.database.VaultDatabase/$version.json"))
         val schema = resource.bufferedReader().use { Json.parseToJsonElement(it.readText()).jsonObject }
             .getValue("database").jsonObject
-        assertEquals(1, schema.getValue("version").jsonPrimitive.content.toInt())
+        assertEquals(version, schema.getValue("version").jsonPrimitive.content.toInt())
         val entities = schema.getValue("entities").jsonArray.map { it.jsonObject }
         BundledSQLiteDriver().open(origin.toString()).use { connection ->
             connection.execSQL("PRAGMA foreign_keys = ON")
@@ -375,7 +426,7 @@ class VaultBackupUnicodePaginationTest {
                 }
             }
             schema.getValue("setupQueries").jsonArray.forEach { connection.execSQL(it.jsonPrimitive.content) }
-            connection.execSQL("PRAGMA main.user_version = 1")
+            connection.execSQL("PRAGMA main.user_version = $version")
             connection.prepare("ATTACH DATABASE ? AS synthetic_seed").use { statement ->
                 statement.bindText(1, seed.toString())
                 check(!statement.step())
@@ -383,6 +434,7 @@ class VaultBackupUnicodePaginationTest {
             listOf(
                 "vault_metadata", "folder_records", "tag_records", "credential_records",
                 "credential_folder_cross_ref", "credential_tag_cross_ref", "password_history_records",
+                "attachment_records",
             ).forEach { table ->
                 val entity = entities.single { it.getValue("tableName").jsonPrimitive.content == table }
                 val columns = entity.getValue("fields").jsonArray.map {
@@ -398,7 +450,7 @@ class VaultBackupUnicodePaginationTest {
             }
             connection.prepare("PRAGMA main.user_version").use { statement ->
                 check(statement.step())
-                assertEquals(1L, statement.getLong(0))
+                assertEquals(version.toLong(), statement.getLong(0))
             }
             connection.prepare("SELECT identity_hash FROM main.room_master_table WHERE id = 42").use { statement ->
                 check(statement.step())
@@ -407,7 +459,7 @@ class VaultBackupUnicodePaginationTest {
             connection.prepare("SELECT COUNT(*) FROM pragma_table_info('credential_records') WHERE name = 'title_hash'")
                 .use { statement ->
                     check(statement.step())
-                    assertEquals(1L, statement.getLong(0))
+                    assertEquals(version < 4, statement.getLong(0) == 1L)
                 }
             connection.prepare("SELECT COUNT(*) FROM pragma_foreign_key_check").use { statement ->
                 check(statement.step())
@@ -515,7 +567,7 @@ class VaultBackupUnicodePaginationTest {
             }
         }
 
-        suspend fun seed(ids: List<String>, includeAttachments: Boolean) {
+        suspend fun seed(ids: List<String>, includeAttachments: Boolean, includeTotp: Boolean = false) {
             // Reverse insertion order is intentional: neither SQL nor the expected order uses it.
             ids.withIndex().reversed().forEach { (index, id) ->
                 folders.save(Folder(FolderId(id), null, "Folder $index", null, index, Instant.fromEpochMilliseconds(1)))
@@ -523,7 +575,8 @@ class VaultBackupUnicodePaginationTest {
                 tags.save(Tag(TagId(id), "Tag $index", null)).getOrThrow()
             }
             ids.withIndex().reversed().forEach { (index, id) ->
-                saveCredential(id, FolderId(id), if (index == 0) ids.map(::TagId).toSet() else setOf(TagId(ids[0])))
+                val references = if (index == 0) ids.map(::TagId).toSet() else setOf(TagId(ids[0]))
+                saveCredential(id, FolderId(id), references, includeTotp)
             }
             insertHistory(ids[0], ids[0], 0)
             insertHistory(ids[1], ids[0], 1)
@@ -533,7 +586,9 @@ class VaultBackupUnicodePaginationTest {
             }
         }
 
-        suspend fun saveCredential(id: String, folder: FolderId? = null, tagIds: Set<TagId> = emptySet()) {
+        suspend fun saveCredential(
+            id: String, folder: FolderId? = null, tagIds: Set<TagId> = emptySet(), includeTotp: Boolean = false,
+        ) {
             val credential = Credential(
                 id = CredentialId(id), type = CredentialType.Login, title = "Synthetic pagination item",
                 username = null, email = null, password = SensitiveText.from("synthetic-credential-secret"),
@@ -542,6 +597,7 @@ class VaultBackupUnicodePaginationTest {
                 isFavorite = false, attachments = emptyList(), passwordHistory = emptyList(),
                 createdAt = Instant.fromEpochMilliseconds(1), updatedAt = Instant.fromEpochMilliseconds(1),
                 lastUsedAt = null, passwordHealth = PasswordHealth.UNKNOWN,
+                totp = if (includeTotp) TotpConfiguration(SensitiveText.from("JBSWY3DPEHPK3PXP"), "fixture") else null,
             )
             try {
                 credentials.save(credential).getOrThrow()
@@ -550,7 +606,9 @@ class VaultBackupUnicodePaginationTest {
             }
         }
 
-        suspend fun assertContents(ids: List<String>, includeAttachments: Boolean) {
+        suspend fun assertContents(
+            ids: List<String>, includeAttachments: Boolean, managed: Boolean = true, includeTotp: Boolean = false,
+        ) {
             ids.forEachIndexed { index, id ->
                 assertEquals("Folder $index", folders.getById(FolderId(id)).getOrThrow()?.name)
                 assertEquals("Tag $index", tags.getById(TagId(id)).getOrThrow()?.name)
@@ -560,6 +618,11 @@ class VaultBackupUnicodePaginationTest {
                     assertEquals("synthetic-credential-secret", credential.password?.toStringUnsafe())
                     assertEquals(FolderId(id), credential.folderId)
                     assertEquals(if (index == 0) ids.map(::TagId).toSet() else setOf(TagId(ids[0])), credential.tagIds)
+                    if (includeTotp) {
+                        val otp = assertNotNull(credential.totp)
+                        assertEquals("JBSWY3DPEHPK3PXP", otp.secret.toStringUnsafe())
+                        assertEquals("fixture", otp.issuer)
+                    }
                     val expectedHistory = if (index == 0) setOf("older-0", "older-1") else setOf("older-2")
                     assertEquals(
                         expectedHistory,
@@ -567,8 +630,12 @@ class VaultBackupUnicodePaginationTest {
                     )
                     val expectedAttachments = if (includeAttachments && index == 0) ids.toSet() else emptySet()
                     assertEquals(expectedAttachments, credential.attachments.map { it.id.value }.toSet())
-                    credential.attachments.forEach { attachment ->
+                    for (attachment in credential.attachments) {
                         assertEquals("fixture-${ids.indexOf(attachment.id.value)}.bin", attachment.fileName)
+                        if (!managed) {
+                            assertEquals(AttachmentAvailability.LEGACY_METADATA_ONLY, attachment.availability)
+                            continue
+                        }
                         val output = MemorySink()
                         attachments.copyContentTo(
                             CredentialId(id), AttachmentId(attachment.id.value), output,

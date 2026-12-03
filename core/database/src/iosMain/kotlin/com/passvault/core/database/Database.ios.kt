@@ -3,7 +3,7 @@
 package com.passvault.core.database
 
 import androidx.room.Room
-import androidx.room.RoomDatabase
+import com.passvault.core.database.multivault.VaultStorageSlot
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -16,17 +16,8 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
 
-/**
- * iOS-specific database builder using one private, backup-excluded location.
- */
-private fun getDatabaseBuilder(): RoomDatabase.Builder<VaultDatabase> {
-    val dbFilePath = secureDatabasePath()
-    return Room.databaseBuilder<VaultDatabase>(
-        name = dbFilePath,
-    )
-}
 
-private fun secureDatabasePath(): String {
+private fun secureDatabasePath(slot: VaultStorageSlot): String {
     val fileManager = NSFileManager.defaultManager
     val applicationSupport = fileManager.URLForDirectory(
         directory = NSApplicationSupportDirectory,
@@ -36,7 +27,8 @@ private fun secureDatabasePath(): String {
         error = null,
     )?.URLByResolvingSymlinksInPath?.path
         ?: error("The iOS Application Support directory is unavailable")
-    val databaseDirectory = "$applicationSupport/PassVault"
+    val appRoot = "$applicationSupport/PassVault"
+    val databaseDirectory = slot.directoryName?.let { "$appRoot/$it" } ?: appRoot
     check(
         fileManager.createDirectoryAtPath(
             path = databaseDirectory,
@@ -58,7 +50,7 @@ private fun secureDatabasePath(): String {
     excludeFromBackup(databaseDirectory)
 
     val databasePath = "$databaseDirectory/passvault.db"
-    migrateLegacyDatabase(fileManager, legacyDatabasePath(fileManager), databasePath)
+    if (slot.directoryName == null) migrateLegacyDatabase(fileManager, legacyDatabasePath(fileManager), databasePath)
     protectExistingDatabaseFiles(fileManager, databasePath)
     return databasePath
 }
@@ -148,8 +140,8 @@ private fun excludeFromBackup(path: String) {
 /**
  * Creates the database instance for iOS.
  */
-private fun createDatabase(): VaultDatabase {
-    return getDatabaseBuilder()
+private fun createDatabase(path: String): VaultDatabase {
+    return Room.databaseBuilder<VaultDatabase>(name = path)
         .addVaultMigrations()
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
@@ -157,8 +149,10 @@ private fun createDatabase(): VaultDatabase {
 }
 
 /** Creates the process-wide health gate and its lazily-opened Room database. */
-fun createDatabaseBootstrap(): VaultDatabaseBootstrap {
-    val databasePath = secureDatabasePath()
+fun createDatabaseBootstrap(): VaultDatabaseBootstrap = createDatabaseBootstrap(VaultStorageSlot.Legacy)
+
+fun createDatabaseBootstrap(slot: VaultStorageSlot): VaultDatabaseBootstrap {
+    val databasePath = secureDatabasePath(slot)
     val appDataPath = databasePath.substringBeforeLast('/')
     val recoveryRoot = "$appDataPath/$RECOVERY_DIRECTORY"
     return VaultDatabaseBootstrap(
@@ -170,7 +164,7 @@ fun createDatabaseBootstrap(): VaultDatabaseBootstrap {
             diagnosticPath = "$appDataPath/$DATABASE_DIAGNOSTIC_FILE",
             protectPath = ::protectRecoveryPath,
         ),
-        databaseFactory = ::createDatabase,
+        databaseFactory = { createDatabase(databasePath) },
     )
 }
 

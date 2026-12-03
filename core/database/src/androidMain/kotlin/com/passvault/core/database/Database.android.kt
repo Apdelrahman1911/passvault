@@ -2,27 +2,17 @@ package com.passvault.core.database
 
 import android.content.Context
 import androidx.room.Room
-import androidx.room.RoomDatabase
+import com.passvault.core.database.multivault.VaultStorageSlot
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 
-/**
- * Android-specific database builder.
- */
-private fun getDatabaseBuilder(context: Context): RoomDatabase.Builder<VaultDatabase> {
-    val dbFile = databaseFile(context.applicationContext)
-    return Room.databaseBuilder<VaultDatabase>(
-        context = context.applicationContext,
-        name = dbFile.absolutePath,
-    )
-}
 
 /**
  * Creates the database instance for Android.
  */
-private fun createDatabase(context: Context): VaultDatabase {
-    return getDatabaseBuilder(context)
+private fun createDatabase(context: Context, file: File): VaultDatabase {
+    return Room.databaseBuilder<VaultDatabase>(context = context, name = file.absolutePath)
         .addVaultMigrations()
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
@@ -30,27 +20,31 @@ private fun createDatabase(context: Context): VaultDatabase {
 }
 
 /** Creates the process-wide health gate and its lazily-opened Room database. */
-fun createDatabaseBootstrap(context: Context): VaultDatabaseBootstrap {
+fun createDatabaseBootstrap(context: Context): VaultDatabaseBootstrap =
+    createDatabaseBootstrap(context, VaultStorageSlot.Legacy)
+
+fun createDatabaseBootstrap(context: Context, slot: VaultStorageSlot): VaultDatabaseBootstrap {
     val appContext = context.applicationContext
-    val database = databaseFile(appContext)
-    val noBackupRoot = appContext.noBackupFilesDir.canonicalFile
+    val root = privateSlotRoot(appContext.filesDir, slot)
+    val database = File(root, "passvault.db")
+    val noBackupRoot = privateSlotRoot(appContext.noBackupFilesDir, slot)
     return VaultDatabaseBootstrap(
         storage = LocalVaultDatabaseStorage(
             databasePath = database.absolutePath,
             attachmentRootPath = File(noBackupRoot, ATTACHMENT_DIRECTORY).absolutePath,
-            databaseRecoveryRootPath = File(appContext.filesDir, RECOVERY_DIRECTORY).absolutePath,
+            databaseRecoveryRootPath = File(root, RECOVERY_DIRECTORY).absolutePath,
             attachmentRecoveryRootPath = File(noBackupRoot, RECOVERY_DIRECTORY).absolutePath,
             diagnosticPath = File(noBackupRoot, DATABASE_DIAGNOSTIC_FILE).absolutePath,
         ),
-        databaseFactory = { createDatabase(appContext) },
+        databaseFactory = { createDatabase(appContext, database) },
     )
 }
 
-private fun databaseFile(context: Context): File {
-    // This private filesDir location is the path shipped by the first release.
-    // Moving it requires an explicit, transactional migration.
-    // Resolve trusted ancestors because SQLite's NOFOLLOW mode rejects a path containing links.
-    return File(context.filesDir.canonicalFile, "passvault.db")
+private fun privateSlotRoot(parent: File, slot: VaultStorageSlot): File {
+    val root = parent.canonicalFile
+    val directory = slot.directoryName?.let { File(root, it) } ?: return root
+    check(directory.canonicalFile == directory && (directory.mkdir() || directory.isDirectory))
+    return directory
 }
 
 private const val ATTACHMENT_DIRECTORY = "attachments"

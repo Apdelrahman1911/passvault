@@ -177,9 +177,11 @@ private fun ScoreIndicator(state: HealthViewModel.HealthState, color: Color) {
     ) {
         if (state.isLoading) {
             CircularProgressIndicator(modifier = Modifier.size(36.dp), color = color)
+        } else if (state.totalAnalyzed > 0) {
+            com.passvault.core.designsystem.components.SecurityScoreRing(state.overallScore)
         } else {
             Text(
-                text = if (state.totalAnalyzed == 0) "—" else state.overallScore.toString(),
+                text = "—",
                 style = MaterialTheme.typography.displayMedium,
                 color = color,
             )

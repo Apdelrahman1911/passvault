@@ -39,6 +39,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.okio)
+                implementation(libs.libsodium.bindings)
 
                 // Room
                 implementation(libs.room.runtime)
@@ -52,6 +53,9 @@ kotlin {
             resources.srcDir("schemas")
             dependencies {
                 implementation(project(":core:testing"))
+                implementation(project(":feature:vault"))
+                implementation(project(":core:otp"))
+                implementation(libs.lifecycle.viewmodel)
             }
         }
 

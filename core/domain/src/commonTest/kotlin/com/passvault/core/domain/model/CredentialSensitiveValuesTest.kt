@@ -32,6 +32,19 @@ class CredentialSensitiveValuesTest {
         assertThat(credential.urls).isEqualTo(listOf(UrlValue("https://example.com")))
     }
 
+    @Test
+    fun `credential diagnostics hide display text and nested metadata`() {
+        val credential = credentialWithEverySecret { SensitiveText.from(it) }
+        try {
+            assertThat(credential.toString()).isEqualTo("Credential([REDACTED])")
+            assertThat(credential.urls.single().toString()).isEqualTo("UrlValue([REDACTED])")
+            assertThat(credential.customFields.first().toString()).isEqualTo("CustomField([REDACTED])")
+            assertThat(credential.totp.toString()).isEqualTo("TotpConfiguration([REDACTED])")
+        } finally {
+            credential.clearSensitiveValues()
+        }
+    }
+
     private fun credentialWithEverySecret(secret: (String) -> SensitiveText): Credential {
         val now = Clock.System.now()
         return Credential(

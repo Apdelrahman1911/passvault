@@ -39,14 +39,14 @@ class VaultMigrationTest {
                 database.close()
             }
 
-            assertEquals(5L, queryLong(path, "PRAGMA user_version"))
+            assertEquals(7L, queryLong(path, "PRAGMA user_version"))
             assertUsesIndex(queryPlan(path, FOLDER_LOOKUP_SQL), "index_folder_records_name_hash")
             assertUsesIndex(queryPlan(path, TAG_LOOKUP_SQL), "index_tag_records_name_hash")
         }
     }
 
     @Test
-    fun `fresh version five schema contains only justified blind indexes`() = runTest {
+    fun `fresh version seven schema contains only justified blind indexes`() = runTest {
         val database = Room.inMemoryDatabaseBuilder<VaultDatabase>()
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
@@ -85,7 +85,7 @@ class VaultMigrationTest {
             }
 
             val database = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -112,10 +112,10 @@ class VaultMigrationTest {
         val directory = Files.createTempDirectory("passvault-room-migration-v3-")
         val path = directory.resolve("vault.db")
         try {
-            createVersionThreeDatabaseWithCredentialGraph(path)
+            createDatabaseWithCredentialGraph(path)
 
             val database = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -135,7 +135,7 @@ class VaultMigrationTest {
                 database.close()
             }
 
-            assertEquals(5L, queryLong(path, "PRAGMA user_version"))
+            assertEquals(7L, queryLong(path, "PRAGMA user_version"))
             assertFalse(columnNames(path, "credential_records").contains("title_hash"))
             assertFalse(indexNames(path, "credential_records").contains("index_credential_records_title_hash"))
             assertEquals(0L, queryLong(path, "SELECT COUNT(*) FROM pragma_foreign_key_check"))
@@ -145,11 +145,38 @@ class VaultMigrationTest {
     }
 
     @Test
+    fun `v4 and v5 upgrades preserve encrypted records and attachment context`() = runTest {
+        for (version in 4..5) {
+            val directory = Files.createTempDirectory("passvault-migration-v$version")
+            val path = directory.resolve("vault.db")
+            try {
+                createDatabaseWithCredentialGraph(path, version)
+                val database = openMigratedDatabase(path)
+                try {
+                    val row = requireNotNull(database.credentialDao().getById("credential-existing"))
+                    assertEquals(listOf(1, 2, 3), row.summaryPayload.map(Byte::toInt))
+                    assertEquals(listOf(4, 5, 6), row.secretPayload.map(Byte::toInt))
+                    val file = database.attachmentDao().getByCredential(row.id).single()
+                    assertEquals("legacy-context", file.keyDerivationContext)
+                    assertEquals("attachments/legacy.enc", file.storagePath)
+                    assertEquals(0, database.itemEnvelopeDao().stateCount())
+                } finally {
+                    database.close()
+                }
+                assertEquals(7L, queryLong(path, "PRAGMA user_version"))
+                assertEquals(0L, queryLong(path, "SELECT COUNT(*) FROM pragma_foreign_key_check"))
+            } finally {
+                directory.toFile().deleteRecursively()
+            }
+        }
+    }
+
+    @Test
     fun `failed version four migration rolls back rebuilt credential graph`() = runTest {
         val directory = Files.createTempDirectory("passvault-room-migration-v3-rollback-")
         val path = directory.resolve("vault.db")
         try {
-            createVersionThreeDatabaseWithCredentialGraph(path)
+            createDatabaseWithCredentialGraph(path)
             val failingMigration = object : Migration(3, 4) {
                 override fun migrate(connection: SQLiteConnection) {
                     MIGRATION_3_4.migrate(connection)
@@ -157,7 +184,7 @@ class VaultMigrationTest {
                 }
             }
             val database = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(failingMigration, MIGRATION_4_5)
+                .addMigrations(failingMigration, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -189,7 +216,9 @@ class VaultMigrationTest {
                 }
             }
             val database = Room.databaseBuilder<VaultDatabase>(name = path.toString())
-                .addMigrations(failingMigration, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(
+                    failingMigration, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+                )
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -207,7 +236,7 @@ class VaultMigrationTest {
 
     private fun openMigratedDatabase(path: Path): VaultDatabase =
         Room.databaseBuilder<VaultDatabase>(name = path.toString())
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()
@@ -250,8 +279,10 @@ class VaultMigrationTest {
     }
 
     @Suppress("LongMethod") // One fixture makes every row preserved by the migration explicit.
-    private fun createVersionThreeDatabaseWithCredentialGraph(path: Path) {
-        createDatabaseFromSchema(path, version = 3)
+    private fun createDatabaseWithCredentialGraph(path: Path, version: Int = 3) {
+        createDatabaseFromSchema(path, version)
+        val hashColumn = if (version == 3) "title_hash," else ""
+        val hashValue = if (version == 3) "zeroblob(32)," else ""
         BundledSQLiteDriver().open(path.toString()).use { connection ->
             connection.execSQL(
                 """
@@ -276,10 +307,10 @@ class VaultMigrationTest {
             connection.execSQL(
                 """
                 INSERT INTO credential_records (
-                    id, type, title_hash, summary_payload, summary_nonce, secret_payload,
+                    id, type, $hashColumn summary_payload, summary_nonce, secret_payload,
                     secret_nonce, folder_id, is_favorite, created_at, updated_at, last_used_at
                 ) VALUES (
-                    'credential-existing', 'Login', zeroblob(32), x'010203', zeroblob(24),
+                    'credential-existing', 'Login', $hashValue x'010203', zeroblob(24),
                     x'040506', zeroblob(24), 'folder-existing', 1, 100, 200, 300
                 )
                 """.trimIndent(),

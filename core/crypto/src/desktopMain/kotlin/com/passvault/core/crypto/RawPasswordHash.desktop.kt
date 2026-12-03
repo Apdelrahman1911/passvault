@@ -2,9 +2,11 @@ package com.passvault.core.crypto
 
 import com.ionspin.kotlin.crypto.LibsodiumInitializer
 import com.ionspin.kotlin.crypto.pwhash.PasswordHashingFailed
+import com.ionspin.kotlin.crypto.pwhash.crypto_pwhash_argon2id_ALG_ARGON2ID13
 import com.sun.jna.Function
 import com.sun.jna.Library
 import com.sun.jna.Memory
+import com.sun.jna.Native
 import java.lang.reflect.Proxy
 
 internal actual fun rawPasswordHash(
@@ -13,14 +15,12 @@ internal actual fun rawPasswordHash(
     salt: ByteArray,
     opsLimit: Int,
     memLimit: Int,
-    algorithm: Int,
 ): ByteArray = invokeRawPasswordHash(
     outputLength = outputLength,
     password = password,
     salt = salt,
     opsLimit = opsLimit,
     memLimit = memLimit,
-    algorithm = algorithm,
 )
 
 private fun invokeRawPasswordHash(
@@ -29,11 +29,10 @@ private fun invokeRawPasswordHash(
     salt: ByteArray,
     opsLimit: Int,
     memLimit: Int,
-    algorithm: Int,
 ): ByteArray {
     require(outputLength > 0) { "Password-hash output must not be empty" }
     require(password.isNotEmpty()) { "Password must not be empty" }
-    require(salt.isNotEmpty()) { "Salt must not be empty" }
+    require(salt.size == 16) { "Argon2 salt must be exactly 16 bytes" }
 
     val derived = ByteArray(outputLength)
     var completed = false
@@ -51,8 +50,8 @@ private fun invokeRawPasswordHash(
                             password.size.toLong(),
                             saltMemory,
                             opsLimit.toLong(),
-                            memLimit.toLong(),
-                            algorithm,
+                            if (Native.SIZE_T_SIZE == Int.SIZE_BYTES) memLimit else memLimit.toLong(),
+                            crypto_pwhash_argon2id_ALG_ARGON2ID13,
                         ),
                     )
                     if (status != LIBSODIUM_SUCCESS) throw PasswordHashingFailed()

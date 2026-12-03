@@ -383,5 +383,52 @@ val MIGRATION_4_5: Migration = object : Migration(4, 5) {
     }
 }
 
+val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """
+            CREATE TABLE item_state (
+              credential_id TEXT NOT NULL PRIMARY KEY,
+              revision_id TEXT NOT NULL,
+              nonce BLOB NOT NULL,
+              payload BLOB NOT NULL,
+              FOREIGN KEY(credential_id) REFERENCES credential_records(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        connection.execSQL(
+            """
+            CREATE TABLE item_history (
+              credential_id TEXT NOT NULL,
+              revision_id TEXT NOT NULL,
+              nonce BLOB NOT NULL,
+              payload BLOB NOT NULL,
+              PRIMARY KEY(credential_id, revision_id),
+              FOREIGN KEY(credential_id) REFERENCES credential_records(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent(),
+        )
+        connection.execSQL(
+            """
+            CREATE TABLE item_templates (
+              id TEXT NOT NULL PRIMARY KEY,
+              revision_id TEXT NOT NULL,
+              nonce BLOB NOT NULL,
+              payload BLOB NOT NULL
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
+val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "CREATE TABLE passkey_records (id BLOB NOT NULL PRIMARY KEY, " +
+                "nonce BLOB NOT NULL, ciphertext BLOB NOT NULL)",
+        )
+    }
+}
+
 internal fun RoomDatabase.Builder<VaultDatabase>.addVaultMigrations(): RoomDatabase.Builder<VaultDatabase> =
-    addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

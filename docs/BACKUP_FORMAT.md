@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-09-03
 
-The `.pvault` extension is used for both supported encrypted containers. New exports use binary **format 2**.
+The `.pvault` writer selects binary **format 3** for vaults with typed item envelopes or passkey records and **format 2** otherwise. See [migration and compatibility](MIGRATION_AND_COMPATIBILITY.md) for the reader matrix.
 Strict read compatibility with legacy JSON **format 1** is retained.
 
 ## Format 2: bounded record stream

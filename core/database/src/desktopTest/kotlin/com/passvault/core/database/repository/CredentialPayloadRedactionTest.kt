@@ -22,7 +22,8 @@ class CredentialPayloadRedactionTest {
         Int::class.javaPrimitiveType, Int::class.javaObjectType -> 1
         Long::class.javaObjectType -> 1L
         else -> {
-            val constructor = type.declaredConstructors.single { !it.isSynthetic && it.parameterCount > 0 }
+            val constructor = type.declaredConstructors.firstOrNull { !it.isSynthetic && it.parameterCount > 0 }
+                ?: type.declaredConstructors.single { !it.isSynthetic && it.parameterCount == 0 }
             constructor.isAccessible = true
             constructor.newInstance(*constructor.parameterTypes.map(::sample).toTypedArray())
         }

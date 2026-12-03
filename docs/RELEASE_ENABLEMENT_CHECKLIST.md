@@ -97,3 +97,8 @@ legal identity, and store-account actions remain external by design.
 - [x] iOS simulator compilation passes.
 - [x] Release documentation and implementation-status records are updated.
 - [ ] Detekt and the final aggregate verification pass.
+
+
+## macOS Intel SQLite driver
+
+Issue #241 pins `androidx.sqlite:sqlite-bundled` to 2.6.2 for the Intel JNI library. Verify the selected JVM artifact contains `natives/osx_x64/libsqliteJni.dylib` and that the packaged Intel application opens a vault. Record the candidate artifact and runner architecture with the result.

@@ -249,8 +249,10 @@ fun PassVaultAccent.previewColor(darkTheme: Boolean): Color = palette(darkTheme)
 internal fun colorSchemeFor(
     darkTheme: Boolean,
     accent: PassVaultAccent,
+    highContrast: Boolean = false,
 ): ColorScheme {
     val base = if (darkTheme) DarkColorScheme else LightColorScheme
+    if (highContrast) return highContrastScheme(base, darkTheme)
     val palette = accent.palette(darkTheme)
     return base.copy(
         primary = palette.primary,
@@ -258,6 +260,17 @@ internal fun colorSchemeFor(
         primaryContainer = palette.primaryContainer,
         onPrimaryContainer = palette.onPrimaryContainer,
         inversePrimary = palette.inversePrimary,
+    )
+}
+
+internal fun extendedColorsFor(dark: Boolean, highContrast: Boolean): ExtendedColorScheme {
+    val base = if (dark) DarkExtendedColors else LightExtendedColors
+    if (!highContrast) return base
+    val paper = if (dark) Color.Black else Color.White
+    val ink = if (dark) Color.White else Color.Black
+    return base.copy(
+        success = ink, onSuccess = paper, successContainer = paper, onSuccessContainer = ink,
+        warning = ink, onWarning = paper, warningContainer = paper, onWarningContainer = ink,
     )
 }
 
@@ -285,13 +298,20 @@ val MaterialTheme.extendedColors: ExtendedColorScheme
 fun PassVaultTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accent: PassVaultAccent = PassVaultAccent.NEUTRAL,
+    highContrast: Boolean = com.passvault.core.designsystem.platform.systemHighContrast(),
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     ConfigureSystemBarAppearance(darkTheme)
-    val colorScheme = colorSchemeFor(darkTheme, accent)
-    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val motionScale = scope.coroutineContext[androidx.compose.ui.MotionDurationScale]
+    val instant = reducedMotion || motionScale?.scaleFactor == 0f
+    val colorScheme = colorSchemeFor(darkTheme, accent, highContrast)
+    val extendedColors = extendedColorsFor(darkTheme, highContrast)
 
     CompositionLocalProvider(
+        LocalPassVaultExtendedColors provides securityColors(darkTheme),
+        com.passvault.core.designsystem.tokens.LocalReducedMotion provides instant,
         LocalExtendedColors provides extendedColors
     ) {
         MaterialTheme(

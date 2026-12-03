@@ -106,6 +106,18 @@ class VaultUiSecurityCoordinatorTest {
     }
 
     @Test
+    fun `cleanup failure still clears later owners`() {
+        val coordinator = VaultUiSecurityCoordinator()
+        val calls = mutableListOf<String>()
+        coordinator.registerEntrySensitiveState(object : EntrySensitiveStateOwner {
+            override fun clearForLock() = error("Cleanup failed")
+        })
+        coordinator.registerEntrySensitiveState(RecordingOwner("credential", calls))
+        assertFailsWith<IllegalStateException> { coordinator.clearEntrySensitiveStateForLock() }
+        assertEquals(listOf("credential"), calls)
+    }
+
+    @Test
     fun `closed entry registration is excluded without disturbing live owners`() {
         val coordinator = VaultUiSecurityCoordinator()
         val calls = mutableListOf<String>()

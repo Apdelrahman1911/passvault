@@ -5,14 +5,19 @@
     "minimumGradleScriptCount": 21,
     "minimumProjectSourceCounts": {
       ":app-android": 22,
+      ":app-cli": 2,
       ":app-desktop": 30,
       ":core:crypto": 17,
       ":core:database": 63,
       ":core:designsystem": 19,
+      ":core:devtools": 16,
       ":core:domain": 25,
       ":core:navigation": 13,
+      ":core:interchange": 20,
       ":core:otp": 6,
+      ":core:passkeys": 14,
       ":core:security": 12,
+      ":core:sync": 33,
       ":core:testing": 8,
       ":feature:backup": 11,
       ":feature:credential": 18,
@@ -34,11 +39,14 @@
       "native": 5
     },
     "allowedPartialParsing": {
+      "app-cli/src/main/kotlin/com/passvault/cli/PassVaultCliMain.kt": "71ce55f144915066923855e618d2ec71daa5ca79c7fa5ad9a0d27651119d38c3",
       "app-desktop/src/desktopMain/kotlin/com/passvault/desktop/security/biometric/DesktopBiometricNativeLoader.kt": "d5874bcb858caed3da8a12018299a3a5f799ab3664110f497939e58802c7381d",
-      "app-desktop/src/desktopMain/kotlin/com/passvault/desktop/tray/DesktopSystemTray.kt": "8df57de16495c20b7df682368819aeee7cd889be3b4919f6d373f911f95da1ca",
-      "core/database/src/commonMain/kotlin/com/passvault/core/database/backup/VaultBackupV2Service.kt": "b7888b553e52cf8327c7dcb87dab63baa5359eeb6fe1e2f03911e9f9d657cc31",
-      "core/database/src/commonMain/kotlin/com/passvault/core/database/entity/MigrationStateEntity.kt": "afd890fe44c4ab8fe4357e2d84144e3a350737c620b2deaaff25fd73148494fb",
-      "shared/src/commonMain/kotlin/com/passvault/shared/platform/PlatformNavigationTransitions.kt": "129cc88e64d376b3a48136d0beb23d253901f65ef9e1b974e6ac3591b9b6b1a8"
+      "app-desktop/src/desktopMain/kotlin/com/passvault/desktop/tray/DesktopSystemTray.kt": "b52e465104f0f5aa45e32f7aaf3850a9a9114058bb1f5c816287672818e05ce3",
+      "core/database/src/commonMain/kotlin/com/passvault/core/database/backup/VaultBackupV2Service.kt": "e7ae4316f0257aa837a94ab6760afe37d6b35b97ae9d4a36a2bea14a0a4d230f",
+      "core/database/src/commonMain/kotlin/com/passvault/core/database/entity/MigrationStateEntity.kt": "460a268b29b8fc660f3f9b72df3c80994be5685b8415a296d0a535d162d27b34",
+      "shared/src/commonMain/kotlin/com/passvault/shared/navigation/adapters/MigrationControls.kt": "fb3f95a0e54ad6a5f661f502f07bec0f75e124b5fc227426bdc1fb259318a2c4",
+      "shared/src/commonMain/kotlin/com/passvault/shared/navigation/adapters/VaultRouteAdapters.kt": "04c7e62185514a41598a8fbed31f9ac5c462fb268ba36c2a21ab99a66789fd7b",
+      "shared/src/commonMain/kotlin/com/passvault/shared/platform/PlatformNavigationTransitions.kt": "2612c63a2b3a6cbc0fb4581212e62459620e76fd67a46c3dbb63f19a30637d51"
     }
   }
 }

@@ -12,6 +12,8 @@ data class TotpConfiguration(
     val digits: Int = 6,
     val periodSeconds: Int = 30,
 ) {
+    override fun toString(): String = "TotpConfiguration([REDACTED])"
+
     fun deepCopy(): TotpConfiguration {
         val secretCopy = secret.expose()
         return try {

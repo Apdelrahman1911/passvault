@@ -1,5 +1,9 @@
 package com.passvault.core.designsystem.components
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.passvault.core.designsystem.tokens.LocalReducedMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,11 +27,19 @@ fun LoadingState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(48.dp),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-        )
+        if (LocalReducedMotion.current) {
+            val color = MaterialTheme.colorScheme.primary
+            Canvas(Modifier.size(48.dp).progressSemantics()) {
+                val stroke = 4.dp.toPx()
+                drawCircle(color, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
+            }
+        } else {
+            CircularProgressIndicator(
+                modifier = Modifier.size(48.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+        }
         if (message != null) {
             Text(
                 text = message,

@@ -7,6 +7,7 @@ import com.passvault.core.domain.model.PasswordScore
 import com.passvault.core.domain.model.PasswordStrengthEvaluator
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.repository.CredentialHealthInput
+import com.passvault.core.domain.repository.BreachLookup
 import kotlin.time.Instant
 
 internal const val OLD_PASSWORD_DAYS = 365
@@ -21,7 +22,10 @@ private data class CredentialHealthEvaluation(
 internal suspend fun buildHealthAnalysis(
     credentials: List<CredentialHealthInput>,
     now: Instant,
+    staleAfterDays: Int = OLD_PASSWORD_DAYS,
+    breach: BreachLookup? = null,
 ): HealthViewModel.HealthAnalysis {
+    require(staleAfterDays > 0)
     val context = currentCoroutineContext()
     val passwordCredentials = credentials.filter {
         context.ensureActive()
@@ -34,18 +38,23 @@ internal suspend fun buildHealthAnalysis(
         .mapTo(mutableSetOf(), CredentialHealthInput::id)
     val evaluations = credentials.associate { credential ->
         context.ensureActive()
-        credential.id to evaluateHealth(credential, credential.id in duplicateIds, now)
+        credential.id to evaluateHealth(credential, credential.id in duplicateIds, now, staleAfterDays)
     }
     val healthByCredential = evaluations.mapValues { it.value.health }
-    val healthyCount = passwordCredentials.count { credential ->
-        healthByCredential[credential.id]?.isHealthy == true
+    val assessed = if (breach == null) credentials else credentials.map { item ->
+        context.ensureActive()
+        item.copy(breached = item.password?.takeIf(SensitiveText::isNotEmpty)?.let { breach.present(it) })
     }
+    val dashboard = healthDashboard(assessed, healthByCredential, now)
     return HealthViewModel.HealthAnalysis(
         weakPasswords = evaluations.values.mapNotNull { it.weakItem }.sortedByTitle(),
         duplicatePasswords = duplicateGroups(passwordGroups),
         oldPasswords = evaluations.values.mapNotNull { it.oldItem }.sortedByDescending { it.ageDays },
-        overallScore = healthyPercentage(healthyCount, passwordCredentials.size),
-        totalAnalyzed = passwordCredentials.size,
+        overallScore = dashboard.overall,
+        scoresByItem = dashboard.byItem,
+        actionItems = dashboard.actions,
+        breachCheckedCount = assessed.count { it.breached != null },
+        totalAnalyzed = credentials.size,
         healthByCredential = healthByCredential,
     )
 }
@@ -94,13 +103,11 @@ private fun comparePasswordCharacters(left: CharArray, right: CharArray): Int {
     return comparison
 }
 
-private val PasswordHealth.isHealthy: Boolean
-    get() = !isWeak && !isOld && !isDuplicate
-
 private fun evaluateHealth(
     credential: CredentialHealthInput,
     isDuplicate: Boolean,
     now: Instant,
+    staleAfterDays: Int,
 ): CredentialHealthEvaluation {
     val password = credential.password
     val score = password?.takeIf(SensitiveText::isNotEmpty)?.let(::calculatePasswordScore)
@@ -109,7 +116,7 @@ private fun evaluateHealth(
         passwordAgeDays(now, credential.passwordChangedAt ?: credential.createdAt)
     }
     val isWeak = score == PasswordScore.VERY_WEAK || score == PasswordScore.WEAK
-    val isOld = ageDays?.let { it >= OLD_PASSWORD_DAYS } == true
+    val isOld = ageDays?.let { it >= staleAfterDays } == true
     val maskedUsername = credential.username?.mask() ?: credential.email?.mask()
     return CredentialHealthEvaluation(
         health = PasswordHealth(score, isDuplicate, isWeak, isOld, ageDays),
@@ -178,6 +185,3 @@ private fun duplicateGroups(
 
 private fun List<HealthViewModel.WeakPasswordItem>.sortedByTitle() =
     sortedBy { it.title.lowercase() }
-
-private fun healthyPercentage(healthyCount: Int, totalCount: Int): Int =
-    if (totalCount == 0) 0 else (healthyCount * 100) / totalCount

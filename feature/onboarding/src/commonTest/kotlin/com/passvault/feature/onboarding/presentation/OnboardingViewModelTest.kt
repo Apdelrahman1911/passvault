@@ -157,6 +157,8 @@ class OnboardingViewModelTest {
         enterMatchingPassword(viewModel)
 
         viewModel.effect.test {
+            viewModel.onEvent(OnboardingViewModel.OnboardingEvent.OnCompleteSetupClick)
+            expectNoEvents()
             viewModel.onEvent(OnboardingViewModel.OnboardingEvent.OnConfirmPasswordClick)
             assertEquals("", viewModel.state.value.confirmPassword)
             assertFalse(viewModel.state.value.hasPendingMasterPassword)
@@ -169,6 +171,8 @@ class OnboardingViewModelTest {
             assertTrue(viewModel.state.value.vaultCreated)
             assertFalse(viewModel.state.value.isLoading)
             assertIs<VaultSessionState.Unlocked>(repository.currentSessionState)
+            viewModel.onEvent(OnboardingViewModel.OnboardingEvent.OnCompleteSetupClick)
+            assertIs<OnboardingViewModel.OnboardingEffect.NavigateToVault>(awaitItem())
             assertCleared(repository.lastCreatePassword)
             assertCleared(repository.lastUnlockPassword)
             cancelAndIgnoreRemainingEvents()

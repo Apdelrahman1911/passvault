@@ -55,6 +55,8 @@ data class FolderRecordEntity(
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
 ) {
+    override fun toString(): String = "FolderRecordEntity([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false
@@ -116,6 +118,8 @@ data class FolderSummaryProjection(
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
 ) {
+    override fun toString(): String = "FolderSummaryProjection([REDACTED])"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false

@@ -64,6 +64,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.time.Instant
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
+import com.passvault.core.domain.repository.VaultKdfSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -82,6 +83,27 @@ private const val TEST_TOTP_SECRET = "JBSWY3DPEHPK3PXP"
  */
 @Suppress("TooManyFunctions") // Cohesive real-Room and real-libsodium security integration fixture.
 class RepositorySecurityIntegrationTest : RepositorySecurityIntegrationFixture() {
+
+    @Test
+    fun configuredCostsRequireMasterPasswordAndConfirmedDowngrade() = runTest {
+        createAndUnlockVault()
+        val current = SensitiveText.from(TEST_MASTER_PASSWORD)
+        val incorrect = SensitiveText.from("incorrect master password")
+        try {
+            val higher = VaultKdfSettings(131_072, 5)
+            val lower = VaultKdfSettings(65_536, 3)
+            vaultRepository.configureKdf(current, higher, confirmDowngrade = true).getOrThrow()
+            assertTrue(vaultRepository.configureKdf(current, lower).isFailure)
+            assertTrue(vaultRepository.configureKdf(incorrect, lower, confirmDowngrade = true).isFailure)
+            assertEquals(5, database.vaultMetadataDao().get()?.argon2OpsLimit)
+            vaultRepository.configureKdf(current, lower, confirmDowngrade = true).getOrThrow()
+            vaultRepository.lock().getOrThrow()
+            vaultRepository.unlock(current).getOrThrow()
+        } finally {
+            incorrect.clear()
+            current.clear()
+        }
+    }
 
     @Test
     fun `vault creation rejects a master password outside the shared policy`() = runTest {

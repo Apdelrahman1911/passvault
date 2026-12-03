@@ -6,6 +6,8 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileProtectionComplete
 import platform.Foundation.NSFileProtectionKey
 import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,6 +31,9 @@ class IosAttachmentFileStoreTest {
 
             assertEquals(path, result.getOrThrow())
             assertEquals(listOf("protect"), events)
+            val flags = NSURL.fileURLWithPath(path)
+                .resourceValuesForKeys(listOf(NSURLIsExcludedFromBackupKey), error = null)
+            assertEquals(true, flags?.get(NSURLIsExcludedFromBackupKey))
             assertEquals(NSFileProtectionComplete, iosAttachmentProtectionAttributes()[NSFileProtectionKey])
         }
     }

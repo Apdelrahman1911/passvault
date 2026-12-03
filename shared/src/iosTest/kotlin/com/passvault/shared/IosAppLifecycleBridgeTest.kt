@@ -34,6 +34,24 @@ class IosAppLifecycleBridgeTest {
     }
 
     @Test
+    fun `queued foreground callback stays covered after protected data loss`() = runTest {
+        val mainQueue = mutableListOf<() -> Unit>()
+        startLifecycleKoin(this, LifecycleRecordingClipboardService())
+        val bridge = IosAppLifecycleBridge(
+            dispatchToMain = mainQueue::add,
+            acknowledgementTimeoutMillis = TEST_ACKNOWLEDGEMENT_TIMEOUT_MILLIS,
+            retryPolicy = IosBackgroundCleanupRetryPolicy(),
+            protectedDataRuntimeResolver = { null },
+        )
+        var ready = false
+        bridge.applicationDidBecomeActive(onReady = { ready = true }, onRecoveryRequired = {})
+        bridge.applicationProtectedDataWillBecomeUnavailable(onRuntimeTeardownRequired = {}, onRecoveryRequired = {})
+
+        mainQueue.forEach { it() }
+        assertFalse(ready)
+    }
+
+    @Test
     fun `resigning active preserves an owned sensitive clipboard`() = runTest {
         val clipboard = LifecycleRecordingClipboardService()
         startLifecycleKoin(backgroundScope, clipboard)

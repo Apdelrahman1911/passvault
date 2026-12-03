@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 internal class RestoredNavigationValidator(
     private val credentialRepository: CredentialRepository,
     private val folderRepository: FolderRepository,
+    private val typedExists: suspend (CredentialId) -> Boolean = { false },
 ) {
     suspend fun validate(snapshot: MainNavigationSnapshot): MainNavigationSnapshot {
         val credentialValidity = mutableMapOf<String, Boolean>()
@@ -74,7 +75,10 @@ internal class RestoredNavigationValidator(
             false
         } else {
             try {
-                credentialRepository.getById(CredentialId(id)).getOrNull() != null
+                credentialRepository.getById(CredentialId(id)).getOrNull()?.let {
+                    it.clearSensitiveValues()
+                    true
+                } ?: typedExists(CredentialId(id))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

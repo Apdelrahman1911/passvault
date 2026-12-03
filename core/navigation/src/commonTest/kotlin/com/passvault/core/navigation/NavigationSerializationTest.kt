@@ -14,7 +14,7 @@ class NavigationSerializationTest {
 
     @Test
     fun `every registered route round trips with a stable serial name`() {
-        assertEquals(19, passVaultRouteExamples.size)
+        assertEquals(20, passVaultRouteExamples.size)
         assertEquals(
             PassVaultRouteKind.entries.toSet(),
             passVaultRouteExamples.map(PassVaultRoute::kind).toSet(),

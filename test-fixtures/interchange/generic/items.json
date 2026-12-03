@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "type": "Login",
+      "title": "Fixture بريد ✨",
+      "urls": [
+        "https://login.example.test/"
+      ],
+      "username": "fixture-user@example.test",
+      "password": "pv_fixture_password",
+      "notes": "English, \"quoted\"\nملاحظة 日本語",
+      "totp": "otpauth://totp/Fixture:fixture-user?secret=OB3F6ZTJPB2HK4TFL5XXI4C7ONSWKZBB&issuer=Fixture",
+      "folder": "Fixture مجلد"
+    }
+  ]
+}

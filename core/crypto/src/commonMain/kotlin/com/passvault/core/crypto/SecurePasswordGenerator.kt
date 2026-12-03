@@ -9,7 +9,11 @@ data class PasswordGenerationOptions(
     val includeNumbers: Boolean = true,
     val includeSymbols: Boolean = true,
     val excludeAmbiguous: Boolean = false,
+    val requiredSets: List<String> = emptyList(),
+    val forbidden: String = "",
 ) {
+    override fun toString(): String = "PasswordGenerationOptions(length=$length, characterRules=[REDACTED])"
+
     companion object {
         const val DEFAULT_PASSWORD_LENGTH = 16
         const val MIN_PASSWORD_LENGTH = 8
@@ -34,13 +38,17 @@ class SecurePasswordGenerator(
             require(selectedSets.isNotEmpty())
 
             val allCharacters = selectedSets.joinToString("")
-            val safeLength = options.length.coerceAtLeast(selectedSets.size)
+            val required = (selectedSets + options.requiredSets.map { set ->
+                set.filter { it in allCharacters }.also { require(it.isNotEmpty()) }
+            }).distinct()
+            require(required.size <= options.length)
+            val safeLength = options.length
             val output = MutableList(safeLength) { '\u0000' }
             try {
                 output.indices.forEach { index ->
                     output[index] = allCharacters[secureRandomIndex(allCharacters.length)]
                 }
-                selectedSets.forEachIndexed { index, characters ->
+                required.forEachIndexed { index, characters ->
                     output[index] = characters[secureRandomIndex(characters.length)]
                 }
                 for (index in output.lastIndex downTo 1) {
@@ -92,5 +100,6 @@ private fun PasswordGenerationOptions.selectedCharacterSets(): List<String> = bu
     if (includeNumbers) add(NUMBER_CHARACTERS)
     if (includeSymbols) add(SYMBOL_CHARACTERS)
 }.map { characters ->
-    if (excludeAmbiguous) characters.filterNot { it in AMBIGUOUS_CHARACTERS } else characters
-}.filter(String::isNotEmpty)
+    characters.filterNot { it in forbidden || (excludeAmbiguous && it in AMBIGUOUS_CHARACTERS) }
+        .also { require(it.isNotEmpty()) { "Site rule excludes a required character class" } }
+}
