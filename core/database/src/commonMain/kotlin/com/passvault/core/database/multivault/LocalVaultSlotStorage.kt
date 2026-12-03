@@ -25,6 +25,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path
+import okio.use
 
 /** Uses the platform bootstrap's private roots, including the original legacy filenames. */
 class LocalVaultSlotStorage(
