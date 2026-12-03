@@ -133,9 +133,9 @@ class UI:
                 if node and (enabled is None or node.get("enabled") is enabled):
                     return node
                 directions = (
-                    ("up", "up", "up", "up", "down", "down")
+                    ("up",) * 5 + ("down",) * 3
                     if key in top_bar_keys
-                    else ("down", "down", "down", "up", "up", "up")
+                    else ("down",) * 6 + ("up",) * 6
                 )
                 for direction in directions:
                     try:
@@ -148,7 +148,7 @@ class UI:
                                 vp = self.last_snapshot.get("viewport") or {}
                                 cx = int((vp.get("width") or 800) // 2)
                                 cy = int((vp.get("height") or 600) // 2)
-                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-360 if direction == "down" else 360)
+                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600 if direction == "down" else 600)
                             except ClientError:
                                 try:
                                     self.cmd("keyboard.press", keys=["pagedown" if direction == "down" else "pageup"])
@@ -613,6 +613,10 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.wait("ui_continue", "button", enabled=False)
     ui.fill("ui_master_password", master)
     ui.click("ui_continue")
+    if not ui.optional("ui_confirm_master_password"):
+        pending_continue = resolve(ui.nodes(), "ui_continue", ui.language, "button")
+        if pending_continue and pending_continue.get("enabled") is True:
+            ui.click("ui_continue")
     ui.wait("ui_confirm_master_password")
     ui.fill("ui_confirm_password", master + "x")
     ui.wait("ui_create_encrypted_vault", "button", enabled=False)
