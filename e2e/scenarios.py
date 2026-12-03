@@ -206,24 +206,27 @@ class UI:
                         if cur_bounds and cur_bounds == prev_bounds:
                             break
                         prev_bounds = cur_bounds
-                bounds = node.get("bounds") or {}
-                vp = self.last_snapshot.get("viewport") or {}
-                vp_h = vp.get("height") or 0
-                top_clipped = bounds and vp_h and bounds.get("y", 0) < vp_h * 0.35 and (
-                    (bounds.get("height") or 0) < 48 or bounds.get("y", 0) < vp_h * 0.10
-                )
-                bottom_clipped = bounds and (
-                    (bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8)
-                )
-                if top_clipped or bottom_clipped:
+                for _ in range(2):
+                    bounds = node.get("bounds") or {}
+                    vp = self.last_snapshot.get("viewport") or {}
+                    vp_h = vp.get("height") or 0
+                    top_clipped = bounds and vp_h and bounds.get("y", 0) < vp_h * 0.35 and (
+                        (bounds.get("height") or 0) < 48 or bounds.get("y", 0) < vp_h * 0.14
+                    )
+                    bottom_clipped = bounds and (
+                        (bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8)
+                    )
+                    if not (top_clipped or bottom_clipped):
+                        break
                     direction = "up" if top_clipped else "down"
                     try:
-                        self.cmd("element.scroll", direction=direction, distance=0.35)
+                        self.cmd("element.scroll", direction=direction, distance=0.4)
                         time.sleep(0.3)
                         node = self.wait(key, **opts)
                     except ClientError as error:
                         if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                             raise
+                        break
             try:
                 if attempt > 0 and os.environ["PV_ROW"] not in ("android", "ios"):
                     bounds = node.get("bounds") or {}
@@ -709,7 +712,16 @@ def exercise(client, evidence, screenshots, diag=None):
     capture("generator")
     ui.cmd("clipboard.set", text="")
     ui.click("action_copy")
-    if len(wait_clipboard(ui, lambda text: len(text) == 16)) != 16:
+    copied_pw = wait_clipboard(ui, lambda text: len(text) == 16)
+    if len(copied_pw) != 16 and os.environ["PV_ROW"] in ("android", "ios"):
+        try:
+            ui.cmd("element.scroll", direction="up", distance=0.6)
+            time.sleep(0.3)
+        except Exception:
+            pass
+        ui.click("action_copy")
+        copied_pw = wait_clipboard(ui, lambda text: len(text) == 16)
+    if len(copied_pw) != 16:
         raise AssertionError("Unexpected generated password length")
     ui.click("ui_passphrase", role="tab")
     ui.click("ui_new")
@@ -717,6 +729,14 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.cmd("clipboard.set", text="")
     ui.click("action_copy")
     words = wait_clipboard(ui, lambda text: len(text.split("-")) == 8 and all(text.split("-"))).split("-")
+    if (len(words) != 8 or not all(words)) and os.environ["PV_ROW"] in ("android", "ios"):
+        try:
+            ui.cmd("element.scroll", direction="up", distance=0.6)
+            time.sleep(0.3)
+        except Exception:
+            pass
+        ui.click("action_copy")
+        words = wait_clipboard(ui, lambda text: len(text.split("-")) == 8 and all(text.split("-"))).split("-")
     if len(words) != 8 or not all(words):
         raise AssertionError("Unexpected generated passphrase format")
     ui.cmd("clipboard.set", text="")

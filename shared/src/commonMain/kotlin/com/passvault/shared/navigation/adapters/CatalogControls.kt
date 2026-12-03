@@ -1,6 +1,9 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -20,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.SecureTextField
 import com.passvault.core.designsystem.components.VaultChoice
 import com.passvault.core.designsystem.components.VaultSwitcherBar
@@ -64,6 +68,7 @@ internal enum class CatalogCommand(val title: StringResource) {
     Switch(Res.string.exp_confirm), Lock(Res.string.ui_lock_vault), Delete(Res.string.item_vault_wipe),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CatalogControls(session: CatalogSession) {
     var entries by remember { mutableStateOf(emptyList<VaultCatalogEntry>()) }
@@ -94,20 +99,22 @@ private fun CatalogControls(session: CatalogSession) {
     if (failed) ItemAction(Res.string.error_vault_load) { generation++ }
     val action = command
     if (action == null) {
-        TextButton(
-            enabled = !failed,
-            onClick = { command = CatalogCommand.Create },
-            modifier = Modifier.testTag("item_vault_create"),
-        ) {
-            Text(stringResource(Res.string.item_vault_create))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(
+                enabled = !failed,
+                onClick = { command = CatalogCommand.Create },
+                modifier = Modifier.testTag("item_vault_create"),
+            ) {
+                Text(stringResource(Res.string.item_vault_create))
+            }
+            TextButton(enabled = !failed && selected != null, onClick = {
+                target = selected
+                command = CatalogCommand.Rename
+            }) {
+                Text(stringResource(Res.string.item_vault_rename))
+            }
+            VaultDeleteMenu(entries) { target = it; command = CatalogCommand.Delete }
         }
-        TextButton(enabled = !failed && selected != null, onClick = {
-            target = selected
-            command = CatalogCommand.Rename
-        }) {
-            Text(stringResource(Res.string.item_vault_rename))
-        }
-        VaultDeleteMenu(entries) { target = it; command = CatalogCommand.Delete }
     } else {
         CatalogCommandDialog(session, action, target, entries, { command = null }) { generation++ }
     }
