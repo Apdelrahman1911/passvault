@@ -99,7 +99,7 @@ internal fun destinationFolders(folders: List<Folder>): List<InterchangeFolder> 
             next = next.parentId?.let(byId::getValue)
         }
         var prefix = next?.let { known.getValue(it.id) }
-        for (id in chain.reversed()) {
+        for (id in chain.toList().asReversed()) {
             val name = byId.getValue(id).name
             prefix = if (prefix == null) name else "$prefix/$name"
             known[id] = prefix

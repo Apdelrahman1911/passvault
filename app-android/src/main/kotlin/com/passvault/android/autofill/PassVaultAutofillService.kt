@@ -70,7 +70,7 @@ class PassVaultAutofillService : AutofillService() {
                 if (Build.VERSION.SDK_INT >= 30) {
                     inlineSuggestion(request, index, title)?.let(dataset::setInlinePresentation)
                 }
-                form.fields.values.forEach { dataset.setValue(it, null, null as java.util.regex.Pattern?, view) }
+                form.fields.values.forEach { dataset.setValue(it, null, view) }
                 builder.addDataset(dataset.build())
             }
         }
