@@ -278,34 +278,36 @@ class UI:
                     elif not (field.get("properties") or {}).get("focused"):
                         self.cmd("element.click", **target)
                         time.sleep(0.22)
-                        refreshed = resolve(self.nodes(), key, self.language, "textbox")
-                        if refreshed and (refreshed.get("properties") or {}).get("focused") is False:
-                            b = refreshed.get("bounds") or {}
-                            vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
-                            if b and vp_h and (b.get("y", 0) + b.get("height", 0) > vp_h * 0.72):
-                                try:
-                                    self.cmd("element.scroll", direction="down", distance=0.4)
-                                    time.sleep(0.25)
-                                except ClientError:
-                                    pass
-                                refreshed = resolve(self.nodes(), key, self.language, "textbox") or refreshed
+                        if row == "windows":
+                            # Windows JAB omits `focused` when unfocused (only sets `focused: True`).
+                            refreshed = resolve(self.nodes(), key, self.language, "textbox")
+                            if refreshed and not (refreshed.get("properties") or {}).get("focused"):
                                 b = refreshed.get("bounds") or {}
-                            if b and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
-                                tap_x = int(b["x"] + max(16, b["width"] // 4))
-                                tap_y = int(b["y"] + max(16, min(b["height"] // 3, 28)))
-                                self.cmd("pointer.click", x=tap_x, y=tap_y)
-                                time.sleep(0.22)
-                                refreshed = resolve(self.nodes(), key, self.language, "textbox")
-                            if refreshed and (refreshed.get("properties") or {}).get("focused") is False:
-                                for _ in range(6):
-                                    self.cmd("keyboard.press", keys=["tab"])
-                                    time.sleep(0.15)
+                                vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
+                                if b and vp_h and (b.get("y", 0) + b.get("height", 0) > vp_h * 0.72):
+                                    try:
+                                        self.cmd("element.scroll", direction="down", distance=0.4)
+                                        time.sleep(0.25)
+                                    except ClientError:
+                                        pass
+                                    refreshed = resolve(self.nodes(), key, self.language, "textbox") or refreshed
+                                    b = refreshed.get("bounds") or {}
+                                if b and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+                                    tap_x = int(b["x"] + max(16, b["width"] // 4))
+                                    tap_y = int(b["y"] + max(16, min(b["height"] // 3, 28)))
+                                    self.cmd("pointer.click", x=tap_x, y=tap_y)
+                                    time.sleep(0.22)
                                     refreshed = resolve(self.nodes(), key, self.language, "textbox")
-                                    if refreshed and (refreshed.get("properties") or {}).get("focused") is True:
-                                        break
-                            if refreshed and (refreshed.get("properties") or {}).get("focused") is False and attempt < 2:
-                                time.sleep(0.2)
-                                continue
+                                if refreshed and not (refreshed.get("properties") or {}).get("focused"):
+                                    for _ in range(6):
+                                        self.cmd("keyboard.press", keys=["tab"])
+                                        time.sleep(0.15)
+                                        refreshed = resolve(self.nodes(), key, self.language, "textbox")
+                                        if refreshed and (refreshed.get("properties") or {}).get("focused") is True:
+                                            break
+                                if refreshed and not (refreshed.get("properties") or {}).get("focused") and attempt < 2:
+                                    time.sleep(0.2)
+                                    continue
                     mod = "meta" if row.startswith("macos") else "ctrl"
                     self.cmd("keyboard.press", keys=[mod, "a"])
                     time.sleep(0.05)
