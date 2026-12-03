@@ -53,6 +53,7 @@ private struct ComposeView: UIViewControllerRepresentable {
         // UIViewControllerRepresentable permanently hidden from VoiceOver/XCTest
         // after privacyCoverVisible transitions from true to false.
         controller.view.accessibilityElementsHidden = privacyCoverVisible
+        controller.view.accessibilityIdentifier = privacyCoverVisible ? "ios.cover.active" : "ios.compose.active"
         // mainViewController() starts Koin before it returns. Dispatch native
         // readiness onto the next main run-loop turn so SwiftUI @State updates
         // never execute inside makeUIViewController during a view update pass.
@@ -65,6 +66,7 @@ private struct ComposeView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
         // Compose owns and updates the view hierarchy.
         context.coordinator.onControllerDisposed = onControllerDisposed
+        uiViewController.view.accessibilityIdentifier = privacyCoverVisible ? "ios.cover.active" : "ios.compose.active"
         if uiViewController.view.accessibilityElementsHidden != privacyCoverVisible {
             uiViewController.view.accessibilityElementsHidden = privacyCoverVisible
             UIAccessibility.post(

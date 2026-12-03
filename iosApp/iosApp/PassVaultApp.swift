@@ -37,7 +37,8 @@ struct PassVaultApp: App {
                         onControllerReady: {
                             runtimeControllerAttached = true
                             lifecycleBridge.composeRuntimeDidStart()
-                            if currentScenePhase == .active {
+                            if currentScenePhase == .active || UIApplication.shared.applicationState == .active {
+                                currentScenePhase = .active
                                 requestContentReadiness()
                             }
                         },
@@ -89,8 +90,41 @@ struct PassVaultApp: App {
             ) { _ in
                 protectedDataDidBecomeAvailable()
             }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.didBecomeActiveNotification
+                )
+            ) { _ in
+                currentScenePhase = .active
+                activateAvailableRuntime()
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.willResignActiveNotification
+                )
+            ) { _ in
+                currentScenePhase = .inactive
+                privacyCoverVisible = true
+                privacyRecoveryRequired = false
+                if runtimeMounted && !protectedDataTransitionInFlight {
+                    lifecycleBridge.applicationWillResignActive()
+                }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.didEnterBackgroundNotification
+                )
+            ) { _ in
+                currentScenePhase = .background
+                privacyCoverVisible = true
+                privacyRecoveryRequired = false
+                if runtimeMounted && !protectedDataTransitionInFlight {
+                    lifecycleBridge.applicationDidEnterBackground()
+                }
+            }
             .onChange(of: runtimeControllerAttached) { _, attached in
-                if attached && currentScenePhase == .active {
+                if attached && (currentScenePhase == .active || UIApplication.shared.applicationState == .active) {
+                    currentScenePhase = .active
                     requestContentReadiness()
                 }
             }

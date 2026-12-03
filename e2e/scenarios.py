@@ -107,7 +107,7 @@ class UI:
         owners = sorted({str(w.get("owner_app") or "") for w in (self.last_snapshot.get("windows") or ()) if w.get("owner_app")})
         known_tags = {tag for vals in TAGS.values() for tag in vals} | {
             "screen.bootstrap.loading", "screen.bootstrap.error", "bootstrap.retry",
-            "vault.query", "vault.searchOpen",
+            "vault.query", "vault.searchOpen", "ios.cover.active", "ios.compose.active",
         }
         seen_tags = sorted({
             tid for n in self.last_nodes
