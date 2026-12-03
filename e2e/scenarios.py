@@ -117,7 +117,10 @@ class UI:
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
-                top_bar_keys = {"action_save", "action_back", "ui_go_back", "ui_edit_credential", "ui_title"}
+                top_bar_keys = {
+                    "action_save", "action_back", "ui_go_back", "ui_edit_credential",
+                    "ui_title", "ui_password", "ui_passphrase", "ui_new", "action_copy",
+                }
                 if not (os.environ["PV_ROW"] in ("android", "ios") and key in top_bar_keys):
                     try:
                         self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
@@ -132,11 +135,11 @@ class UI:
                     directions = (
                         ("up", "up", "up", "up", "down", "down")
                         if key in top_bar_keys
-                        else ("down", "down", "up", "up", "up")
+                        else ("down", "down", "down", "up", "up", "up")
                     )
                     for direction in directions:
                         try:
-                            self.cmd("element.scroll", direction=direction, distance=0.65)
+                            self.cmd("element.scroll", direction=direction, distance=0.45)
                         except ClientError as error:
                             if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                                 raise
@@ -206,24 +209,48 @@ class UI:
                 bounds = node.get("bounds") or {}
                 vp = self.last_snapshot.get("viewport") or {}
                 vp_h = vp.get("height") or 0
-                if bounds and ((bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8)):
+                top_clipped = bounds and vp_h and bounds.get("y", 0) < vp_h * 0.35 and (
+                    (bounds.get("height") or 0) < 48 or bounds.get("y", 0) < vp_h * 0.10
+                )
+                bottom_clipped = bounds and (
+                    (bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8)
+                )
+                if top_clipped or bottom_clipped:
+                    direction = "up" if top_clipped else "down"
                     try:
-                        self.cmd("element.scroll", direction="down", distance=0.45)
+                        self.cmd("element.scroll", direction=direction, distance=0.35)
                         time.sleep(0.3)
                         node = self.wait(key, **opts)
                     except ClientError as error:
                         if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                             raise
             try:
+                if attempt > 0 and os.environ["PV_ROW"] not in ("android", "ios"):
+                    bounds = node.get("bounds") or {}
+                    if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                        self.cmd(
+                            "pointer.click",
+                            x=int(bounds["x"] + bounds["width"] // 2),
+                            y=int(bounds["y"] + bounds["height"] // 2),
+                        )
+                        return
                 self.cmd("element.click", **self.target(node))
                 return
             except ClientError as error:
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
                     if os.environ["PV_ROW"] in ("android", "ios"):
                         try:
-                            self.cmd("element.scroll", direction="down", distance=0.45)
+                            self.cmd("element.scroll", direction="down", distance=0.35)
                         except ClientError:
                             pass
+                    else:
+                        bounds = node.get("bounds") or {}
+                        vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
+                        if bounds and vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8:
+                            try:
+                                self.cmd("element.scroll", direction="down", distance=0.35)
+                            except ClientError:
+                                pass
                     time.sleep(0.25)
                     continue
                 raise
@@ -658,12 +685,12 @@ def exercise(client, evidence, screenshots, diag=None):
     folder = "Folder " + secrets.token_hex(4)
     ui.fill("ui_folder_name", folder)
     ui.click("action_create")
-    ui.click(folder, literal=True)
+    ui.click(folder, role=None, literal=True)
     ui.wait("ui_delete_folder")
     ui.absent(title)
     for key in ("ui_all_folders", "ui_all_items"):
-        if resolve(ui.nodes(), key):
-            ui.click(key)
+        if resolve(ui.nodes(), key, ui.language):
+            ui.click(key, role=None)
             break
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
