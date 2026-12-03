@@ -15,6 +15,8 @@ class UI:
         self.language = "en"
         self.diag = diag if diag is not None else []
         self.last_nodes = []
+        self.last_snapshot = {}
+        self._ios_scope = None
 
     def cmd(self, command, **params):
         reply = self.client.command(command, params, uuid.uuid4().hex)
@@ -26,9 +28,23 @@ class UI:
         return reply["result"]
 
     def nodes(self):
-        snapshot = self.cmd("tree.snapshot", limit=2500, force_refresh=True)
+        params = {"limit": 2500, "force_refresh": True}
+        if self._ios_scope:
+            params["scope"] = self._ios_scope
+        snapshot = self.cmd("tree.snapshot", **params)
+        nodes = snapshot["nodes"]
+        if os.environ["PV_ROW"] == "ios" and not self._ios_scope:
+            container_roles = {"application", "group", "window", "unknown"}
+            if not any((n.get("canonical_role") or n.get("role") or "unknown") not in container_roles for n in nodes):
+                xc_snapshot = self.cmd("tree.snapshot", limit=2500, force_refresh=True, scope="all")
+                xc_nodes = xc_snapshot["nodes"]
+                if any((n.get("canonical_role") or n.get("role") or "unknown") not in container_roles for n in xc_nodes):
+                    self._ios_scope = "all"
+                    snapshot = xc_snapshot
+                    nodes = xc_nodes
         self.snapshot_id = snapshot["snapshot_id"]
-        self.last_nodes = snapshot["nodes"]
+        self.last_snapshot = snapshot
+        self.last_nodes = nodes
         return self.last_nodes
 
     def target(self, node):
@@ -65,11 +81,44 @@ class UI:
                     if error.code not in {"element_not_found", "target_not_found", "unsupported_command", "condition_timeout",
                                           "scroll_container_not_found"}:
                         raise
+                if os.environ["PV_ROW"] in ("android", "ios"):
+                    node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                    if node and (enabled is None or node.get("enabled") is enabled):
+                        return node
+                    for _ in range(2):
+                        try:
+                            self.cmd("element.scroll", direction="down", distance=0.65)
+                        except ClientError as error:
+                            if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
+                                raise
+                            break
+                        time.sleep(0.2)
+                        node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                        if node and (enabled is None or node.get("enabled") is enabled):
+                            return node
                 scrolled = True
             time.sleep(0.25)
         from collections import Counter
+        from e2e.selectors import TAGS
         roles = Counter((n.get("canonical_role") or n.get("role") or "unknown") for n in self.last_nodes)
-        self.diag.append(f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} roles={dict(roles.most_common(8))}")
+        any_match = resolve(self.last_nodes, key, self.language, role, literal, substitution, unique=False)
+        match_state = f"enabled={any_match.get('enabled')}" if any_match else "none"
+        perf = self.last_snapshot.get("performance") or {}
+        owners = sorted({str(w.get("owner_app") or "") for w in (self.last_snapshot.get("windows") or ()) if w.get("owner_app")})
+        known_tags = {tag for vals in TAGS.values() for tag in vals} | {
+            "screen.bootstrap.loading", "screen.bootstrap.error", "bootstrap.retry",
+            "vault.query", "vault.searchOpen",
+        }
+        seen_tags = sorted({
+            tid for n in self.last_nodes
+            for tid in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id") or "")
+            if tid in known_tags
+        })
+        self.diag.append(
+            f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
+            f"match={match_state} roles={dict(roles.most_common(8))} "
+            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]}"
+        )
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
     def click(self, key, **options):
@@ -98,8 +147,20 @@ class UI:
                     self.cmd("text.clear", **target)
                     field = self.wait(key, "textbox", enabled=True)
                     self.cmd("text.insert", **self.target(field), text=value, method="native")
+                    try:
+                        self.cmd("keyboard.dismiss")
+                        time.sleep(0.25)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "invalid_arguments"}:
+                            raise
                 elif row == "android":
                     self.cmd("text.insert", **target, text=value, replace=True)
+                    try:
+                        self.cmd("keyboard.dismiss")
+                        time.sleep(0.3)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "invalid_arguments"}:
+                            raise
                 else:
                     # Focus the field first, then use unscoped text.insert + settle delay before
                     # clearing the clipboard so async Ctrl+V / Cmd+V is never raced by clipboard.set("").
@@ -119,7 +180,16 @@ class UI:
                     elif not (field.get("properties") or {}).get("focused"):
                         self.cmd("element.click", **target)
                         time.sleep(0.18)
-                    self.cmd("text.insert", text=value, replace=True)
+                    mod = "meta" if row.startswith("macos") else "ctrl"
+                    self.cmd("keyboard.press", keys=[mod, "a"])
+                    time.sleep(0.05)
+                    self.cmd("keyboard.press", keys=["backspace"])
+                    time.sleep(0.05)
+                    self.cmd("keyboard.press", keys=["end"])
+                    self.cmd("keyboard.press", keys=["shift", "home"])
+                    self.cmd("keyboard.press", keys=["backspace"])
+                    time.sleep(0.05)
+                    self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
                     if (field.get("properties") or {}).get("password"):
                         self.cmd("clipboard.set", text="")
@@ -173,10 +243,16 @@ def exercise(client, completed, diag=None):
     launch_session_app(ui)
     wait_for_welcome(ui)
     ui.click("ui_get_started")
+    if os.environ["PV_ROW"] == "linux":
+        time.sleep(0.5)
+        welcome = resolve(ui.nodes(), "ui_get_started", ui.language, "button")
+        if welcome and welcome.get("enabled") is True:
+            ui.click("ui_get_started")
     ui.fill("ui_master_password", "x")
     ui.wait("ui_continue", "button", enabled=False)
     ui.fill("ui_master_password", master)
     ui.click("ui_continue")
+    ui.wait("ui_confirm_master_password")
     ui.fill("ui_confirm_password", master + "x")
     ui.wait("ui_create_encrypted_vault", "button", enabled=False)
     ui.fill("ui_confirm_password", master)

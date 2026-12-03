@@ -39,11 +39,23 @@ def main():
     profile.mkdir(mode=0o700)
     export("GITHUB_ENV", "PV_WORK", work)
     export("GITHUB_OUTPUT", "digest", token(work / "token"))
-    run = lambda *args: subprocess.run(args, check=True)
+    def run(*args):
+        subprocess.run(args, check=True)
+
+    def run_gradle(*args):
+        for attempt in range(2):
+            try:
+                subprocess.run((gradle, *args), check=True)
+                return
+            except subprocess.CalledProcessError:
+                if attempt == 0:
+                    continue
+                raise
+
     gradle = str(Path("gradlew.bat" if row == "windows" else "gradlew").resolve())
     if row == "android":
         app = "com.passvault.android.debug"
-        run(gradle, ":app-android:assembleDebug")
+        run_gradle(":app-android:assembleDebug")
         apk, = Path("app-android/build/outputs/apk/debug").glob("*.apk")
         run("adb", "install", "-r", str(apk))
         run("adb", "shell", "pm", "clear", app)
@@ -58,7 +70,7 @@ def main():
         run("xcrun", "simctl", "install", device, bundle)
     else:
         app = "passvault"
-        run(gradle, ":app-desktop:createReleaseDistributable")
+        run_gradle(":app-desktop:createReleaseDistributable")
         package = Path("app-desktop/build/compose/binaries/main-release/app").resolve()
         launcher = package / {"Linux": "PassVault/bin/PassVault", "Darwin":
                               "PassVault.app/Contents/MacOS/PassVault",
