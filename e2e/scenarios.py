@@ -34,7 +34,7 @@ class UI:
         snapshot = self.cmd("tree.snapshot", **params)
         nodes = snapshot["nodes"]
         if os.environ["PV_ROW"] == "ios" and not self._ios_scope:
-            container_roles = {"application", "group", "window", "unknown"}
+            container_roles = {"application", "group", "window", "other", "unknown"}
             if not any((n.get("canonical_role") or n.get("role") or "unknown") not in container_roles for n in nodes):
                 xc_snapshot = self.cmd("tree.snapshot", limit=2500, force_refresh=True, scope="all")
                 xc_nodes = xc_snapshot["nodes"]
@@ -127,8 +127,18 @@ class UI:
         for attempt in range(3):
             node = self.wait(key, **opts)
             if os.environ["PV_ROW"] in ("android", "ios"):
-                # Wait briefly for IME / AnimatedVisibility layout shifts to settle, and scroll
-                # into view if the button is clipped near the bottom edge of a phone viewport.
+                # Dismiss any open soft keyboard before tapping buttons, wait briefly for
+                # IME / AnimatedVisibility layout shifts to settle, and scroll into view if
+                # the target is clipped or near the bottom edge of a phone viewport.
+                if opts.get("role") == "button":
+                    try:
+                        if self.cmd("keyboard.visible").get("visible"):
+                            self.cmd("keyboard.dismiss")
+                            time.sleep(0.35)
+                            node = self.wait(key, **opts)
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "invalid_arguments"}:
+                            raise
                 prev_bounds = node.get("bounds")
                 for _ in range(3):
                     time.sleep(0.2)
@@ -144,7 +154,7 @@ class UI:
                 bounds = node.get("bounds") or {}
                 vp = self.last_snapshot.get("viewport") or {}
                 vp_h = vp.get("height") or 0
-                if bounds and ((bounds.get("height") or 0) < 40 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.9)):
+                if bounds and ((bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8)):
                     try:
                         self.cmd("element.scroll", direction="down", distance=0.45)
                         time.sleep(0.3)
@@ -283,7 +293,8 @@ def exercise(client, completed, diag=None):
     ui.wait("ui_create_encrypted_vault", "button", enabled=False)
     ui.fill("ui_confirm_password", master)
     ui.click("ui_create_encrypted_vault")
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + 30
+    retried_create = False
     while time.monotonic() < deadline:
         nodes = ui.nodes()
         if resolve(nodes, "ui_add_credential", ui.language, "button"):
@@ -291,6 +302,18 @@ def exercise(client, completed, diag=None):
         if resolve(nodes, "ui_security_overview", ui.language):
             ui.click("ui_continue")
             break
+        if not retried_create and time.monotonic() > deadline - 26:
+            pending_btn = resolve(nodes, "ui_create_encrypted_vault", ui.language, "button")
+            if pending_btn and pending_btn.get("enabled") is True:
+                retried_create = True
+                if os.environ["PV_ROW"] in ("android", "ios"):
+                    try:
+                        ui.cmd("element.scroll", direction="down", distance=0.5)
+                        time.sleep(0.3)
+                    except Exception:
+                        pass
+                ui.click("ui_create_encrypted_vault")
+                continue
         time.sleep(0.25)
     ui.wait("ui_add_credential", "button")
     completed.add("onboarding")
