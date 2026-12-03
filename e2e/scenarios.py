@@ -440,6 +440,30 @@ def restart_and_unlock(ui, app, master, hidden_title):
     ui.click("ui_unlock_vault")
 
 
+def wait_clipboard(ui, predicate, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    last = ""
+    while time.monotonic() < deadline:
+        last = ui.cmd("clipboard.get").get("text") or ""
+        if predicate(last):
+            return last
+        time.sleep(0.15)
+    return last
+
+
+def open_credential_detail(ui, title, username):
+    for attempt in range(3):
+        ui.click(title, literal=True, unique=False)
+        if ui.optional("ui_edit_credential", role="button"):
+            ui.wait(username, literal=True, unique=False)
+            return
+        if attempt < 2:
+            focus_desktop_window(ui)
+            time.sleep(0.25)
+    ui.wait("ui_edit_credential", "button")
+    ui.wait(username, literal=True, unique=False)
+
+
 def move_to_trash(ui):
     ui.click("ui_delete_credential")
     ui.wait("item_trash_notice", unique=False)
@@ -543,8 +567,7 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("action_back")
     ui.wait(title, literal=True, unique=False)
     restart_and_unlock(ui, app, master, title)
-    ui.click(title, literal=True, unique=False)
-    ui.wait(username, literal=True, unique=False)
+    open_credential_detail(ui, title, username)
     evidence.finish()
     if os.environ["PV_MODE"] == "smoke":
         return
@@ -556,7 +579,7 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.absent(password)
     ui.cmd("clipboard.set", text="")
     ui.click("ui_copy_value", substitution="ui_password")
-    if ui.cmd("clipboard.get")["text"] != password:
+    if wait_clipboard(ui, lambda text: text == password) != password:
         raise AssertionError("Copied password mismatch")
     ui.cmd("clipboard.set", text="")
     ui.click("ui_edit_credential")
@@ -610,8 +633,9 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_new")
     ui.wait("ui_uppercase_a_z")
     capture("generator")
+    ui.cmd("clipboard.set", text="")
     ui.click("action_copy")
-    if len(ui.cmd("clipboard.get")["text"]) != 16:
+    if len(wait_clipboard(ui, lambda text: len(text) == 16)) != 16:
         raise AssertionError("Unexpected generated password length")
     ui.click("ui_passphrase", role="tab")
     ui.click("ui_new")

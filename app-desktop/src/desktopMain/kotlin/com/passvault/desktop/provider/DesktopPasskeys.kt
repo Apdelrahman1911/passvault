@@ -102,7 +102,8 @@ internal class DesktopPasskeys(
 
     private fun registrationResponse(registered: Registration): JsonObject {
         val attestation = DeterministicCbor.decode(registered.attestationObject) as Cbor.Map
-        val authData = (attestation.entries.toMap().getValue(Cbor.Text("authData")) as Cbor.Bytes).value
+        val authDataKey = "authData"
+        val authData = (attestation.entries.toMap().getValue(Cbor.Text(authDataKey)) as Cbor.Bytes).value
         // RP hash, flags, counter, AAGUID, and the two-byte credential length precede the ID.
         val key = CosePublicKey.decode(authData.copyOfRange(55 + registered.id.size, authData.size))
         return buildJsonObject {

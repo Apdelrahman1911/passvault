@@ -16,7 +16,7 @@ class AndroidPasskeyRequestTest {
     private val challenge = encode(ByteArray(32))
 
     @Test
-    fun `locked replaced and revoked sessions cannot resolve the passkey store`() = runTest {
+    fun lockedReplacedAndRevokedSessionsCannotResolvePasskeyStore() = runTest {
         val request = AndroidPasskeyRequest.parse(
             """{"rpId":"example.com","challenge":"$challenge"}""", false,
         )
@@ -34,7 +34,7 @@ class AndroidPasskeyRequestTest {
     }
 
     @Test
-    fun `browser hash is preserved and RP must match the verified origin`() {
+    fun browserHashIsPreservedAndRpMustMatchVerifiedOrigin() {
         val request = AndroidPasskeyRequest.parse(
             """{"rpId":"example.com","challenge":"$challenge"}""", false,
         )
@@ -48,7 +48,7 @@ class AndroidPasskeyRequestTest {
     }
 
     @Test
-    fun `native ceremony requires exact verified association`() {
+    fun nativeCeremonyRequiresExactVerifiedAssociation() {
         val request = AndroidPasskeyRequest.parse(
             """{"rpId":"example.com","challenge":"$challenge"}""", false,
         )
@@ -60,7 +60,7 @@ class AndroidPasskeyRequestTest {
     }
 
     @Test
-    fun `registration keeps compatible algorithms and exclusion list`() {
+    fun registrationKeepsCompatibleAlgorithmsAndExclusionList() {
         val request = AndroidPasskeyRequest.parse(
             """{
               "challenge":"$challenge","rp":{"id":"example.com"},"user":{"id":"AQ"},
@@ -76,17 +76,16 @@ class AndroidPasskeyRequestTest {
     }
 
     @Test
-    fun `cross-origin and malformed credential descriptors are refused`() {
+    fun crossOriginAndMalformedCredentialDescriptorsAreRefused() {
         assertFails {
             AndroidPasskeyRequest.parse(
                 """{"rpId":"example.com","challenge":"$challenge","crossOrigin":true}""", false,
             )
         }
         assertFails {
-            AndroidPasskeyRequest.parse(
-                """{"rpId":"example.com","challenge":"$challenge","allowCredentials":[{"type":"public-key","id":"AQ=="}]}""",
-                false,
-            )
+            val bad = """{"rpId":"example.com","challenge":"$challenge",""" +
+                """"allowCredentials":[{"type":"public-key","id":"AQ=="}]}"""
+            AndroidPasskeyRequest.parse(bad, false)
         }
     }
 }

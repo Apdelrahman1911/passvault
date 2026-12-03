@@ -18,7 +18,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.net.URI
-import java.util.Base64
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 /** Adapter contract for the vault-scoped passkey engine. The hash is already SHA-256, not clientDataJSON. */
 internal interface AndroidPasskeyPort {
@@ -48,26 +49,48 @@ internal class VaultAndroidPasskeyPort(
             requireCurrent(session, generation)
             service().also { requireCurrent(session, generation) }
         }
-        if (request.registration != null) return withContext(Dispatchers.IO) {
-            requireCurrent(session, generation)
-            val result = engine.register(verified, request.registration, generation)
-            requireCurrent(session, generation)
-            response(result.id, result.clientDataJSON) {
-                put("attestationObject", encode(result.attestationObject))
-            }
+        return if (request.registration != null) {
+            registerPasskey(engine, request.registration, verified, session, generation)
+        } else {
+            assertPasskey(engine, request.allow, verified, session, generation, choose)
         }
+    }
+
+    private suspend fun registerPasskey(
+        engine: PasskeyService,
+        registration: RegistrationOptions,
+        verified: Ceremony,
+        session: String,
+        generation: Long,
+    ): String = withContext(Dispatchers.IO) {
+        requireCurrent(session, generation)
+        val result = engine.register(verified, registration, generation)
+        requireCurrent(session, generation)
+        response(result.id, result.clientDataJSON) {
+            put("attestationObject", encode(result.attestationObject))
+        }
+    }
+
+    private suspend fun assertPasskey(
+        engine: PasskeyService,
+        allow: List<ByteArray>,
+        verified: Ceremony,
+        session: String,
+        generation: Long,
+        choose: suspend (List<ByteArray>) -> Int?,
+    ): String? {
         val matches = withContext(Dispatchers.IO) {
             requireCurrent(session, generation)
-            engine.candidates(verified, request.allow, generation)
+            engine.candidates(verified, allow, generation)
         }
         val index = when (matches.size) {
-            0 -> return null
+            0 -> null
             1 -> 0
-            else -> choose(matches.map { it.user }) ?: return null
-        }
+            else -> choose(matches.map { it.user })
+        } ?: return null
         return withContext(Dispatchers.IO) {
             requireCurrent(session, generation)
-            val result = engine.assert(verified, matches[index].id, request.allow, generation)
+            val result = engine.assert(verified, matches[index].id, allow, generation)
             requireCurrent(session, generation)
             response(result.id, result.clientDataJSON) {
                 put("authenticatorData", encode(result.authData))
@@ -150,11 +173,16 @@ internal class AndroidPasskeyRequest private constructor(
     }
 }
 
-internal fun encode(value: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(value)
+@OptIn(ExperimentalEncodingApi::class)
+private val urlBase64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
+@OptIn(ExperimentalEncodingApi::class)
+internal fun encode(value: ByteArray): String = urlBase64.encode(value)
+
+@OptIn(ExperimentalEncodingApi::class)
 private fun decode(value: String, sizes: IntRange): ByteArray {
     require(value.length <= (sizes.last * 4 + 2) / 3)
-    return Base64.getUrlDecoder().decode(value).also { require(it.size in sizes && encode(it) == value) }
+    return urlBase64.decode(value).also { require(it.size in sizes && encode(it) == value) }
 }
 
 private fun response(

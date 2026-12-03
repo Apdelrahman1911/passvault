@@ -22,11 +22,12 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -167,13 +168,14 @@ internal class RepositoryProviderPort(
         }
     }
 
+    @OptIn(ExperimentalEncodingApi::class)
     private fun selectionId(context: ProviderContext, id: CredentialId): String {
         val identity = listOf(context.vault, context.target.value, context.selectionDocument, id.value)
         val hash = Mac.getInstance("HmacSHA256").run {
             init(selectionKey)
             doFinal(identity.joinToString("\u0000").encodeToByteArray())
         }
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(hash)
+        return Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(hash)
     }
 
     private suspend fun checkCurrent(context: ProviderContext) {
