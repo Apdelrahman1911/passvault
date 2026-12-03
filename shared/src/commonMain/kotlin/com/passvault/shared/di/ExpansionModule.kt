@@ -39,7 +39,7 @@ internal val expansionModule get() = module {
     }
     factory { parameters ->
         val session = parameters.getOrNull<ExpansionSession>() ?: get<ExpansionSession>()
-        TypedAttachmentFiles(get(), get(), get(), get(), get(), session, get())
+        TypedAttachmentFiles(get(), get(), get(), session)
     }
     single {
         val scope = this

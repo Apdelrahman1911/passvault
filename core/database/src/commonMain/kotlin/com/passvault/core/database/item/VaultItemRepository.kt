@@ -23,6 +23,7 @@ import com.passvault.core.domain.item.ItemPayload
 import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.item.VaultItemType
 import com.passvault.core.domain.model.AttachmentId
+import com.passvault.core.domain.model.AttachmentMetadata
 import com.passvault.core.domain.model.Credential
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.CredentialSummary
@@ -72,6 +73,14 @@ class VaultItemRepository(
         insertAnchor(fresh, key)
         insertState(fresh, key)
         return fresh
+    }
+
+    suspend fun listAttachments(
+        id: CredentialId,
+        requireCurrent: suspend () -> Unit = {},
+    ): List<AttachmentMetadata> = session.withUnlockedSession { key ->
+        requireCurrent()
+        legacy.listAttachmentsUnlocked(id, key)
     }
 
     suspend fun syncSnapshot(requireCurrent: suspend () -> Unit): Map<String, String> =

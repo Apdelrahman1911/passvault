@@ -1251,6 +1251,13 @@ class CredentialRepositoryImpl(
         }
     }
 
+    internal suspend fun listAttachmentsUnlocked(
+        id: CredentialId,
+        vek: ByteArray,
+    ): List<AttachmentMetadata> = attachmentDao.getByCredential(id.value).map { entity ->
+        attachmentToDomainModel(entity, id.value, vek)
+    }
+
     private suspend fun attachmentToDomainModel(
         entity: AttachmentRecordEntity,
         expectedCredentialId: String,
