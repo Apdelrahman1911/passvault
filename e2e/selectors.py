@@ -23,6 +23,7 @@ else:
         "ui_show_value": ("credential.reveal",), "ui_hide_value": ("credential.reveal",),
         "action_favorite": ("vault.rowFavorite",), "nav_favorites": ("vault.filter.favorites",),
         "ui_close_search": ("vault.searchClose",), "ui_new_folder": ("vault.folder.add",),
+        "ui_all_folders": ("vault.folder.all",),
         "ui_folder_name": ("vault.folder.name",), "ui_password_generator": ("nav.generator",),
         "ui_new": ("generator.regenerate",), "ui_open_password_health": ("generator.health",),
         "ui_auto_lock": ("settings.autoLock",), "ui_lock_vault": ("nav.lock",),

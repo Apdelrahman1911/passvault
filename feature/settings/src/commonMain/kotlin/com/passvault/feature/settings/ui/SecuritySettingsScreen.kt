@@ -125,11 +125,11 @@ private fun SecuritySettingsContent(
             eyebrow = stringResource(Res.string.action_settings),
             title = stringResource(Res.string.ui_security_settings),
         )
+        expansionLinks()
         MasterPasswordCard(onEvent)
         BiometricCard(state, onEvent)
         AutoLockCard(state.autoLockTimeoutMinutes, onEvent)
         ClipboardCard(state.clipboardClearSeconds, onEvent)
-        expansionLinks()
         SecurityTips()
     }
 }

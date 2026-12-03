@@ -120,7 +120,6 @@ class UI:
                 top_bar_keys = {
                     "action_save", "action_back", "ui_go_back", "ui_edit_credential",
                     "ui_title", "ui_password", "ui_passphrase", "ui_new", "action_copy",
-                    "ui_all_folders",
                 }
                 if not (os.environ["PV_ROW"] in ("android", "ios") and key in top_bar_keys):
                     try:
@@ -138,24 +137,28 @@ class UI:
                     else ("down",) * 6 + ("up",) * 6
                 )
                 for direction in directions:
+                    did_scroll = False
                     try:
                         self.cmd("element.scroll", direction=direction, distance=0.45)
+                        did_scroll = True
                     except ClientError as error:
                         if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                             raise
-                        if os.environ["PV_ROW"] not in ("android", "ios"):
+                    if os.environ["PV_ROW"] not in ("android", "ios") and not did_scroll:
+                        try:
+                            vp = self.last_snapshot.get("viewport") or {}
+                            cx = int((vp.get("width") or 800) // 2)
+                            cy = int((vp.get("height") or 600) // 2)
+                            self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600 if direction == "down" else 600)
+                            did_scroll = True
+                        except ClientError:
                             try:
-                                vp = self.last_snapshot.get("viewport") or {}
-                                cx = int((vp.get("width") or 800) // 2)
-                                cy = int((vp.get("height") or 600) // 2)
-                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600 if direction == "down" else 600)
+                                self.cmd("keyboard.press", keys=["pagedown" if direction == "down" else "pageup"])
+                                did_scroll = True
                             except ClientError:
-                                try:
-                                    self.cmd("keyboard.press", keys=["pagedown" if direction == "down" else "pageup"])
-                                except ClientError:
-                                    continue
-                        else:
-                            continue
+                                pass
+                    if not did_scroll:
+                        continue
                     time.sleep(0.2)
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
@@ -603,6 +606,7 @@ def exercise(client, evidence, screenshots, diag=None):
     launch_session_app(ui)
     wait_for_welcome(ui)
     capture("welcome")
+    focus_desktop_window(ui)
     ui.click("ui_get_started")
     if os.environ["PV_ROW"] == "linux":
         time.sleep(0.5)
@@ -706,7 +710,10 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.wait("ui_delete_folder")
     ui.absent(title)
     if os.environ["PV_ROW"] in ("android", "ios"):
-        ui.click("ui_all_folders", role=None)
+        if ui.optional("ui_all_folders", role=None):
+            ui.click("ui_all_folders", role=None)
+        else:
+            ui.click("ui_clear_filters")
     else:
         ui.click("ui_all_items", role=None)
     ui.wait(title, literal=True, unique=False)
