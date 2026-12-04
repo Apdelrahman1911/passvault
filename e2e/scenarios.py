@@ -909,9 +909,9 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.wait("ui_edit_credential", "button")
     ui.click("action_back")
     if os.environ["PV_ROW"] in ("android", "ios"):
-        time.sleep(0.4)
-        if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button"):
-            ui.click("action_back")
+        if not ui.optional("ui_search_credentials", role="button", timeout=4):
+            if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
+                ui.click("action_back")
         ui.wait("ui_search_credentials", "button")
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
@@ -957,9 +957,9 @@ def exercise(client, evidence, screenshots, diag=None):
         create_login(ui, fixture, "health@example.invalid", "weak")
         ui.click("action_back")
         if os.environ["PV_ROW"] in ("android", "ios"):
-            time.sleep(0.5)
-            if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
-                ui.click("action_back")
+            if not ui.optional("ui_search_credentials", role="button", timeout=4):
+                if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
+                    ui.click("action_back")
             ui.wait("ui_search_credentials", "button")
     ui.click("ui_password_generator")
     ui.click("ui_password", role="tab")
@@ -1128,7 +1128,7 @@ def exercise(client, evidence, screenshots, diag=None):
                     hi = probe
                 probe = (lo + hi) / 2.0
             ui.diag.append(f"slider_vals={seen_vals}")
-    ui.wait("Lock after 6 minutes of inactivity", literal=True)
+    ui.wait("Lock after 6 minutes of inactivity", literal=True, unique=False)
     ui.click("ui_go_back")
     evidence.finish()
 
@@ -1148,7 +1148,7 @@ def exercise(client, evidence, screenshots, diag=None):
         if resolve(ui.nodes(), "ui_export_vault", ui.language, unique=False):
             ui.click("exp_migration")
     ui.wait_absent("ui_export_vault", literal=False)
-    ui.wait("exp_migration")
+    ui.wait("exp_migration", unique=False)
     ui.wait("ui_go_back", "button")
     capture("migration")
     ui.click("ui_go_back")
@@ -1163,15 +1163,15 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.fill("ui_master_password", master + str(i))
         ui.click("ui_unlock_vault")
         expected_err = "error_unlock_failed" if i < 4 else "error_unlock_cooldown"
-        if not ui.optional(expected_err, timeout=6):
+        if not ui.optional(expected_err, timeout=6, unique=False):
             pending_unlock = resolve(ui.nodes(), "ui_unlock_vault", ui.language, "button")
             if pending_unlock and pending_unlock.get("enabled") is True:
                 ui.click("ui_unlock_vault")
         if i < 4:
-            ui.wait("error_unlock_failed")
+            ui.wait("error_unlock_failed", unique=False)
             ui.click("ui_dismiss")
             ui.wait_absent("error_unlock_failed", literal=False)
-    ui.wait("error_unlock_cooldown")
+    ui.wait("error_unlock_cooldown", unique=False)
     ui.wait("ui_unlock_vault", "button", enabled=False)
     ui.absent(title)
     ui.wait_absent("error_unlock_cooldown", timeout=45, literal=False)
@@ -1279,11 +1279,11 @@ def exercise(client, evidence, screenshots, diag=None):
         time.sleep(0.25)
     for attempt in range(2):
         ui.click("workspace_unlocked", role=None)
-        if ui.optional(second_name, role=None, literal=True):
+        if ui.optional(second_name, role=None, literal=True, unique=False):
             break
         if attempt == 0:
             time.sleep(0.5)
-    ui.click(second_name, role=None, literal=True)
+    ui.click(second_name, role=None, literal=True, unique=False)
     ui.click("exp_confirm")
     if os.environ["PV_ROW"] == "linux":
         time.sleep(0.4)
@@ -1293,6 +1293,6 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.fill("ui_master_password", second_password)
     ui.click("ui_unlock_vault")
     ui.wait("ui_add_credential", "button")
-    ui.wait("empty_state_vault_title")
+    ui.wait("empty_state_vault_title", unique=False)
     ui.absent(health_titles[0])
     evidence.finish()

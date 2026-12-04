@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 100
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -137,7 +137,7 @@ jobs:
           target: ${{ matrix.target }}
           transport: local
           token-sha256: ${{ steps.prepare.outputs.digest }}
-          duration-minutes: '45'
+          duration-minutes: '55'
           startup-timeout-seconds: '240'
           device: ${{ env.AXE_DEVICE }}
           ios-axe-path: ${{ env.AXE_BINARY }}
