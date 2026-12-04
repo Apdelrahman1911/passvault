@@ -3,6 +3,7 @@ package com.passvault.shared.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -123,7 +124,10 @@ internal fun entryNavigationToken(
 ): NavigationToken {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val resumed = lifecycleState == Lifecycle.State.RESUMED
-    return remember(navigator, route, resumed) {
+    val root by navigator.state.root.collectAsState()
+    val destination by navigator.state.selectedDestination.collectAsState()
+    val generation by navigator.sessionGenerationState.collectAsState()
+    return remember(navigator, route, resumed, root, destination, generation) {
         navigator.createToken(route, entryResumed = resumed)
     }
 }

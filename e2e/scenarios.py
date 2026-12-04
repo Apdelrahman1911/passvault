@@ -895,6 +895,8 @@ def exercise(client, evidence, screenshots, diag=None):
     for fixture in health_titles:
         create_login(ui, fixture, "health@example.invalid", "weak")
         ui.click("action_back")
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            ui.wait("ui_search_credentials", "button")
     ui.click("ui_password_generator")
     ui.click("ui_password", role="tab")
     ui.click("ui_new")
