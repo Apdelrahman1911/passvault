@@ -155,6 +155,25 @@ else:
                 (n.get("bounds") or {}).get("y", 10**9),
                 (n.get("bounds") or {}).get("x", 10**9),
             ))]
+        if len(matches) > 1 and key == "item_to_trash" and role == "button":
+            # ConfirmItemAction keeps its trigger button behind the confirmation dialog; both are labeled "Move to trash".
+            # Prefer the dialog confirm button aligned with Cancel (or tagged dialog.confirm).
+            confirm_tagged = [
+                n for n in matches
+                if "dialog.confirm" in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id"))
+            ]
+            if len(confirm_tagged) == 1:
+                matches = confirm_tagged
+            else:
+                cancels = [
+                    n["bounds"] for n in visible if n.get("bounds") and role_matches(n, "button")
+                    and strings["action_cancel"] in (n.get("label"), n.get("name"), n.get("text"))
+                ]
+                if cancels:
+                    cancel_y = cancels[0]["y"] + cancels[0]["height"] / 2
+                    matches = [min(matches, key=lambda n: abs(
+                        ((n.get("bounds") or {}).get("y", 10**9) + (n.get("bounds") or {}).get("height", 0) / 2) - cancel_y
+                    ))]
         if len(matches) > 1 and key in {"ui_add_credential", "ui_password_generator", "action_settings"}:
             # Expanded layouts expose the same actions in header, empty state, and navigation dock/rail.
             # Scope to the navigation dock row (horizontal) or rail column (vertical) containing Home.

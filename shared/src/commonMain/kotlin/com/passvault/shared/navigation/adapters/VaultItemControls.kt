@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.platform.projectDialogTestTags
 import com.passvault.core.domain.item.ItemTemplate
 import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.item.VaultItemType
@@ -209,7 +210,10 @@ internal fun ItemDetails(
     }
     DisposableEffect(id) { onDispose { item?.clearSensitiveValues() } }
     Column(
-        Modifier.testTag("screen.vault.credential-detail").verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier
+            .testTag("screen.vault.credential-detail")
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp),
     ) {
         if (failed) {
             Text(stringResource(Res.string.error_vault_load))
@@ -275,10 +279,16 @@ internal fun ConfirmItemAction(
     }
     if (confirm) {
         AlertDialog(
+            modifier = Modifier.projectDialogTestTags(),
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(title)) },
             text = { Text(stringResource(message)) },
-            confirmButton = { ItemAction(confirmLabel) { action(); confirm = false } },
+            confirmButton = {
+                ItemAction(confirmLabel, modifier = Modifier.testTag("dialog.confirm")) {
+                    action()
+                    confirm = false
+                }
+            },
             dismissButton = {
                 TextButton({ confirm = false }) { Text(stringResource(Res.string.action_cancel)) }
             },

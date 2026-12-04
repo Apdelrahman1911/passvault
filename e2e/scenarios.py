@@ -231,14 +231,17 @@ class UI:
                         if cur_bounds and cur_bounds == prev_bounds:
                             break
                         prev_bounds = cur_bounds
-                for _ in range(2):
+                dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "ui_open_password_health", "action_settings"}
+                for _ in range(3):
                     bounds = node.get("bounds") or {}
                     vp = self.last_snapshot.get("viewport") or {}
                     vp_h = vp.get("height") or 0
                     h = bounds.get("height") or 0
                     y = bounds.get("y", 0)
+                    d_top = desktop_dock_top(self) if key not in dock_keys else 0
+                    bottom_limit = min(int(vp_h * 0.80), d_top - 12) if (vp_h and d_top) else int(vp_h * 0.80)
                     top_clipped = bool(bounds and vp_h and (y < vp_h * 0.10 or (y < vp_h * 0.25 and h < 24)))
-                    bottom_clipped = bool(bounds and vp_h and (y + h > vp_h * 0.84 or (y > vp_h * 0.65 and h < 24)))
+                    bottom_clipped = bool(bounds and vp_h and (y + h > bottom_limit or (y > vp_h * 0.65 and h < 24)))
                     if not (top_clipped or bottom_clipped):
                         break
                     direction = "up" if top_clipped else "down"
@@ -551,7 +554,7 @@ def restart_and_unlock(ui, app, master, hidden_title):
 
 def desktop_dock_top(ui):
     ys = []
-    for k in ("ui_home", "action_settings"):
+    for k in ("ui_home", "action_settings", "ui_password_generator", "ui_add_credential"):
         node = resolve(ui.last_nodes, k, ui.language, "button", unique=False)
         b = (node or {}).get("bounds") or {}
         if (b.get("y") or 0) > 200:
@@ -559,11 +562,22 @@ def desktop_dock_top(ui):
     return min(ys) if ys else 0
 
 
+def dock_center_x(ui):
+    xs = []
+    for k in ("ui_home", "action_settings", "ui_password_generator", "ui_add_credential"):
+        node = resolve(ui.last_nodes, k, ui.language, "button", unique=False)
+        b = (node or {}).get("bounds") or {}
+        if (b.get("y") or 0) > 200 and (b.get("width") or 0) > 0:
+            xs.append(b["x"] + b["width"] / 2)
+    return int(sum(xs) / len(xs)) if xs else 0
+
+
 def slider_track_bounds(ui, slider):
     b = slider.get("bounds") or {}
     if (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
         return float(b["x"]), float(b["x"] + b["width"]), int(b["y"] + b["height"] // 2)
     nodes = ui.nodes()
+    by_id = {n["id"]: n for n in nodes if "id" in n}
     min_b = max_b = desc_b = None
     for n in nodes:
         nb = n.get("bounds") or {}
@@ -584,6 +598,15 @@ def slider_track_bounds(ui, slider):
         else:
             cy = int(min_b["y"] - 22)
         return lo, hi, cy
+    if desc_b:
+        cur = by_id.get(slider.get("parent_id"))
+        seen = set()
+        while cur and cur.get("id") not in seen:
+            seen.add(cur.get("id"))
+            pb = cur.get("bounds") or {}
+            if (pb.get("width") or 0) > 120 and (pb.get("height") or 0) > 40:
+                return float(pb["x"] + 24), float(pb["x"] + pb["width"] - 24), int(desc_b["y"] + desc_b["height"] + 28)
+            cur = by_id.get(cur.get("parent_id"))
     return None
 
 
@@ -620,18 +643,22 @@ def open_credential_detail(ui, title, username):
                 time.sleep(0.3)
                 continue
             raise
-        if ui.optional("ui_edit_credential", role="button"):
+        if ui.optional("ui_edit_credential", role="button") or ui.optional("action_edit", role="button"):
             ui.wait(username, literal=True, unique=False)
             return
         if attempt < 3:
             focus_desktop_window(ui)
             time.sleep(0.25)
-    ui.wait("ui_edit_credential", "button")
+    if not ui.optional("action_edit", role="button"):
+        ui.wait("ui_edit_credential", "button")
     ui.wait(username, literal=True, unique=False)
 
 
 def move_to_trash(ui):
-    ui.click("ui_delete_credential")
+    if resolve(ui.nodes(), "ui_delete_credential", ui.language, "button", unique=False):
+        ui.click("ui_delete_credential")
+    else:
+        ui.click("item_to_trash")
     ui.wait("item_trash_notice", unique=False)
     confirm = resolve(ui.nodes(), "item_to_trash", ui.language, "button", unique=False)
     if confirm and role_matches(confirm, "button"):
@@ -901,18 +928,27 @@ def exercise(client, evidence, screenshots, diag=None):
     slider = ui.wait("ui_auto_lock", "slider")
     from agent import ClientError
     track = slider_track_bounds(ui, slider)
-    dock_top = desktop_dock_top(ui) if os.environ["PV_ROW"] not in ("android", "ios") else 0
-    if track and dock_top and track[2] > dock_top - 16:
+    dock_top = desktop_dock_top(ui)
+    for _ in range(3):
+        if track and (not dock_top or track[2] <= dock_top - 16):
+            break
+        scrolled = False
         try:
             ui.cmd("element.scroll", direction="down", distance=0.45)
+            scrolled = True
         except ClientError:
+            pass
+        if not scrolled or track is None:
             try:
                 vp = ui.last_snapshot.get("viewport") or {}
-                ui.cmd("pointer.scroll", x=int((vp.get("width") or 800) // 2), y=int(dock_top // 2), delta_y=-600)
+                cx = dock_center_x(ui) or int((vp.get("width") or 800) // 2)
+                cy = int((dock_top or vp.get("height") or 700) // 2)
+                ui.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
             except ClientError:
                 pass
-        time.sleep(0.3)
+        time.sleep(0.35)
         slider = ui.wait("ui_auto_lock", "slider")
+        dock_top = desktop_dock_top(ui)
         track = slider_track_bounds(ui, slider)
     try:
         ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
@@ -923,7 +959,7 @@ def exercise(client, evidence, screenshots, diag=None):
     if not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
         import re
         track = slider_track_bounds(ui, slider)
-        ui.diag.append(f"slider_track={track} dock_top={dock_top}")
+        ui.diag.append(f"slider_track={track} slider_b={slider.get('bounds')} dock_top={dock_top}")
         if track:
             lo, hi, cy = track
             probe = lo + (hi - lo) * 0.10
