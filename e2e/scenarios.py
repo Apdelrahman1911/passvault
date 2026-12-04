@@ -691,14 +691,17 @@ def open_credential_detail(ui, title, username):
 
 def return_to_vault_home(ui):
     ui.click("ui_home")
-    deadline = time.monotonic() + 5.0
+    back_clicks = 0
+    deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
         nodes = ui.nodes()
         if resolve(nodes, "ui_search_credentials", ui.language, "button", unique=False):
             return
-        if resolve(nodes, "action_back", ui.language, "button", unique=False):
+        if back_clicks < 3 and resolve(nodes, "action_back", ui.language, "button", unique=False):
             ui.click("action_back")
-            return
+            back_clicks += 1
+            time.sleep(0.4)
+            continue
         time.sleep(0.25)
 
 
