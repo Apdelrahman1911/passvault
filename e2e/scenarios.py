@@ -253,20 +253,35 @@ class UI:
             dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "ui_open_password_health", "action_settings"}
             if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
                 bounds = node.get("bounds") or {}
-                vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
-                if bounds and vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h * 0.78:
-                    try:
-                        self.cmd("element.scroll", direction="down", distance=0.4)
+                dock_top = desktop_dock_top(self)
+                if bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12:
+                    for _ in range(2):
+                        try:
+                            self.cmd("element.scroll", direction="down", distance=0.4)
+                        except ClientError:
+                            try:
+                                vp = self.last_snapshot.get("viewport") or {}
+                                cx = int((vp.get("width") or 800) // 2)
+                                cy = int((vp.get("height") or dock_top) // 2)
+                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
+                            except ClientError:
+                                break
                         time.sleep(0.25)
                         node = self.wait(key, **opts)
-                    except ClientError as error:
-                        if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
-                            raise
+                        bounds = node.get("bounds") or {}
+                        dock_top = desktop_dock_top(self)
+                        if not (bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12):
+                            break
             try:
-                if attempt > 0 and os.environ["PV_ROW"] not in ("android", "ios"):
-                    bounds = node.get("bounds") or {}
+                bounds = node.get("bounds") or {}
+                dock_top = desktop_dock_top(self) if os.environ["PV_ROW"] not in ("android", "ios") else None
+                overlaps_dock = bool(
+                    key not in dock_keys and dock_top and bounds
+                    and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12
+                )
+                if (attempt > 0 or overlaps_dock) and os.environ["PV_ROW"] not in ("android", "ios"):
                     if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
-                        click_x = int(bounds["x"] + (min(80, bounds["width"] // 4) if bounds["width"] > 300 else bounds["width"] // 2))
+                        click_x = int(bounds["x"] + (min(60, bounds["width"] // 4) if bounds["width"] > 260 else bounds["width"] // 2))
                         self.cmd(
                             "pointer.click",
                             x=click_x,
@@ -534,6 +549,48 @@ def restart_and_unlock(ui, app, master, hidden_title):
     ui.click("ui_unlock_vault")
 
 
+def desktop_dock_top(ui):
+    ys = []
+    for k in ("ui_home", "action_settings"):
+        node = resolve(ui.last_nodes, k, ui.language, "button", unique=False)
+        b = (node or {}).get("bounds") or {}
+        if (b.get("y") or 0) > 200:
+            ys.append(b["y"])
+    if ys:
+        return min(ys)
+    max_y = max(((n.get("bounds") or {}).get("y", 0) + (n.get("bounds") or {}).get("height", 0)
+                 for n in ui.last_nodes if n.get("bounds")), default=0)
+    return int(max_y * 0.82) if max_y > 300 else 0
+
+
+def slider_track_bounds(ui, slider):
+    b = slider.get("bounds") or {}
+    if (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+        return float(b["x"]), float(b["x"] + b["width"]), int(b["y"] + b["height"] // 2)
+    nodes = ui.nodes()
+    min_b = max_b = desc_b = None
+    for n in nodes:
+        nb = n.get("bounds") or {}
+        if not ((nb.get("width") or 0) > 0 and (nb.get("height") or 0) > 0):
+            continue
+        texts = [v.strip() for v in (n.get("name"), n.get("label"), n.get("text")) if isinstance(v, str)]
+        if any(t == "1 min" for t in texts):
+            min_b = nb
+        elif any(t == "60 min" for t in texts):
+            max_b = nb
+        elif any("Lock after " in t and " of inactivity" in t for t in texts):
+            desc_b = nb
+    if min_b and max_b:
+        lo = float(min_b["x"])
+        hi = float(max_b["x"] + max_b["width"])
+        if desc_b and min_b["y"] > desc_b["y"] + desc_b["height"]:
+            cy = int((desc_b["y"] + desc_b["height"] + min_b["y"]) // 2)
+        else:
+            cy = int(min_b["y"] - 22)
+        return lo, hi, cy
+    return None
+
+
 def wait_clipboard(ui, predicate, timeout=5.0):
     deadline = time.monotonic() + timeout
     last = ""
@@ -798,6 +855,26 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.wait(fixture, literal=True, unique=False)
     capture("health")
     for key in ("health_tab_old", "health_tab_overview"):
+        if os.environ["PV_ROW"] in ("android", "ios") and not resolve(ui.nodes(), key, ui.language, "tab"):
+            vp = ui.last_snapshot.get("viewport") or {}
+            vp_w = vp.get("width") or 360
+            tab_y = None
+            for probe_key in ("health_tab_duplicates", "health_tab_weak", "health_tab_old", "health_tab_overview"):
+                probe_node = resolve(ui.last_nodes, probe_key, ui.language, "tab", unique=False)
+                pb = (probe_node or {}).get("bounds") or {}
+                if (pb.get("height") or 0) > 0:
+                    tab_y = int(pb["y"] + pb["height"] // 2)
+                    break
+            if tab_y is not None:
+                from_x, to_x = (int(vp_w * 0.85), int(vp_w * 0.15)) if key == "health_tab_old" else (int(vp_w * 0.15), int(vp_w * 0.85))
+                for _ in range(3):
+                    try:
+                        ui.cmd("pointer.drag", from_x=from_x, from_y=tab_y, to_x=to_x, to_y=tab_y, duration_ms=250)
+                    except Exception:
+                        break
+                    time.sleep(0.3)
+                    if resolve(ui.nodes(), key, ui.language, "tab"):
+                        break
         ui.click(key, role="tab")
     ui.click("action_back")
     evidence.finish()
@@ -827,19 +904,20 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_security_settings")
     slider = ui.wait("ui_auto_lock", "slider")
     from agent import ClientError
-    sb = slider.get("bounds") or {}
-    vp_h = (ui.last_snapshot.get("viewport") or {}).get("height") or 0
-    if sb and vp_h and sb.get("y", 0) + (sb.get("height") or 0) > vp_h * 0.76:
+    track = slider_track_bounds(ui, slider)
+    dock_top = desktop_dock_top(ui) if os.environ["PV_ROW"] not in ("android", "ios") else 0
+    if track and dock_top and track[2] > dock_top - 16:
         try:
             ui.cmd("element.scroll", direction="down", distance=0.45)
         except ClientError:
             try:
                 vp = ui.last_snapshot.get("viewport") or {}
-                ui.cmd("pointer.scroll", x=int((vp.get("width") or 800) // 2), y=int(vp_h // 2), delta_y=-600)
+                ui.cmd("pointer.scroll", x=int((vp.get("width") or 800) // 2), y=int(dock_top // 2), delta_y=-600)
             except ClientError:
                 pass
         time.sleep(0.3)
         slider = ui.wait("ui_auto_lock", "slider")
+        track = slider_track_bounds(ui, slider)
     try:
         ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
         time.sleep(0.35)
@@ -848,12 +926,10 @@ def exercise(client, evidence, screenshots, diag=None):
             raise
     if not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
         import re
-        b = slider.get("bounds") or {}
-        ui.diag.append(f"slider_bounds={b} vp={ui.last_snapshot.get('viewport')}")
-        if b and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
-            lo = float(b["x"])
-            hi = float(b["x"] + b["width"])
-            cy = int(b["y"] + b["height"] // 2)
+        track = slider_track_bounds(ui, slider)
+        ui.diag.append(f"slider_track={track} dock_top={dock_top}")
+        if track:
+            lo, hi, cy = track
             probe = lo + (hi - lo) * 0.10
             seen_vals = []
             for _ in range(10):
