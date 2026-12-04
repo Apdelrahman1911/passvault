@@ -48,6 +48,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -255,10 +260,19 @@ private fun AutoLockCard(
                 AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES.toFloat(),
             steps = AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES -
                 AppSettings.MIN_AUTO_LOCK_TIMEOUT_MINUTES - 1,
-            modifier = Modifier.testTag("settings.autoLock").semantics {
-                contentDescription = label
-                stateDescription = description
-            },
+            modifier = Modifier
+                .testTag("settings.autoLock")
+                .stepSliderKeys(
+                    current = timeoutMinutes,
+                    min = AppSettings.MIN_AUTO_LOCK_TIMEOUT_MINUTES,
+                    max = AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES,
+                ) { next ->
+                    onEvent(SettingsViewModel.SettingsEvent.OnAutoLockTimeoutChanged(next))
+                }
+                .semantics {
+                    contentDescription = label
+                    stateDescription = description
+                },
         )
         RangeLabels(
             minimum = pluralStringResource(
@@ -296,17 +310,26 @@ private fun ClipboardCard(
         Slider(
             value = clearSeconds.toFloat(),
             onValueChange = {
-                onEvent(SettingsViewModel.SettingsEvent.OnClipboardClearChanged(it.toInt()))
+                onEvent(SettingsViewModel.SettingsEvent.OnClipboardClearChanged(it.roundToInt()))
             },
             valueRange = AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS.toFloat()..
                 AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS.toFloat(),
             steps = AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS -
                 AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS -
                 1,
-            modifier = Modifier.testTag("settings.clipboard").semantics {
-                contentDescription = label
-                stateDescription = description
-            },
+            modifier = Modifier
+                .testTag("settings.clipboard")
+                .stepSliderKeys(
+                    current = clearSeconds,
+                    min = AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS,
+                    max = AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS,
+                ) { next ->
+                    onEvent(SettingsViewModel.SettingsEvent.OnClipboardClearChanged(next))
+                }
+                .semantics {
+                    contentDescription = label
+                    stateDescription = description
+                },
         )
         RangeLabels(
             minimum = stringResource(
@@ -452,5 +475,29 @@ private fun SecurityDialogs(
                 }
             },
         )
+    }
+}
+
+private fun Modifier.stepSliderKeys(
+    current: Int,
+    min: Int,
+    max: Int,
+    onChange: (Int) -> Unit,
+): Modifier = onPreviewKeyEvent { event ->
+    if (event.type != KeyEventType.KeyDown) {
+        false
+    } else {
+        val delta = when (event.key) {
+            Key.DirectionRight, Key.DirectionUp -> 1
+            Key.DirectionLeft, Key.DirectionDown -> -1
+            else -> 0
+        }
+        val next = (current + delta).coerceIn(min, max)
+        if (delta != 0 && next != current) {
+            onChange(next)
+            true
+        } else {
+            false
+        }
     }
 }

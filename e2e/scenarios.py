@@ -643,15 +643,22 @@ def open_credential_detail(ui, title, username):
                 time.sleep(0.3)
                 continue
             raise
-        if ui.optional("ui_edit_credential", role="button") or ui.optional("action_edit", role="button"):
+        if ui.optional("ui_edit_credential", role="button"):
             ui.wait(username, literal=True, unique=False)
+            return
+        if ui.optional("action_edit", role="button"):
+            ui.wait("ui_username", unique=False)
+            ui.wait("action_show", "button", unique=False)
             return
         if attempt < 3:
             focus_desktop_window(ui)
             time.sleep(0.25)
-    if not ui.optional("action_edit", role="button"):
+    if ui.optional("action_edit", role="button"):
+        ui.wait("ui_username", unique=False)
+        ui.wait("action_show", "button", unique=False)
+    else:
         ui.wait("ui_edit_credential", "button")
-    ui.wait(username, literal=True, unique=False)
+        ui.wait(username, literal=True, unique=False)
 
 
 def move_to_trash(ui):
@@ -956,6 +963,19 @@ def exercise(client, evidence, screenshots, diag=None):
     except ClientError as error:
         if error.code not in {"element_not_actionable", "unsupported_command"}:
             raise
+    if (
+        os.environ["PV_ROW"] not in ("android", "ios")
+        and not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False)
+    ):
+        focus_desktop_window(ui)
+        for _ in range(14):
+            cur = resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False)
+            if cur and (cur.get("properties") or {}).get("focused"):
+                ui.cmd("keyboard.press", keys=["right"])
+                time.sleep(0.3)
+                break
+            ui.cmd("keyboard.press", keys=["tab"])
+            time.sleep(0.15)
     if not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
         import re
         track = slider_track_bounds(ui, slider)
