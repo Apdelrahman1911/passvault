@@ -1145,7 +1145,7 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("exp_security")
         if os.environ["PV_ROW"] in ("android", "ios"):
             time.sleep(0.5)
-            if resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False):
+            if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                 ui.click("exp_security")
         ui.click("item_trash")
         ui.wait(title, literal=True, unique=False)
@@ -1166,7 +1166,7 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("exp_security")
         if os.environ["PV_ROW"] in ("android", "ios"):
             time.sleep(0.5)
-            if resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False):
+            if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                 ui.click("exp_security")
         ui.click("item_trash")
         ui.wait(title, literal=True, unique=False)
@@ -1184,7 +1184,7 @@ def exercise(client, evidence, screenshots, diag=None):
             ui.click("exp_security")
             if os.environ["PV_ROW"] in ("android", "ios"):
                 time.sleep(0.5)
-                if resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False):
+                if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                     ui.click("exp_security")
             ui.click("item_trash")
             ui.absent(title)
