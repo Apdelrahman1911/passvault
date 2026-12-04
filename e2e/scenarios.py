@@ -236,6 +236,7 @@ class UI:
                     bounds = node.get("bounds") or {}
                     vp = self.last_snapshot.get("viewport") or {}
                     vp_h = vp.get("height") or 0
+                    vp_w = vp.get("width") or 320
                     h = bounds.get("height") or 0
                     y = bounds.get("y", 0)
                     d_top = desktop_dock_top(self) if key not in dock_keys else 0
@@ -245,14 +246,25 @@ class UI:
                     if not (top_clipped or bottom_clipped):
                         break
                     direction = "up" if top_clipped else "down"
+                    moved = False
                     try:
                         self.cmd("element.scroll", direction=direction, distance=0.4)
                         time.sleep(0.3)
                         node = self.wait(key, **opts)
+                        new_y = (node.get("bounds") or {}).get("y", y)
+                        moved = abs(new_y - y) >= 16
                     except ClientError as error:
                         if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                             raise
-                        break
+                    if not moved and vp_h:
+                        mid_x = int(vp_w // 2)
+                        from_y, to_y = (int(vp_h * 0.28), int(vp_h * 0.65)) if direction == "up" else (int(vp_h * 0.62), int(vp_h * 0.22))
+                        try:
+                            self.cmd("pointer.drag", from_x=mid_x, from_y=from_y, to_x=mid_x, to_y=to_y, duration_ms=250)
+                            time.sleep(0.3)
+                            node = self.wait(key, **opts)
+                        except ClientError:
+                            break
             dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "ui_open_password_health", "action_settings"}
             if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
                 bounds = node.get("bounds") or {}
@@ -277,11 +289,19 @@ class UI:
                             break
             try:
                 bounds = node.get("bounds") or {}
-                dock_top = desktop_dock_top(self) if os.environ["PV_ROW"] not in ("android", "ios") else None
+                dock_top = desktop_dock_top(self)
                 overlaps_dock = bool(
                     key not in dock_keys and dock_top and bounds
                     and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12
                 )
+                if overlaps_dock and os.environ["PV_ROW"] in ("android", "ios"):
+                    if (bounds.get("width") or 0) > 0 and bounds.get("y", 0) < dock_top - 8:
+                        self.cmd(
+                            "pointer.click",
+                            x=int(bounds["x"] + bounds["width"] // 2),
+                            y=int(min(bounds["y"] + max(8, (bounds.get("height") or 16) // 4), dock_top - 12)),
+                        )
+                        return
                 if (attempt > 0 or overlaps_dock) and os.environ["PV_ROW"] not in ("android", "ios"):
                     if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
                         click_x = int(bounds["x"] + (min(60, bounds["width"] // 4) if bounds["width"] > 260 else bounds["width"] // 2))
@@ -964,7 +984,7 @@ def exercise(client, evidence, screenshots, diag=None):
         if error.code not in {"element_not_actionable", "unsupported_command"}:
             raise
     if (
-        os.environ["PV_ROW"] not in ("android", "ios")
+        os.environ["PV_ROW"] == "linux"
         and not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False)
     ):
         focus_desktop_window(ui)
@@ -978,6 +998,7 @@ def exercise(client, evidence, screenshots, diag=None):
             time.sleep(0.15)
     if not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
         import re
+        slider = ui.wait("ui_auto_lock", "slider")
         track = slider_track_bounds(ui, slider)
         ui.diag.append(f"slider_track={track} slider_b={slider.get('bounds')} dock_top={dock_top}")
         if track:
