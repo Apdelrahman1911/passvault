@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
+import java.time.Duration
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -25,6 +26,7 @@ import java.util.Base64
 import java.util.UUID
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,6 +91,45 @@ class LocalApiTest {
             assertEquals(true, (1..40).map { request().statusCode() }.contains(429))
             api.lock()
             assertFailsWith<IllegalStateException> { api.register("client", key.public, "vault", emptyList()) }
+        }
+    }
+
+    @Test
+    fun incompleteAuthenticatedBodyDoesNotBlockAnIndependentRequest() {
+        val tls = tlsContext()
+        LocalApi("broker", enabled = true).use { api ->
+            val port = api.start("127.0.0.1", tls).port
+            api.register("client", key.public, "vault", listOf("item"))
+            val client = HttpClient.newBuilder().sslContext(tls).build()
+            val url = URI("https://127.0.0.1:$port/v1/metadata")
+            val token = enroll(client, url)
+            val body = """{"vaultId":"vault"}"""
+            val time = (System.currentTimeMillis() / 1000).toString()
+            fun proof(nonce: String) = Signature.getInstance("Ed25519").run {
+                initSign(key.private)
+                update(ApiProof("broker", "client", token).message("POST", url.path, nonce, time, body.toByteArray()))
+                Base64.getUrlEncoder().encodeToString(sign())
+            }
+            val stalledNonce = "11".repeat(16)
+            (tls.socketFactory.createSocket("127.0.0.1", port) as SSLSocket).use { stalled ->
+                stalled.startHandshake()
+                val partialHeaders = listOf(
+                    "POST /v1/metadata HTTP/1.1", "Host: 127.0.0.1:$port", "Content-Type: application/json",
+                    "Authorization: Bearer $token", "Content-Length: ${body.length}", "X-PV-Time: $time",
+                    "X-PV-Nonce: $stalledNonce", "X-PV-Proof: ${proof(stalledNonce)}", "", "{",
+                ).joinToString("\r\n")
+                stalled.outputStream.write(partialHeaders.toByteArray())
+                stalled.outputStream.flush()
+                val goodNonce = "22".repeat(16)
+                val request = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(3))
+                    .header("Authorization", "Bearer $token").header("Content-Type", "application/json")
+                    .header("X-PV-Nonce", goodNonce).header("X-PV-Time", time)
+                    .header("X-PV-Proof", proof(goodNonce)).POST(HttpRequest.BodyPublishers.ofString(body)).build()
+                assertEquals(200, client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode())
+                api.lock()
+                stalled.soTimeout = 3000
+                assertEquals(-1, stalled.inputStream.read())
+            }
         }
     }
 

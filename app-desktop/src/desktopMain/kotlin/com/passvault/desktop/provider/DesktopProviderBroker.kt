@@ -1,8 +1,11 @@
 package com.passvault.desktop.provider
 
 import java.io.Closeable
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
+import java.nio.ByteBuffer
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.file.Files
@@ -12,23 +15,24 @@ import java.nio.file.attribute.PosixFilePermissions
 
 /** Listening endpoint for the native-messaging launcher. Each accepted connection starts unauthenticated. */
 internal class DesktopProviderBroker private constructor(
-    private val server: ServerSocketChannel,
-    private val socketPath: Path,
+    private val accept: () -> BrokerPeer,
+    private val closeEndpoint: () -> Unit,
 ) : Closeable {
-    private val clients = mutableSetOf<SocketChannel>()
+    private var client: BrokerPeer? = null
     private var epoch = 0L
+    private var closed = false
 
-    fun serveOne(serve: (SocketChannel, Long) -> Unit) {
-        server.accept().use { client ->
+    fun serveOne(serve: (BrokerPeer, Long) -> Unit) {
+        accept().use { peer ->
             val sessionEpoch = synchronized(this) {
-                check(server.isOpen)
-                clients.add(client)
+                check(!closed)
+                client = peer
                 epoch
             }
             try {
-                serve(client, sessionEpoch)
+                serve(peer, sessionEpoch)
             } finally {
-                synchronized(this) { clients.remove(client) }
+                synchronized(this) { client = null }
             }
         }
     }
@@ -36,16 +40,16 @@ internal class DesktopProviderBroker private constructor(
     @Synchronized
     fun revoke() {
         epoch++
-        clients.forEach { it.close() }
-        clients.clear()
+        client?.close()
+        client = null
     }
 
     @Synchronized
     override fun close() {
-        if (server.isOpen) {
-            server.close()
+        if (!closed) {
+            closed = true
             revoke()
-            Files.deleteIfExists(socketPath)
+            closeEndpoint()
         }
     }
 
@@ -70,6 +74,14 @@ internal class DesktopProviderBroker private constructor(
         }
 
         fun bind(directory: Path): DesktopProviderBroker {
+            if (com.sun.jna.Platform.isWindows()) {
+                val pipe = WindowsBrokerPipe.bind()
+                return DesktopProviderBroker(pipe::accept, pipe::close)
+            }
+            return bindUnix(directory)
+        }
+
+        private fun bindUnix(directory: Path): DesktopProviderBroker {
             require(directory.isAbsolute && directory == directory.normalize())
             val uid = com.sun.security.auth.module.UnixSystem().uid
             for (ancestor in generateSequence(directory.parent) { it.parent }) {
@@ -96,11 +108,40 @@ internal class DesktopProviderBroker private constructor(
                     Files.deleteIfExists(path)
                     throw failure
                 }
-                return DesktopProviderBroker(server, path)
+                return DesktopProviderBroker({ SocketPeer(server.accept()) }) {
+                    server.close()
+                    Files.deleteIfExists(path)
+                }
             } catch (failure: java.io.IOException) {
                 server.close()
                 throw failure
             }
         }
     }
+}
+
+internal interface BrokerPeer : Closeable {
+    val input: InputStream
+    val output: OutputStream
+    val isOpen: Boolean
+}
+
+private class SocketPeer(private val socket: SocketChannel) : BrokerPeer {
+    override val input = object : InputStream() {
+        override fun read(): Int = ByteArray(1).let { if (read(it) < 0) -1 else it[0].toInt() and 0xff }
+
+        override fun read(bytes: ByteArray, offset: Int, length: Int) =
+            socket.read(ByteBuffer.wrap(bytes, offset, length))
+    }
+
+    override val output = object : OutputStream() {
+        override fun write(byte: Int) = write(byteArrayOf(byte.toByte()))
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            val buffer = ByteBuffer.wrap(bytes, offset, length)
+            while (buffer.hasRemaining()) socket.write(buffer)
+        }
+    }
+    override val isOpen: Boolean get() = socket.isOpen
+    override fun close() = socket.close()
 }

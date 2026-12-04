@@ -40,16 +40,26 @@ internal data class Target(val value: String, val native: Boolean) {
 
 internal data class ProviderContext(
     val target: Target, val client: String, val document: String, val generation: String,
+    val vault: String = "",
+    val selectionDocument: String = document,
 ) {
     override fun toString() = "ProviderContext([REDACTED])"
 }
 
-internal data class Candidate(val handle: String, val title: String, val maskedUser: String, val favorite: Boolean) {
+internal data class Candidate(
+    val handle: String, val title: String, val maskedUser: String, val favorite: Boolean,
+    val selectionId: String = handle,
+) {
     override fun toString() = "Candidate([REDACTED])"
 }
+internal data class CandidateQuery(
+    val search: String = "", val after: String? = null, val limit: Int = 20, val favoritesOnly: Boolean = false,
+)
+
+internal class CandidatePage(val items: List<Candidate>, val next: String?)
 internal enum class RequestedField { USERNAME, EMAIL, PASSWORD, OTP }
 internal class Resolved(
-    val values: Map<RequestedField, CharArray>, val expiresAt: Long?, val updateHandle: String,
+    val values: Map<RequestedField, CharArray>, val expiresAt: Long?, val updateHandle: String? = null,
 ) : AutoCloseable {
     override fun close() = values.values.forEach { it.fill('\u0000') }
 }
@@ -57,9 +67,11 @@ internal class Resolved(
 internal interface ProviderPort {
     suspend fun session(): String?
     suspend fun vaultId(): String
+    suspend fun vaultName(): String = "PassVault"
     suspend fun candidates(context: ProviderContext, fields: Set<RequestedField>): List<Candidate>
+    suspend fun page(context: ProviderContext, fields: Set<RequestedField>, query: CandidateQuery): CandidatePage
     suspend fun resolve(context: ProviderContext, handle: String, fields: Set<RequestedField>): Resolved
     suspend fun propose(context: ProviderContext, username: CharArray, password: CharArray, selected: String?): String?
     suspend fun commit(context: ProviderContext, handle: String)
-    fun revoke()
+    fun revoke(client: String? = null)
 }

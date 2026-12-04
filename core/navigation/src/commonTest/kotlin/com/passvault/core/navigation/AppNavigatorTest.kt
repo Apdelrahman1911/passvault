@@ -421,6 +421,28 @@ class AppNavigatorTest {
         assertEquals(BackDisposition.Blocked, navigator.defaultBackDisposition(conservativeGuard = true))
     }
 
+    @Test
+    fun `sessionGenerationState advances on lock so recomposed entries refresh tokens after unlock`() {
+        val navigator = unlockedNavigator()
+        val detail = VaultRoute.CredentialDetail(CREDENTIAL_ID)
+        assertEquals(0L, navigator.sessionGenerationState.value)
+        assertEquals(NavigationMutation.Applied, navigator.pushSingleTop(detail, navigator.currentToken()))
+        val staleToken = navigator.createToken(detail, entryResumed = true)
+
+        navigator.requireAuthentication()
+        assertEquals(1L, navigator.sessionGenerationState.value)
+
+        navigator.markSessionUnlocked()
+        assertEquals(NavigationMutation.Applied, navigator.activateUnlocked())
+        assertEquals(
+            NavigationMutation.Rejected(NavigationRejection.StaleSession),
+            navigator.popAfterGuard(staleToken),
+        )
+        val refreshedToken = navigator.createToken(detail, entryResumed = true)
+        assertEquals(NavigationMutation.Applied, navigator.popAfterGuard(refreshedToken))
+        assertEquals(VaultRoute.Vault, navigator.state.currentRoute())
+    }
+
     private fun unlockedNavigator(): AppNavigator {
         val navigator = AppNavigator(navigationState(AuthRoute.Unlock))
         navigator.normalizeBootstrap(AuthRoute.Unlock)

@@ -44,6 +44,8 @@ class AppNavigator(
 ) {
     private var access: NavigationAccess = NavigationAccess.LOCKED
     private var sessionGeneration = 0L
+    private val _sessionGeneration = MutableStateFlow(0L)
+    val sessionGenerationState: StateFlow<Long> = _sessionGeneration.asStateFlow()
     private var hostResumed = false
     private val _pendingExternal = MutableStateFlow<ExternalNavigationEnvelope?>(null)
     val pendingExternalState: StateFlow<ExternalNavigationEnvelope?> = _pendingExternal.asStateFlow()
@@ -65,14 +67,20 @@ class AppNavigator(
     }
 
     fun requireAuthentication() {
-        if (access == NavigationAccess.UNLOCKED) sessionGeneration++
+        if (access == NavigationAccess.UNLOCKED) {
+            sessionGeneration++
+            _sessionGeneration.value = sessionGeneration
+        }
         access = NavigationAccess.LOCKED
         state.quarantineForAuthentication()
         state.replaceAuthenticationRoot(AuthRoute.Unlock)
     }
 
     fun requireOnboarding() {
-        if (access == NavigationAccess.UNLOCKED) sessionGeneration++
+        if (access == NavigationAccess.UNLOCKED) {
+            sessionGeneration++
+            _sessionGeneration.value = sessionGeneration
+        }
         access = NavigationAccess.ONBOARDING
         _pendingExternal.value?.deliveryId?.let(::rememberExternalDelivery)
         _pendingExternal.value = null

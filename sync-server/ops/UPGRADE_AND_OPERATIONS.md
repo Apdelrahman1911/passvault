@@ -10,10 +10,10 @@ PASSVAULT_SYNC_DATA_DIR=/var/lib/passvault-sync
 PASSVAULT_SYNC_TOKENS_FILE=/etc/passvault-sync/auth/tokens.json
 ```
 
-Create the private auth directory owned by passvault (0700). From the release directory run the CLI as passvault. Use a random opaque account namespace of 16–128 URL-safe characters and a unique device label. Capture the single bearer output directly in the client's secret store.
+Create the private auth directory owned by passvault (0700). From the release directory run the CLI as passvault. Use a random opaque account namespace of 16–128 URL-safe characters and a unique device ID matching the head route for per-device publishing. Capture the single bearer output directly in the client's secret store.
 
 ```sh
-node src/cli.js token:create --account ns_0123456789abcdef --device laptop-v1 --scopes read,write
+node src/cli.js token:create --account ns_0123456789abcdef --device laptop_0123456789 --scopes read,write
 node src/cli.js token:list
 systemctl daemon-reload
 systemctl enable --now passvault-sync.socket
@@ -22,9 +22,20 @@ node src/cli.js health:check --url http://127.0.0.1:8787
 
 Use either the supplied Caddyfile (set SYNC_HOST and configure DNS for automatic certificate renewal) or nginx.conf (install a matching certificate and reload after renewal). Validate on the target with caddy validate or nginx -t. Match proxy body limits to backend limits. Expose only HTTPS externally. The Compose example uses its own direct TLS configuration on port 8443.
 
+Devices publishing `passvault_shared_head_v1` need `--scopes read,write,write:shared-head`.
+Grant the additional scope only to approved shared-head writers before upgrading.
+New shared head writes store the authenticated writer alongside the ciphertext in
+the same atomic file. An older server requires restoring a compatible snapshot
+before serving a shared head written by this release.
+
+The Compose service inherits the image's `/readyz` probe, which checks actual
+writes on `/data`. Keep `/healthz` for process liveness. For a base image update,
+verify the upstream `node:24-alpine` OCI index and target architectures, then
+record the reviewed immutable index digest in the Dockerfile.
+
 ## Revocation and rotation
 
-Provision a replacement label, switch the client, then run `node src/cli.js token:revoke --device laptop-v1`. File-backed ACL changes take effect at the next authentication. Leave PASSVAULT_SYNC_TOKENS_JSON unset. Concurrent admin writes fail while tokens.json.lock exists. After a killed CLI process, confirm no admin writer is running before removing the empty lock directory. TLS private keys belong to the proxy. Vault key rotation happens on clients.
+Provision a replacement label, switch the client, then run `node src/cli.js token:revoke --device laptop_0123456789`. File-backed ACL changes take effect at the next authentication. Leave PASSVAULT_SYNC_TOKENS_JSON unset. Concurrent admin writes fail while tokens.json.lock exists. After a killed CLI process, confirm no admin writer is running before removing the empty lock directory. TLS private keys belong to the proxy. Vault key rotation happens on clients.
 
 ## Backups and integrity
 

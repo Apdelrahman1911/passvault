@@ -320,6 +320,10 @@ class BiometricProviderInitializationFaultIntegrationTest {
 
 /** No Room/native bootstrap in the fault worker; no persistent storage of any kind. */
 private class SyntheticProviderMetadataDao(private var metadata: VaultMetadataEntity) : VaultMetadataDao {
+    override suspend fun passwordAttemptState(): com.passvault.core.database.dao.PasswordAttemptState? = null
+    override suspend fun writePasswordAttemptState(failures: Int, nextAllowedAttemptEpochMs: Long) = Unit
+    override suspend fun clearPasswordAttemptState() = Unit
+
     var lastAccessWrites = 0
         private set
 

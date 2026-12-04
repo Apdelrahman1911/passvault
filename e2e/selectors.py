@@ -18,13 +18,17 @@ else:
         "ui_add_credential": ("vault.create",), "ui_title": ("credential.title",),
         "ui_username": ("credential.username",), "ui_password_optional": ("credential.password",),
         "action_save": ("credential.save",), "ui_edit_credential": ("credential.edit",),
+        "action_delete": ("dialog.confirm",),
         "ui_delete_credential": ("credential.delete",), "ui_copy_value": ("credential.copyPassword",),
         "ui_show_value": ("credential.reveal",), "ui_hide_value": ("credential.reveal",),
         "action_favorite": ("vault.rowFavorite",), "nav_favorites": ("vault.filter.favorites",),
         "ui_close_search": ("vault.searchClose",), "ui_new_folder": ("vault.folder.add",),
+        "ui_all_folders": ("vault.folder.all",),
         "ui_folder_name": ("vault.folder.name",), "ui_password_generator": ("nav.generator",),
         "ui_new": ("generator.regenerate",), "ui_open_password_health": ("generator.health",),
         "ui_auto_lock": ("settings.autoLock",), "ui_lock_vault": ("nav.lock",),
+        "ui_light": ("settings.theme.light",), "ui_dark": ("settings.theme.dark",),
+        "ui_system_default": ("settings.theme.system",),
         "ui_language_arabic": ("settings.lang.ar",), "ui_language_english": ("settings.lang.en",),
     }
 
@@ -32,6 +36,7 @@ else:
         "ui_master_password",
         "ui_confirm_password",
         "ui_password_optional",
+        "ui_password",
     })
 
     ROLE_ALIASES = {
@@ -138,6 +143,52 @@ else:
                     (n.get("bounds") or {}).get("y", 10**9),
                     (n.get("bounds") or {}).get("x", 10**9),
                 ))]
+        if len(matches) > 1 and key == "ui_system_default" and role == "radio":
+            # AppearanceSettingsScreen renders "System default" in both Theme (top) and Language (bottom).
+            matches = [min(matches, key=lambda n: (
+                (n.get("bounds") or {}).get("y", 10**9),
+                (n.get("bounds") or {}).get("x", 10**9),
+            ))]
+        if len(matches) > 1 and key in {
+            "health_tab_overview", "health_tab_weak", "health_tab_duplicates", "health_tab_old",
+        } and role == "tab":
+            # PasswordHealthScreen renders its tab selector above summary cards and credential strength badges
+            # (e.g. "Weak" appears both as a tab and as a password strength label). On macOS AX, selectable
+            # tabs may not expose AXTab, so narrow to interactive controls if any and pick the top-most match.
+            controls = [
+                n for n in matches
+                if role_matches(n, "tab") or role_matches(n, "radio") or role_matches(n, "button")
+            ]
+            pool = controls or matches
+            matches = [min(pool, key=lambda n: (
+                (n.get("bounds") or {}).get("y", 10**9),
+                (n.get("bounds") or {}).get("x", 10**9),
+            ))]
+        if len(matches) > 1 and key == "item_trash" and role == "button":
+            # ExpansionPage.AdvancedSecurity renders TrashControls above BulkControls; both expose a "Trash" button.
+            matches = [min(matches, key=lambda n: (
+                (n.get("bounds") or {}).get("y", 10**9),
+                (n.get("bounds") or {}).get("x", 10**9),
+            ))]
+        if len(matches) > 1 and key == "item_to_trash" and role == "button":
+            # ConfirmItemAction keeps its trigger button behind the confirmation dialog; both are labeled "Move to trash".
+            # Prefer the dialog confirm button aligned with Cancel (or tagged dialog.confirm).
+            confirm_tagged = [
+                n for n in matches
+                if "dialog.confirm" in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id"))
+            ]
+            if len(confirm_tagged) == 1:
+                matches = confirm_tagged
+            else:
+                cancels = [
+                    n["bounds"] for n in visible if n.get("bounds") and role_matches(n, "button")
+                    and strings["action_cancel"] in (n.get("label"), n.get("name"), n.get("text"))
+                ]
+                if cancels:
+                    cancel_y = cancels[0]["y"] + cancels[0]["height"] / 2
+                    matches = [min(matches, key=lambda n: abs(
+                        ((n.get("bounds") or {}).get("y", 10**9) + (n.get("bounds") or {}).get("height", 0) / 2) - cancel_y
+                    ))]
         if len(matches) > 1 and key in {"ui_add_credential", "ui_password_generator", "action_settings"}:
             # Expanded layouts expose the same actions in header, empty state, and navigation dock/rail.
             # Scope to the navigation dock row (horizontal) or rail column (vertical) containing Home.
@@ -168,6 +219,32 @@ else:
                         (n.get("bounds") or {}).get("y", 10**9),
                         (n.get("bounds") or {}).get("x", 10**9),
                     ))]
+        if len(matches) > 1 and not tagged:
+            exact = [
+                n for n in matches
+                if any(
+                    isinstance(v, str) and v == label
+                    for v in (n.get("name"), n.get("label"), n.get("text"), n.get("value"))
+                )
+            ]
+            if exact:
+                matches = exact
+        if len(matches) > 1 and not tagged:
+            match_ids = {n["id"] for n in matches if "id" in n}
+
+            def has_matched_ancestor(node):
+                cur = by_id.get(node.get("parent_id"))
+                seen = {node.get("id")}
+                while cur and cur.get("id") not in seen:
+                    if cur.get("id") in match_ids:
+                        return True
+                    seen.add(cur.get("id"))
+                    cur = by_id.get(cur.get("parent_id"))
+                return False
+
+            collapsed = [n for n in matches if not has_matched_ancestor(n)]
+            if collapsed:
+                matches = collapsed
         if len(matches) > 1 and unique:
             raise ValueError("Ambiguous UI selector")
         return matches[0] if matches else None

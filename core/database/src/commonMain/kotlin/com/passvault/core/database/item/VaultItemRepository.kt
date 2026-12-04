@@ -3,6 +3,10 @@
 package com.passvault.core.database.item
 
 import androidx.room.immediateTransaction
+import androidx.room.deferredTransaction
+import androidx.room.useReaderConnection
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
 import androidx.room.useWriterConnection
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.CryptoEnvelope
@@ -17,9 +21,12 @@ import com.passvault.core.database.repository.CredentialRepositoryImpl
 import com.passvault.core.database.repository.VaultSessionManager
 import com.passvault.core.domain.item.ItemPayload
 import com.passvault.core.domain.item.VaultItem
+import com.passvault.core.domain.item.VaultItemType
 import com.passvault.core.domain.model.AttachmentId
+import com.passvault.core.domain.model.AttachmentMetadata
 import com.passvault.core.domain.model.Credential
 import com.passvault.core.domain.model.CredentialId
+import com.passvault.core.domain.model.CredentialSummary
 import com.passvault.core.domain.model.FolderId
 import com.passvault.core.domain.model.TagId
 import com.passvault.core.domain.model.CredentialType
@@ -38,9 +45,11 @@ class VaultItemRepository(
     private val legacy: CredentialRepositoryImpl,
     private val attachmentLifecycle: AttachmentLifecycleManager,
     private val maxRevisions: Int = 20,
+    private val clock: Clock = Clock.System,
 ) {
     private val cipher = ItemEnvelopeCipher(crypto)
     private val dao = database.itemEnvelopeDao()
+    private val summaryIndex = TypedItemSummaryIndex(database, cipher)
 
     init {
         require(maxRevisions in 1..1000)
@@ -62,8 +71,129 @@ class VaultItemRepository(
         )
         require(fresh.attachments.isEmpty())
         insertAnchor(fresh, key)
-        dao.insert(encode(fresh, key, ItemPurpose.STATE))
+        insertState(fresh, key)
         return fresh
+    }
+
+    suspend fun listAttachments(
+        id: CredentialId,
+        requireCurrent: suspend () -> Unit = {},
+    ): List<AttachmentMetadata> = session.withUnlockedSession { key ->
+        requireCurrent()
+        legacy.listAttachmentsUnlocked(id, key)
+    }
+
+    suspend fun syncSnapshot(requireCurrent: suspend () -> Unit): Map<String, String> =
+        session.withUnlockedSession { key ->
+            requireCurrent()
+            database.useReaderConnection { connection ->
+                connection.deferredTransaction { syncRecords(key) }
+            }
+        }
+
+    suspend fun applySyncSnapshot(
+        expected: Map<String, String>,
+        replacement: Map<String, String>,
+        requireCurrent: suspend () -> Unit,
+    ): Boolean = session.withUnlockedSession { key ->
+        requireCurrent()
+        database.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                if (syncRecords(key) != expected) return@immediateTransaction false
+                (expected.keys - replacement.keys).forEach { id ->
+                    updateFromSync(CredentialId(id), key, null)
+                }
+                replacement.forEach { (id, encoded) ->
+                    if (expected[id] != encoded) applySyncRecord(id, encoded, key)
+                }
+                requireCurrent()
+                true
+            }
+        }
+    }
+
+    private suspend fun syncRecords(key: ByteArray): Map<String, String> = buildMap {
+        var after = ""
+        while (true) {
+            val rows = database.vaultBackupDao().getCredentialPage(after, 8)
+            if (rows.isEmpty()) break
+            for (row in rows) {
+                val item = try {
+                    requireNotNull(readCurrent(CredentialId(row.id), key))
+                } catch (_: UnsupportedItemFormatException) {
+                    continue
+                }
+                try {
+                    val syncable = item.deletedAt == null &&
+                        item.body.type != VaultItemType.ENCRYPTED_FILE &&
+                        SYNC_ID.matches(row.id)
+                    if (syncable) {
+                        val bytes = ItemStateCodec.encode(item.copy(
+                            id = syncPlaceholder, revision = SYNC_REVISION, folder = null, tags = emptySet(),
+                            attachments = emptyList(), createdAt = 0, updatedAt = 0, lastUsedAt = null,
+                        ))
+                        try {
+                            put(row.id, bytes.toByteString().base64())
+                        } finally {
+                            bytes.fill(0)
+                        }
+                    }
+                } finally {
+                    item.clearSensitiveValues()
+                }
+            }
+            after = rows.last().id
+        }
+    }
+
+    private suspend fun applySyncRecord(id: String, encoded: String, key: ByteArray) {
+        require(SYNC_ID.matches(id))
+        require(encoded.length <= MAX_SYNC_RECORD)
+        val bytes = requireNotNull(encoded.decodeBase64()).toByteArray()
+        val item = try {
+            ItemStateCodec.decode(bytes, syncPlaceholder.value, SYNC_REVISION).copy(id = CredentialId(id))
+        } finally {
+            bytes.fill(0)
+        }
+        try {
+            require(
+                item.body.type != VaultItemType.ENCRYPTED_FILE &&
+                    item.deletedAt == null &&
+                    item.trashPurgeAt == null,
+            )
+            require(item.attachments.isEmpty() && item.folder == null && item.tags.isEmpty())
+            if (database.credentialDao().getById(id) == null) {
+                createUnlocked(item, item.id, key).clearSensitiveValues()
+            } else {
+                updateFromSync(item.id, key, item)
+            }
+        } finally {
+            item.clearSensitiveValues()
+        }
+    }
+
+    private suspend fun updateFromSync(id: CredentialId, key: ByteArray, item: VaultItem?) {
+        var previous: VaultItem? = null
+        try {
+            mutateUnlocked(id, key) { prior, _ ->
+                previous = prior
+                require(prior.body.type != VaultItemType.ENCRYPTED_FILE)
+                if (item == null) {
+                    val whenDeleted = clock.now()
+                    prior.copy(
+                        deletedAt = whenDeleted.toEpochMilliseconds(),
+                        trashPurgeAt = (whenDeleted + 30.days).toEpochMilliseconds(),
+                    )
+                } else {
+                    item.copy(
+                        createdAt = prior.createdAt, folder = prior.folder, tags = prior.tags,
+                        attachments = prior.attachments, lastUsedAt = prior.lastUsedAt,
+                    )
+                }
+            }.clearSensitiveValues()
+        } finally {
+            previous?.clearSensitiveValues()
+        }
     }
 
     suspend fun get(id: CredentialId): VaultItem? = session.withUnlockedSession { key ->
@@ -92,7 +222,92 @@ class VaultItemRepository(
     }
 
     suspend fun list(): List<VaultItem> = select { it.deletedAt == null }
-    suspend fun trash(): List<VaultItem> = select { it.deletedAt != null }
+    suspend fun trash(): List<VaultItem> = session.withUnlockedSession { key ->
+        val vault = awaitSummaryIndex(key)
+        buildList {
+            var after = ""
+            do {
+                val page = summaryIndex.page(after, SUMMARY_PAGE_LIMIT, true, key, vault)
+                val rows = dao.statesById(page.items.map { it.id.value }).associateBy { it.credentialId }
+                for (summary in page.items) {
+                    val item = decode(rows.getValue(summary.id.value), key, vault = vault)
+                    if (item.deletedAt != summary.deletedAt || item.trashPurgeAt != summary.trashPurgeAt) {
+                        item.clearSensitiveValues()
+                        error("Inconsistent item trash metadata")
+                    }
+                    add(item.copy(folder = summary.folder, tags = summary.tags))
+                }
+                after = page.nextCursor ?: break
+            } while (true)
+        }
+    }
+
+    /** Active typed items only. Use [listLegacySummariesPage] to hydrate legacy credentials. */
+    suspend fun listSummariesPage(after: String = "", limit: Int = 32): VaultItemSummaryPage =
+        summaryPage(after, limit, trash = false)
+
+    suspend fun listTrashSummariesPage(after: String = "", limit: Int = 32): VaultItemSummaryPage =
+        summaryPage(after, limit, trash = true)
+
+    suspend fun listLegacySummariesPage(after: String = "", limit: Int = 32): List<CredentialSummary.Decrypted> =
+        session.withUnlockedSession { key ->
+            require(limit in 1..SUMMARY_PAGE_LIMIT)
+            val credentials = database.credentialDao()
+            val rows = credentials.legacySummaryPage(after, limit)
+            val tags = credentials.getTagCrossRefsForCredentials(rows.map { it.id }).groupBy { it.credentialId }
+            val vault = vaultId()
+            rows.map { row ->
+                legacy.decryptSummary(row, key, tags[row.id].orEmpty().mapTo(mutableSetOf()) { TagId(it.tagId) }, vault)
+            }
+        }
+
+    suspend fun countActive(): Int = session.withUnlockedSession { key ->
+        awaitSummaryIndex(key)
+        summaryIndex.count(trash = false) + database.credentialDao().countLegacy()
+    }
+
+    suspend fun countTrash(): Int = session.withUnlockedSession { key ->
+        awaitSummaryIndex(key)
+        summaryIndex.count(trash = true)
+    }
+
+    private suspend fun summaryPage(after: String, limit: Int, trash: Boolean) = session.withUnlockedSession { key ->
+        require(limit in 1..SUMMARY_PAGE_LIMIT)
+        val vault = awaitSummaryIndex(key)
+        summaryIndex.page(after, limit, trash, key, vault)
+    }
+
+    private suspend fun awaitSummaryIndex(key: ByteArray): String {
+        summaryIndex.initialize()
+        val vault = vaultId()
+        while (true) {
+            val batch = summaryIndex.pending()
+            if (batch.isEmpty()) return vault
+            database.useWriterConnection { connection ->
+                connection.immediateTransaction {
+                    for (row in batch) {
+                        try {
+                            val item = decode(row, key, vault = vault)
+                            try {
+                                summaryIndex.put(item, key, vault)
+                            } finally {
+                                item.clearSensitiveValues()
+                            }
+                        } catch (_: UnsupportedItemFormatException) {
+                            summaryIndex.markUnsupported(row.credentialId)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun insertState(item: VaultItem, key: ByteArray) {
+        summaryIndex.initialize()
+        dao.insert(encode(item, key, ItemPurpose.STATE))
+        summaryIndex.put(item, key, vaultId())
+    }
+
     suspend fun findExpiringBefore(epochMs: Long): List<VaultItem> =
         select { it.deletedAt == null && it.expiresAt?.let { expiry -> expiry < epochMs } == true }
 
@@ -122,7 +337,14 @@ class VaultItemRepository(
         decode(ItemStateEntity(row.credentialId, row.revisionId, row.nonce, row.payload), key, ItemPurpose.HISTORY)
     }
 
-    suspend fun clearHistory(id: CredentialId) = session.withUnlockedSession { dao.clearRevisions(id.value) }
+    suspend fun clearHistory(id: CredentialId) = session.withUnlockedSession {
+        database.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                dao.clearRevisions(id.value)
+                database.passwordHistoryDao().clear(id.value)
+            }
+        }
+    }
 
     suspend fun duplicateItem(id: CredentialId, target: VaultItemRepository = this): VaultItem {
         val from = attachmentLifecycle as? AttachmentRepositoryImpl
@@ -151,7 +373,7 @@ class VaultItemRepository(
                         ItemPayload.EncryptedFile(originalBody.files.map(ids::getValue))
                     } else copy.body
                     val item = copy.copy(body = body, attachments = ids.values.toList())
-                    target.dao.insert(target.encode(item, targetKey, ItemPurpose.STATE))
+                    target.insertState(item, targetKey)
                     item
                 }
             }
@@ -170,10 +392,10 @@ class VaultItemRepository(
 
     private suspend fun insertAnchor(item: VaultItem, key: ByteArray) {
         val now = Instant.fromEpochMilliseconds(item.updatedAt)
-        val anchor = legacy.encryptCredential(item.anchor(), key, now, null)
+        val anchor = legacy.encryptCredential(item.anchor(), key, now, null, storageType = "pv6:item")
         check(!database.credentialDao().exists(item.id.value))
         database.credentialDao().updateCredentialWithTagsAndHistory(
-            anchor.copy(type = "pv6:item"), item.tags.map { it.value }, null,
+            anchor, item.tags.map { it.value }, null,
         )
     }
 
@@ -183,8 +405,11 @@ class VaultItemRepository(
 
     private suspend fun deleteTrashed(id: CredentialId, expectedRevision: String?) {
         val item = session.withUnlockedSession { key -> decode(requireNotNull(dao.state(id.value)), key) }
-        check(item.deletedAt != null && (expectedRevision == null || expectedRevision == item.revision))
-        item.clearSensitiveValues()
+        try {
+            check(item.deletedAt != null && (expectedRevision == null || expectedRevision == item.revision))
+        } finally {
+            item.clearSensitiveValues()
+        }
         attachmentLifecycle.deleteCredentialAndAttachments(id.value, session) {
             database.useWriterConnection { connection ->
                 connection.immediateTransaction {
@@ -199,11 +424,15 @@ class VaultItemRepository(
     }
 
     suspend fun purgeExpiredTrash(nowMs: Long) {
-        select { it.deletedAt != null && it.trashPurgeAt?.let { deadline -> deadline <= nowMs } == true }
-            .forEach { item ->
-                item.clearSensitiveValues()
-                deleteTrashed(item.id, item.revision)
+        var after = ""
+        do {
+            val page = session.withUnlockedSession { key ->
+                val vault = awaitSummaryIndex(key)
+                summaryIndex.page(after, SUMMARY_PAGE_LIMIT, true, key, vault, purgeBefore = nowMs)
             }
+            for (item in page.items) deleteTrashed(item.id, item.revision)
+            after = page.nextCursor ?: break
+        } while (true)
     }
 
     private suspend fun select(
@@ -247,6 +476,7 @@ class VaultItemRepository(
         val history = encode(prior, key, ItemPurpose.HISTORY)
         dao.insert(ItemHistoryEntity(history.credentialId, history.revisionId, history.nonce, history.payload))
         dao.trimRevisions(id.value, maxRevisions)
+        summaryIndex.initialize()
         val state = encode(next, key, ItemPurpose.STATE)
         if (typed) {
             check(dao.update(state) == 1)
@@ -258,6 +488,7 @@ class VaultItemRepository(
         val credentials = database.credentialDao()
         credentials.updateFolderAndCrossReference(id.value, next.folder?.value)
         credentials.replaceTagsForCredential(id.value, next.tags.map { it.value })
+        summaryIndex.put(next, key, vaultId())
         return next
     }
 
@@ -270,7 +501,7 @@ class VaultItemRepository(
             database.useWriterConnection { connection ->
                 connection.immediateTransaction {
                     checkSession()
-                    val timestamp = Clock.System.now()
+                    val timestamp = clock.now()
                     for ((id, revision) in revisions) {
                         var decrypted: VaultItem? = null
                         try {
@@ -360,9 +591,14 @@ class VaultItemRepository(
             legacy.decryptCredential(anchor, key).projectLegacyItem(anchor.type)
         } else {
             val item = decode(row, key)
+            val effectiveFolder = item.folder?.takeIf { database.folderDao().exists(it.value) }
+            if (effectiveFolder?.value != anchor.folderId) {
+                item.clearSensitiveValues()
+                error("Inconsistent item folder")
+            }
             // Folder and tag deletes can cascade while the encrypted item retains its historical links.
             item.copy(
-                folder = item.folder?.takeIf { database.folderDao().exists(it.value) },
+                folder = effectiveFolder,
                 tags = item.tags.filterTo(mutableSetOf()) { database.tagDao().exists(it.value) },
             )
         }
@@ -385,9 +621,11 @@ class VaultItemRepository(
     }
 
     private suspend fun decode(
-        row: ItemStateEntity, key: ByteArray, purpose: ItemPurpose = ItemPurpose.STATE,
+        row: ItemStateEntity, key: ByteArray, purpose: ItemPurpose = ItemPurpose.STATE, vault: String? = null,
     ): VaultItem {
-        val bytes = cipher.decrypt(key, vaultId(), purpose, row.credentialId, row.revisionId, row.nonce, row.payload)
+        val bytes = cipher.decrypt(
+            key, vault ?: vaultId(), purpose, row.credentialId, row.revisionId, row.nonce, row.payload,
+        )
         return try {
             ItemStateCodec.decode(bytes, row.credentialId, row.revisionId)
         } finally {
@@ -406,5 +644,15 @@ class VaultItemRepository(
     )
 
     private fun uuid() = Uuid.random().toString()
-    private fun now() = Clock.System.now().toEpochMilliseconds()
+    private fun now() = clock.now().toEpochMilliseconds()
+
+    private companion object {
+        const val SUMMARY_PAGE_LIMIT = 128
+    }
 }
+
+private const val SYNC_REVISION = "sync-item-v1"
+private const val MAX_SYNC_RECORD = 2 * 1024 * 1024
+private val syncPlaceholder = CredentialId("00000000-0000-0000-0000-000000000000")
+
+private val SYNC_ID = Regex("[A-Za-z0-9_-]{1,128}")

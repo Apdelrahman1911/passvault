@@ -1,10 +1,12 @@
 # Migration and compatibility
 
-Upgrade the installed release using the existing signing lineage and app data. Android release uses `com.passvault.android` and iOS release uses `com.passvault.ios`. Debug builds append `.debug` and have separate storage. A widget extension has a child bundle ID of its host.
+Upgrade the installed release using the existing signing lineage and app data. Android release uses `com.passvault.android` and iOS release uses `com.passvault.ios`. Debug builds append `.debug` and have separate storage.
 
 Before upgrading, export an encrypted backup and verify restoration into an isolated vault. Retain the original until representative logins, folder relationships, attachment bytes and history have been checked.
 
 ## Room schema
+
+The current Room schema is v7. Exports for v1–v7 and all six sequential migrations are checked in.
 
 | Transition | Data preservation contract |
 |---|---|
@@ -12,16 +14,22 @@ Before upgrading, export an encrypted backup and verify restoration into an isol
 | 2 → 3 | Add attachment content format and storage state with legacy defaults. |
 | 3 → 4 | Remove the title blind index, stage related rows during the parent-table rebuild and restore relationships. |
 | 4 → 5 | Enforce the canonical folder foreign key. Move dangling pointers to the root and retain encrypted records and dependents. |
-| 5 → 6 | The multi-vault integration adds encrypted item state, history and templates. Existing credential anchors remain valid without a typed row. |
+| 5 → 6 | Add encrypted item state, history and templates. Existing credential anchors remain valid without a typed row. |
+| 6 → 7 | Add encrypted passkey records. Existing credential anchors and typed item records carry forward. |
 
-A v1–v5 installation takes every intervening step supported by the receiving build. The v6 migration requires the multi-vault integration. Verify each vault's identity and contents separately. An unreadable database enters recovery. Preserve the database and associated SQLite files before authorizing a reset. Downgrade requires a backup readable by the older binary.
+A v1–v6 installation takes each remaining migration in order to v7. Verify each vault's identity and contents separately. An unreadable database enters recovery. Preserve the database and associated SQLite files before authorizing a reset. Downgrade requires a backup readable by the older binary.
+
+### Qualification
+
+- **2026-09-03:** The historical schema v5 audit verified earlier upgrades, fresh install, indexes and rollback. See the dated [verification log](PRODUCTION_READINESS_AUDIT.md#verification-command-log).
+- **2026-12-03:** Source review confirmed the v1–v7 exports, v5 → v6 typed-item migration and v6 → v7 passkey migration. The Room test suite covers legacy preservation and rollback and has explicit fixtures for v5 → v6 and v6 → v7. The [release checklist](../RELEASE_CHECKLIST.md) requires a fresh upgrade and install matrix for the exact candidate.
 
 ## Encrypted backup containers
 
 | Format | Reader and writer behavior |
 |---|---|
 | `.pvault` v1 | Legacy encrypted JSON restore. Retain the passphrase and original encoding. |
-| `.pvault` v2 | Authenticated binary record stream with bounded KDF parameters and ordered attachment chunks. The baseline writes v2 and reads v1/v2. |
+| `.pvault` v2 | Authenticated binary record stream with bounded KDF parameters and ordered attachment chunks. Used by the current writer for vaults without item envelopes or passkey records. |
 | `.pvault` v3 | The typed-item integration selects v3 when item envelopes or passkey records exist. It authenticates counts, current state, history and templates and validates credential references. With neither present the writer uses v2. The integrated reader accepts all three. |
 
 Choose the reader by the header. Changing the filename cannot convert an archive. A wrong passphrase, unsupported profile, truncated stream or failed authentication must stop the restore. See [Backup format](BACKUP_FORMAT.md) for v1/v2 encoding and passphrase rules.

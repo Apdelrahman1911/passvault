@@ -9,7 +9,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
@@ -19,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -140,5 +146,60 @@ class WorkspaceTest {
         onNodeWithContentDescription("Lock all vaults").performClick()
         onNodeWithText("Record").assertIsDisplayed().performClick()
         assertTrue(opened)
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+class WorkspaceInputTest {
+    @Test
+    fun expandedSplitRespondsToKeyboardAndAccessibility() = runDesktopComposeUiTest(1200, 800) {
+        var railWidth = 240.dp
+        setContent {
+            AdaptiveVaultWorkspace(
+                rail = { Text("Rail") },
+                items = { Text("Items") },
+                inspector = { Text("Inspector") },
+                mobile = { Text("Mobile") },
+                onSplitWidthsChanged = { rail, _ -> railWidth = rail },
+            )
+        }
+        val divider = onNodeWithContentDescription("Resize navigation pane")
+        divider.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        divider.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        runOnIdle { kotlin.test.assertEquals(256.dp, railWidth) }
+        divider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        runOnIdle { kotlin.test.assertEquals(200.dp, railWidth) }
+    }
+
+    @Test
+    fun doubleTextScaleCollapsesWorkspaceAtNominalExpandedWidth() = runDesktopComposeUiTest(1024, 640) {
+        setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
+                AdaptiveVaultWorkspace(
+                    rail = { Text("Rail") },
+                    items = { Text("Items") },
+                    inspector = { Text("Inspector") },
+                    mobile = { Text("Mobile") },
+                )
+            }
+        }
+        onNodeWithText("Mobile").assertIsDisplayed()
+        onNodeWithText("Inspector").assertDoesNotExist()
+    }
+
+    @Test
+    fun tabbedResultOpensOnEnter() = runDesktopComposeUiTest {
+        var selected = ""
+        setContent {
+            QuickAccessPalette(
+                listOf("alpha", "beta", "gamma").map { QuickAccessEntry(it, it) { selected = it } },
+                onDismiss = {},
+            )
+        }
+        onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Tab) }
+        onNodeWithText("alpha").performKeyInput { pressKey(Key.Tab) }
+        onNodeWithText("beta").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        kotlin.test.assertEquals("beta", selected)
     }
 }

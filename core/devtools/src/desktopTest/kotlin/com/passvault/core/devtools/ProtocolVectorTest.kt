@@ -131,13 +131,15 @@ class ProtocolVectorTest {
         val audit = AuditTrail()
         val service = McpService(policy, "c", { approvals++; false }, { error("execution denied") }, audit)
         service.dispatch("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+        service.dispatch("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
         val params = """{"name":"run_with_secret","arguments":{"vault":"v","item":"i"}}"""
         val call = """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":$params}"""
-        assertTrue("error" in service.dispatch(call))
+        assertTrue("error" in requireNotNull(service.dispatch(call)))
         assertEquals(1, approvals)
-        assertTrue("error" in service.dispatch(call.replace("\"item\":\"i\"", "\"item\":\"other\",\"item\":\"i\"")))
+        val duplicate = call.replace("\"item\":\"i\"", "\"item\":\"other\",\"item\":\"i\"")
+        assertTrue("error" in requireNotNull(service.dispatch(duplicate)))
         policy.revoke()
-        assertTrue("error" in service.dispatch(call))
+        assertTrue("error" in requireNotNull(service.dispatch(call)))
         assertEquals(1, approvals)
         assertTrue(audit.verify(audit.snapshot()))
     }
@@ -150,10 +152,11 @@ class ProtocolVectorTest {
         for ((index, grant) in grants.withIndex()) {
             val channel = McpService(policy, "c", { false }, { true }, audit)
             channel.dispatch("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+            channel.dispatch("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
             val args = """{"vault":"v","item":"${grant.item}"}"""
             val params = """{"name":"list_redacted_metadata","arguments":$args}"""
             val call = """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":$params}"""
-            assertEquals(index < 10, "result" in channel.dispatch(call))
+            assertEquals(index < 10, "result" in requireNotNull(channel.dispatch(call)))
         }
     }
 
@@ -170,14 +173,15 @@ class ProtocolVectorTest {
             val audit = AuditTrail()
             val service = McpService(policy, requested.client, { false }, { true }, audit)
             service.dispatch("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+            service.dispatch("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
             val args = """{"vault":"${requested.vault}","item":"${requested.item}"}"""
             val params = """{"name":"${requested.operation}","arguments":$args}"""
             val call = """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":$params}"""
             val allowed = row.str("decision") == "allow"
-            assertEquals(allowed, "result" in service.dispatch(call))
+            assertEquals(allowed, "result" in requireNotNull(service.dispatch(call)))
             assertEquals(allowed, audit.snapshot().last().allowed)
             val injected = call.replace(args, args.dropLast(1) + ""","label":"${row.str("label")}"}""")
-            assertTrue("error" in service.dispatch(injected))
+            assertTrue("error" in requireNotNull(service.dispatch(injected)))
             assertEquals(false, McpPolicy().permits(requested))
         }
     }

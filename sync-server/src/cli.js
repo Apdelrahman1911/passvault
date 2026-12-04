@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { TokenAuthenticator } from './auth.js';
+import { TokenAuthenticator, VALID_SCOPES } from './auth.js';
 import { isValidOpaqueId, writeAtomicDurable } from './storage.js';
 import { backup, restore, verify } from './backup.js';
 
@@ -31,7 +31,7 @@ function tokens(command, args) {
     if (command === 'token:create') {
       const scopes = [...new Set(args.scopes.split(','))];
       if (!isValidOpaqueId(args.account) || !/^[a-zA-Z0-9_-]{1,128}$/.test(args.device) ||
-          scopes.some(s => !['read', 'write'].includes(s))) throw Error('Invalid account, device or scopes');
+          scopes.some(s => !VALID_SCOPES.includes(s))) throw Error('Invalid account, device or scopes');
       if (records.some(r => r.id === args.device && !r.revoked)) throw Error('Device already active');
       token = crypto.randomBytes(32).toString('base64url');
       records.push({ id: args.device, namespaces: [args.account], scopes, createdAt: new Date().toISOString(),

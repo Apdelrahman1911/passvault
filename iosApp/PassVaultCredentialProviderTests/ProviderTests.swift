@@ -10,6 +10,54 @@ final class ProviderTests: XCTestCase {
         ProviderIdentity(id: id, kind: .password, service: service, label: "Example account")
     }
 
+    func testCredentialPickerPagesWithoutTruncation() {
+        let query = ProviderQuery(kind: .password, services: [service])
+        for count in [0, 1, 20, 21, 41] {
+            let candidates = (0..<count).map { identity("account-\($0)") }
+            var results = PickerResults(candidates: candidates, query: query)
+            XCTAssertEqual(Array(results.page.items), Array(candidates.prefix(20)))
+            XCTAssertEqual(results.page.hasMore, count > 20)
+            results.showMore()
+            XCTAssertEqual(Array(results.page.items), Array(candidates.prefix(40)))
+            results.showMore()
+            XCTAssertEqual(Array(results.page.items), candidates)
+            XCTAssertFalse(results.page.hasMore)
+        }
+    }
+
+    func testCredentialPickerSearchesEveryEligibleIdentityAndResetsPagination() {
+        let query = ProviderQuery(kind: .password, services: [service])
+        let matches = (0..<21).map { identity("account-\($0)") }
+        let last = ProviderIdentity(id: "last", kind: .password, service: service, label: "Café")
+        let other = ProviderIdentity(id: "other", kind: .password,
+            service: .init(kind: .domain, value: "other.example.test"), label: "Café")
+        var results = PickerResults(candidates: matches + [last, other], query: query)
+        results.showMore()
+        results.search = "  CAFE  "
+        XCTAssertEqual(Array(results.page.items), [last])
+        results.search = "other.example.test"
+        XCTAssertTrue(results.page.items.isEmpty)
+        results.search = "example.test"
+        XCTAssertEqual(results.page.items.count, 20)
+        XCTAssertTrue(results.page.hasMore)
+    }
+
+    func testCredentialPickerPreservesExactPasskeyRPAndAllowList() throws {
+        let allowed = Data([1])
+        let query = ProviderQuery(kind: .passkey, services: [], assertion: try AssertionInput(
+            rp: service.value, hash: Data(repeating: 0, count: 32), allowed: [allowed]))
+        let expected = ProviderIdentity(id: "expected", kind: .passkey, service: service,
+            label: "Account", credentialID: allowed, userHandle: allowed)
+        let unlisted = ProviderIdentity(id: "unlisted", kind: .passkey, service: service,
+            label: "Account", credentialID: Data([2]), userHandle: allowed)
+        let subdomain = ProviderIdentity(id: "subdomain", kind: .passkey,
+            service: .init(kind: .domain, value: "sub.example.test"), label: "Account",
+            credentialID: allowed, userHandle: allowed)
+        var results = PickerResults(candidates: [subdomain, expected, unlisted], query: query)
+        results.search = "account"
+        XCTAssertEqual(Array(results.page.items), [expected])
+    }
+
     func testConfigurationIsolation() throws {
         let release = ProviderConfiguration.release
         let debug = ProviderConfiguration.debug

@@ -182,6 +182,61 @@ class AttachmentRepositoryImpl(
         }
     }
 
+    /** Called with the attachment lock and the vault writer transaction held. */
+    internal suspend fun rotateObject(
+        entity: AttachmentRecordEntity,
+        oldVek: ByteArray,
+        newVek: ByteArray,
+    ) {
+        val filename = readAttachmentFilename(entity, entity.credentialId, oldVek, cryptoEngine)
+        require(filename is AttachmentFilenameRead.Readable)
+        val newKey = deriveAttachmentKey(newVek, entity.keyDerivationContext)
+        try {
+            val encrypted = encryptFilename(filename.value, entity.id, entity.credentialId, newKey)
+            try {
+                val path = when (entity.requireStableStorageKind()) {
+                    AttachmentStorageKind.LEGACY -> entity.storagePath
+                    AttachmentStorageKind.MANAGED -> rotateManagedObject(entity, filename.value, oldVek, newKey)
+                }
+                attachmentDao.update(entity.copy(
+                    encryptedFilename = CryptoEnvelope.encode(encrypted),
+                    filenameNonce = encrypted.nonce.copyOf(),
+                    storagePath = path,
+                ))
+            } finally {
+                encrypted.clear()
+            }
+        } finally {
+            newKey.fill(0)
+        }
+    }
+
+    private suspend fun rotateManagedObject(
+        entity: AttachmentRecordEntity,
+        filename: String,
+        oldVek: ByteArray,
+        newKey: ByteArray,
+    ): String {
+        val newPath = "objects/${Uuid.random()}.pva"
+        val oldKey = deriveAttachmentKey(oldVek, entity.keyDerivationContext)
+        val binding = entity.toBinding()
+        recoveryCompleted = false
+        try {
+            val stored = transferAttachment(
+                filename, entity.sizeBytes,
+                decrypt = { sink -> codec.decryptObject(entity.storagePath, entity.sizeBytes, oldKey, binding, sink) },
+                import = { source -> codec.encryptToObject(newPath, source, newKey, binding, 0) },
+            )
+            check(stored.sizeBytes == entity.sizeBytes && stored.mimeType == entity.mimeType)
+            codec.decryptObject(newPath, entity.sizeBytes, newKey, binding, DISCARDING_SINK)
+            return newPath
+        } finally {
+            oldKey.fill(0)
+        }
+    }
+
+    internal suspend fun reclaimRotationObjects() = recoverInterruptedOperations()
+
     private suspend fun copyLegacyMetadata(
         original: AttachmentRecordEntity, filename: AttachmentFilenameRead.Readable,
         target: CredentialId, vek: ByteArray,

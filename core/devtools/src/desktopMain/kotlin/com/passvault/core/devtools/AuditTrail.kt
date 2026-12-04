@@ -7,17 +7,22 @@ import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
 
-enum class AuditEvent { SSH, MCP, API }
+enum class AuditEvent { SSH, MCP, API, API_LISTENER_START, API_LISTENER_STOP }
 data class AuditEntry(
     val index: Long, val time: Instant, val event: AuditEvent, val allowed: Boolean, val digest: String,
 )
 
 /** A broker may provide its keystore-backed MAC key and a synchronous durable append operation. */
-class AuditTrail(
+open class AuditTrail(
     private val key: SecretKey = KeyGenerator.getInstance("HmacSHA256").generateKey(),
     private val append: (AuditEntry) -> Unit = {},
 ) {
     private val records = mutableListOf<AuditEntry>()
+
+    protected fun restore(entries: List<AuditEntry>) {
+        require(entries.size <= 65536 && authenticated(entries))
+        records.addAll(entries)
+    }
 
     @Synchronized
     fun record(event: AuditEvent, allowed: Boolean) {
@@ -33,12 +38,17 @@ class AuditTrail(
 
     @Synchronized
     fun verify(entries: List<AuditEntry>): Boolean {
+        return entries.size == records.size && authenticated(entries) &&
+            entries.lastOrNull()?.digest == records.lastOrNull()?.digest
+    }
+
+    private fun authenticated(entries: List<AuditEntry>): Boolean {
         var previous = ""
-        return entries.size == records.size && entries.withIndex().all { (index, entry) ->
+        return entries.withIndex().all { (index, entry) ->
             val expected = authenticate(previous, entry).toByteArray()
             previous = entry.digest
             entry.index == index.toLong() && MessageDigest.isEqual(expected, entry.digest.toByteArray())
-        } && previous == records.lastOrNull()?.digest.orEmpty()
+        }
     }
 
     private fun authenticate(previous: String, entry: AuditEntry): String {

@@ -6,6 +6,13 @@ import path from 'node:path';
  * All secrets are stored only as opaque client-encrypted ciphertexts; the server
  * never receives master passwords, VEKs, or plaintext credentials.
  */
+export const uploadDefaults = {
+  maxConcurrentUploadBytes: 256 * 1024 * 1024,
+  maxTenantUploadBytes: 128 * 1024 * 1024,
+  maxInFlightUploads: 32,
+  uploadTimeoutMs: 120_000,
+};
+
 export function loadConfig(env = process.env) {
   const host = (env.PASSVAULT_SYNC_HOST || '127.0.0.1').trim();
   const port = parsePositiveInt(env.PASSVAULT_SYNC_PORT, 8443, 1, 65535, 'PASSVAULT_SYNC_PORT');
@@ -68,6 +75,22 @@ export function loadConfig(env = process.env) {
     maxObjectBytes,
     maxHeadBytes,
     maxNamespaceBytes,
+    maxConcurrentUploadBytes: parsePositiveInt(
+      env.PASSVAULT_SYNC_MAX_CONCURRENT_UPLOAD_BYTES, uploadDefaults.maxConcurrentUploadBytes,
+      1, Number.MAX_SAFE_INTEGER, 'PASSVAULT_SYNC_MAX_CONCURRENT_UPLOAD_BYTES',
+    ),
+    maxTenantUploadBytes: parsePositiveInt(
+      env.PASSVAULT_SYNC_MAX_TENANT_UPLOAD_BYTES, uploadDefaults.maxTenantUploadBytes,
+      1, Number.MAX_SAFE_INTEGER, 'PASSVAULT_SYNC_MAX_TENANT_UPLOAD_BYTES',
+    ),
+    maxInFlightUploads: parsePositiveInt(
+      env.PASSVAULT_SYNC_MAX_IN_FLIGHT_UPLOADS, uploadDefaults.maxInFlightUploads,
+      1, 10000, 'PASSVAULT_SYNC_MAX_IN_FLIGHT_UPLOADS',
+    ),
+    uploadTimeoutMs: parsePositiveInt(
+      env.PASSVAULT_SYNC_UPLOAD_TIMEOUT_MS, uploadDefaults.uploadTimeoutMs,
+      1, 600_000, 'PASSVAULT_SYNC_UPLOAD_TIMEOUT_MS',
+    ),
     maxObjectsPerNamespace: parsePositiveInt(
       env.PASSVAULT_SYNC_MAX_OBJECTS_PER_NAMESPACE, 10000, 1, 10000000, 'PASSVAULT_SYNC_MAX_OBJECTS_PER_NAMESPACE',
     ),
@@ -93,8 +116,8 @@ function parsePositiveInt(raw, defaultValue, min, max, name) {
   if (raw === undefined || raw === null || String(raw).trim() === '') {
     return defaultValue;
   }
-  const parsed = Number.parseInt(String(raw).trim(), 10);
-  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+  const parsed = Number(String(raw).trim());
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
     throw new Error(`${name} must be an integer between ${min} and ${max}`);
   }
   return parsed;

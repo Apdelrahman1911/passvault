@@ -20,26 +20,24 @@ data class FieldRef(val vault: String, val item: String, val field: String) {
 class RuntimeEnvironment(
     private val resolve: (FieldRef) -> CharArray,
     private val approve: (List<String>, Map<String, FieldRef>) -> Boolean,
+    private val resolveInvocation: ((List<String>, Map<String, FieldRef>, Boolean) -> Map<String, CharArray>)? = null,
 ) {
     fun run(command: List<String>, mappings: List<String>, mask: Boolean = true, output: OutputStream): Int {
-        require(command.isNotEmpty() && Path.of(command.first()).isAbsolute() && mappings.size in 1..128)
-        val fields = mappings.associate {
-            val name = it.substringBefore('=')
-            require(name.matches(Regex("[A-Z_][A-Z0-9_]*")) && !unsafe.matches(name))
-            name to FieldRef.parse(it.substringAfter('=', ""))
-        }
-        require(fields.size == mappings.size && fields.values.map { it.vault }.distinct().size == 1)
+        require(command.isNotEmpty() && Path.of(command.first()).isAbsolute())
+        val fields = parseMappings(mappings)
         val executable = Path.of(command.first()).toRealPath()
         val attributes = Files.readAttributes(executable, BasicFileAttributes::class.java)
         require(attributes.isRegularFile && Files.isExecutable(executable))
         val arguments = listOf(executable.toString()) + command.drop(1)
-        check(approve(arguments.toList(), fields.toMap()))
+        if (resolveInvocation == null) check(approve(arguments.toList(), fields.toMap()))
         val builder = ProcessBuilder(arguments).redirectErrorStream(true)
         val environment = builder.environment().apply { clear() }
         val masks = mutableListOf<ByteArray>()
+        val resolved = resolveInvocation?.invoke(arguments.toList(), fields.toMap(), !mask)
         try {
+            check(resolved == null || resolved.keys == fields.keys)
             for ((name, ref) in fields) {
-                val chars = resolve(ref)
+                val chars = resolved?.getValue(name) ?: resolve(ref)
                 try {
                     require(chars.size in 1..16384 && '\u0000' !in chars)
                     environment[name] = chars.concatToString()
@@ -62,17 +60,32 @@ class RuntimeEnvironment(
             }
         } finally {
             environment.clear()
+            resolved?.values?.forEach { it.fill('\u0000') }
             masks.forEach { it.fill(0) }
         }
     }
 
-    private companion object {
-        val unsafe = Regex(
-            ".*PATH|LD_.*|DYLD_.*|.*OPTIONS|.*_OPTS|.*PRELOAD.*|BASH_ENV|ENV|IFS|SHELLOPTS|HOME|" +
-                "PYTHON.*|PERL.*|RUBY.*|GIT_.*|JDK_.*|JAVA_.*|DOTNET_.*|COMPLUS_.*|COMSPEC|SYSTEMROOT",
-        )
-    }
 }
+
+private fun parseMappings(mappings: List<String>): Map<String, FieldRef> {
+    require(mappings.size in 1..128)
+    val fields = mappings.associate {
+        val name = it.substringBefore('=')
+        requireEnvironmentName(name)
+        name to FieldRef.parse(it.substringAfter('=', ""))
+    }
+    require(fields.size == mappings.size && fields.values.map { it.vault }.distinct().size == 1)
+    return fields
+}
+
+internal fun requireEnvironmentName(name: String) {
+    require(name.matches(Regex("[A-Z_][A-Z0-9_]*")) && !unsafeEnvironmentName.matches(name))
+}
+
+private val unsafeEnvironmentName = Regex(
+    ".*PATH|LD_.*|DYLD_.*|.*OPTIONS|.*_OPTS|.*PRELOAD.*|BASH_ENV|ENV|IFS|SHELLOPTS|HOME|" +
+        "PYTHON.*|PERL.*|RUBY.*|GIT_.*|JDK_.*|JAVA_.*|DOTNET_.*|COMPLUS_.*|COMSPEC|SYSTEMROOT",
+)
 
 private fun copyMasked(input: InputStream, output: OutputStream, secrets: List<ByteArray>) {
     if (secrets.isEmpty()) {

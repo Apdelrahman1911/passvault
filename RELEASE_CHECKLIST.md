@@ -2,42 +2,44 @@
 
 Do not publish an artifact while any required item is unchecked. Command evidence belongs in
 [`docs/PRODUCTION_READINESS_AUDIT.md`](docs/PRODUCTION_READINESS_AUDIT.md).
-Checked historical entries are not approval of a later source tree. Record the exact commit/tree,
-command, and result for every new candidate; unexecuted remediation gates remain unchecked.
-Schema scope below was inspected at source commit `0dbc12c7f1b7770e75963c751c8c67af6e8b057a`
-(tree `20fb8f6f2c6fb11ad99af80c170b4150c16beb6f`), not inferred from an older checklist.
+Record the date, exact commit/tree, command, artifact identity and result for each candidate. The current Room schema is v7.
+
+The 2026-09-03 audit recorded schema v1–v5 migration evidence. The 2026-12-03 source review confirmed the exports
+through v7, including the v6 typed-item schema. Historical CI, package and simulator evidence is dated in the
+[audit ledger](docs/PRODUCTION_READINESS_AUDIT.md#verification-command-log).
+Candidate build `1017001` is already allocated and immutable (as of 2026-09-15). Promote only its recorded mobile
+receipts. A changed-source candidate requires a separately authorized build number.
 
 ## Repository gates
 
-- [x] `./gradlew check` passes in this checkout with no ignored failure or static-analysis baseline.
-- [x] Android Desktop/JVM, Android host, and iOS simulator compilation/test tasks pass after the final source edit.
-- [x] `./gradlew :app-android:assembleRelease :app-android:bundleRelease` passes with R8/resource
+- [ ] `./gradlew check` passes in this checkout with no ignored failure or static-analysis baseline.
+- [ ] Desktop/JVM, Android host, and iOS simulator compilation/test tasks pass after the final source edit.
+- [ ] `./gradlew :app-android:assembleRelease :app-android:bundleRelease` passes with R8/resource
   shrinking enabled.
-- [x] Android Debug is `PassVault Dev` / `com.passvault.android.debug`; Android Release remains `PassVault` /
+- [ ] Android Debug is `PassVault Dev` / `com.passvault.android.debug`; Android Release remains `PassVault` /
   `com.passvault.android`. No testing-track flavor or F-Droid identity exists.
-- [x] The Xcode scheme runs Debug as `PassVault Dev` / `com.passvault.ios.debug` and archives Release as
+- [ ] The Xcode scheme runs Debug as `PassVault Dev` / `com.passvault.ios.debug` and archives Release as
   `PassVault` / `com.passvault.ios`.
-- [x] Historical candidate build `1017001` is already allocated and immutable. Promote only its recorded mobile
-  receipts; never rebuild or replace its binaries/metadata/tag. A changed-source candidate requires a separately
-  authorized new build number; this checklist does not allocate one.
 - [ ] The release APK/AAB is signed with publisher-owned credentials and signature verification passes.
-- [x] The current-host Desktop package task and exact packaged-launch startup smoke pass after the final source edit.
+- [ ] The current-host Desktop package task and exact packaged-launch startup smoke pass after the final source edit.
 - [ ] Desktop packages are built for every claimed OS and signed/notarized with publisher-owned credentials.
-- [x] Source scans found no vault export, signing file, strong secret signature, or sensitive production log; local
+- [ ] Source scans found no vault export, signing file, strong secret signature, or sensitive production log; local
   configuration, signing material, `.pvault` files, and the local-only release runbook are ignored.
-- [x] Dependency checksum metadata is present and `verifyDependencies` passes.
-- [x] All reviewed Compose/presentation and Desktop native operational text is centralized in the shared resource
+- [ ] Dependency checksum metadata is present and `verifyDependencies` passes.
+- [ ] All reviewed Compose/presentation and Desktop native operational text is centralized in the shared resource
   catalog; resource keys are unique and presentation errors carry typed resource identifiers instead of
   pre-rendered English. Platform launcher metadata remains in its required native resource.
-- [x] Deprecated Gradle 10 source-set delegates and `kotlinx.datetime.Instant` aliases are removed; warning-mode
+- [ ] Deprecated Gradle 10 source-set delegates and `kotlinx.datetime.Instant` aliases are removed; warning-mode
   configuration reports no Gradle deprecations.
-- [ ] Room schemas 1/2/3/4/5 are exported; verify explicit 1 -> 2 -> 3 -> 4 -> 5 migrations, every supported
-  prior-schema upgrade, fresh install, query-plan index use, and injected-failure rollback without destructive
-  fallback against the exact candidate tree. Historical test results do not complete this new-candidate gate.
-- [x] Streaming backup format-2 and legacy format-1 compatibility, exact limits, attachment preservation,
+- [ ] Every supported prior Room schema (1, 2, 3, 4, 5, and 6) upgrades non-destructively to schema 7; review exported
+  Room schemas v1–v7 and, on the exact candidate tree, verify fresh v7 schema parity, encrypted records and
+  relationships, query-plan index use and injected-failure rollback without destructive fallback. Attach dated
+  source-bound receipts.
+- [ ] Run `bash scripts/validate-docs-parity.sh` against the exact candidate tree.
+- [ ] Backup formats v1–v3, exact limits, attachment and typed-item/passkey preservation,
   wrong-password/tamper/cancellation/cleanup/rollback, and large-data boundary tests pass.
-- [x] English/Arabic resource and plural keys/placeholders are complete and enforced by an allowlist-aware validator.
-- [x] No debug logging, simulated success, fake repository, unsupported product claim, or placeholder contact is in a
+- [ ] English/Arabic resource and plural keys/placeholders are complete and enforced by an allowlist-aware validator.
+- [ ] No debug logging, simulated success, fake repository, unsupported product claim, or placeholder contact is in a
   production path.
 
 ## Functional verification
@@ -57,21 +59,23 @@ Schema scope below was inspected at source commit `0dbc12c7f1b7770e75963c751c8c6
 - [ ] Android screenshot protection, clipboard ownership/expiry, Storage Access Framework, rotation, and process
   recreation pass on a device/emulator.
 - [ ] Desktop resize/minimize/restore, shortcuts, menu/tray, clipboard, focus/minimize concealment, and file dialogs
-  pass in a graphical session. Portable Desktop screenshot prevention is not claimed. Automated packaged-release
-  process startup smoke already passes.
+  pass in a graphical session.
+- [ ] Candidate-matched `ui-test-actions` v5.0.0 reports pass on installed Android and iOS test builds and on
+  packaged macOS ARM64, macOS Intel, Windows and Linux builds. Record the date, source and artifact identities
+  and archive each row's JUnit and UI evidence. Verify signed installer upgrade and uninstall separately.
+- [ ] If shipping companion features, qualify the distributed CLI launchers and real broker clients, signed browser
+  registration/pairing/uninstall, and any Apple extension targets claimed for the candidate. Record fixture and
+  unit evidence independently of these installed paths.
 
 ## Security and publication
 
 - [ ] Independent security review and penetration test are complete for the release candidate.
-- [ ] Every supported prior Room schema (1, 2, 3, 4, 5, and 6) upgrades non-destructively to schema 7, and a fresh
-  schema-7 install matches the exported artifact. Attach source-bound preservation/rollback test receipts.
 - [ ] Publisher identity, license, third-party notices, privacy terms, support address, and private vulnerability
   disclosure channel are verified.
 - [ ] Android signing material and Desktop signing/notarization credentials are stored only in the publisher's secret
   infrastructure.
-- [ ] Store declarations match the build: no account, cloud sync, analytics, or CSV credential export; local encrypted
-  attachment import/open/export and opt-in Android/iOS biometric unlock plus camera/biometric permissions are
-  accurately declared.
+- [ ] Store declarations match the submitted build's data handling, including enabled sync or HTTPS breach providers,
+  import/export formats, local attachment workflows, and opt-in biometric and camera permissions.
 - [ ] Recovery limitations are prominent: forgotten master passwords cannot be recovered and backups require their
   independent passwords.
 - [ ] The final changelog contains only verified shipped behavior.
@@ -82,6 +86,12 @@ Schema scope below was inspected at source commit `0dbc12c7f1b7770e75963c751c8c6
   enrollment-invalidation evidence; source/host/simulator compilation cannot prove those OS behaviors.
 - Real Android device/emulator interaction is required for instrumentation and accessibility evidence.
 - A human Desktop interaction/accessibility matrix and publisher-owned signing infrastructure are required for
-  release packages; automated startup and Windows packaging already pass.
+  release packages. Publisher and store IDs, production signing, and GitHub secret scanning and push protection are tracked in
+  [#232](https://github.com/Apdelrahman1911/passvault/issues/232).
 - The Apache-2.0 license is present, but publisher identity/support/security contacts and an independent security
   report still require external verification.
+
+On 2026-12-03, `.github/dependabot.yml` was absent, so scheduled Dependabot version PRs were disabled.
+`automated-security-fixes.enabled=false` confirmed automatic security PRs were disabled. The
+`vulnerability-alerts` endpoint returned HTTP 204 (alerts enabled). GitHub secret scanning and push protection
+were disabled in the same snapshot and require owner action under #232.

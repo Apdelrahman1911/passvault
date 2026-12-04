@@ -1,8 +1,11 @@
 package com.passvault.shared.navigation.adapters
 
 import com.passvault.core.designsystem.generated.resources.error_vault_load
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -15,6 +18,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.generated.resources.Res
+import com.passvault.core.designsystem.generated.resources.action_retry
+import com.passvault.core.designsystem.generated.resources.credential_clear_history
+import com.passvault.core.designsystem.generated.resources.credential_clear_history_message
+import com.passvault.shared.platform.WorkspaceWidths
+import com.passvault.shared.platform.loadWorkspaceWidths
+import com.passvault.shared.platform.saveWorkspaceWidths
 import androidx.navigation3.runtime.EntryProviderScope
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.CredentialType
@@ -35,6 +46,7 @@ import com.passvault.shared.navigation.RouteAdapterContext
 import com.passvault.shared.navigation.checkExpected
 import com.passvault.shared.navigation.entryNavigationToken
 import org.koin.compose.viewmodel.koinViewModel
+import org.jetbrains.compose.resources.stringResource
 
 internal val vaultRouteAdapterKinds = setOf(
     PassVaultRouteKind.VAULT_ROOT,
@@ -91,51 +103,80 @@ private fun CredentialDetailEntry(context: RouteAdapterContext, route: VaultRout
     val id = CredentialId(route.credentialId)
     var typed by remember(id) { mutableStateOf<Boolean?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(viewModel, id) {
+    var retry by remember(id) { mutableIntStateOf(0) }
+    LaunchedEffect(viewModel, id, retry) {
+        failed = false
         try {
             typed = items.isTyped(id)
             if (typed == false) viewModel.loadCredential(id)
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
     }
-    val copied: (CredentialId) -> Unit = { newId ->
-        context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
-        context.replaceCurrent(VaultRoute.CredentialDetail(newId.value), token)
-    }
+    val copied: (CredentialId) -> Unit = { context.openDuplicate(token, it) }
     DisposableEffect(viewModel) { onDispose { viewModel.clearForLock() } }
     val vault by context.vaultViewModel.state.collectAsState()
     ObserveVaultEffects(context, token)
+    val widths = remember { loadWorkspaceWidths() }
     com.passvault.feature.vault.ui.CredentialListScreen(
         state = vault,
+        initialRailWidth = widths.rail.dp,
+        initialItemsWidth = widths.items.dp,
+        onSplitWidthsChanged = { rail, list -> saveWorkspaceWidths(WorkspaceWidths(rail.value, list.value)) },
         onEvent = context.vaultViewModel::onEvent,
         detail = {
             if (failed) {
-                androidx.compose.material3.Text(org.jetbrains.compose.resources.stringResource(
-                    com.passvault.core.designsystem.generated.resources.Res.string.error_vault_load,
-                ))
+                Text(stringResource(Res.string.error_vault_load))
+                ItemAction(Res.string.action_retry) { retry++ }
             } else if (typed == true) {
                 ItemDetails(items, id, {
                     context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
                     context.popAfterGuard(token)
-                }, copied)
-            } else if (typed == false) CredentialDetailScreen(
-                encryptedTrash = true,
-                itemActions = {
-                    DuplicateAction(items, id, copied)
-                    LegacyExpiryAction(items, id) {
-                        viewModel.clearForLock()
-                        typed = true
-                        context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
-                    }
-                },
-                modifier = Modifier.testTag("screen.vault.credential-detail"),
-                state = state,
-                credentialId = CredentialId(route.credentialId),
-                onEvent = viewModel::onEvent,
-                onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
-            )
+                }, copied, context::copySensitive, context.navigator.isCurrentEntry(token)) {
+                    context.push(VaultRoute.CredentialEdit(id.value), token)
+                }
+            } else if (typed == false) {
+                val expiry = vault.credentials.firstOrNull { it.id == id }?.expiresAt?.toEpochMilliseconds()
+                CredentialDetailScreen(
+                    encryptedTrash = true,
+                    itemActions = {
+                        LegacyItemActions(items, id, expiry, copied, { viewModel.loadCredential(id) }) {
+                            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                        }
+                    },
+                    modifier = Modifier.testTag("screen.vault.credential-detail"),
+                    state = state,
+                    credentialId = id,
+                    onEvent = viewModel::onEvent,
+                    onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
+                )
+            }
         },
     )
+}
+
+private fun RouteAdapterContext.openDuplicate(token: NavigationToken, id: CredentialId) {
+    vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+    replaceCurrent(VaultRoute.CredentialDetail(id.value), token)
+}
+
+@Composable
+private fun LegacyItemActions(
+    items: VaultItemAccess,
+    id: CredentialId,
+    expiry: Long?,
+    copied: (CredentialId) -> Unit,
+    reload: () -> Unit,
+    refresh: () -> Unit,
+) {
+    DuplicateAction(items, id, copied)
+    ConfirmItemAction(Res.string.credential_clear_history, Res.string.credential_clear_history_message) {
+        items.repository.clearHistory(id)
+        reload()
+    }
+    LegacyExpiryAction(items, id, expiry) {
+        refresh()
+        reload()
+    }
 }
 
 @Composable
@@ -180,6 +221,41 @@ private fun CredentialCreateEntry(context: RouteAdapterContext, route: VaultRout
 
 @Composable
 private fun CredentialEditEntry(context: RouteAdapterContext, route: VaultRoute.CredentialEdit) {
+    val id = CredentialId(route.credentialId)
+    val items = koinInject<VaultItemAccess>()
+    val token = entryNavigationToken(context.navigator, route)
+    var typed by remember(id) { mutableStateOf<Boolean?>(null) }
+    var failed by remember(id) { mutableStateOf(false) }
+    var retry by remember(id) { mutableIntStateOf(0) }
+    LaunchedEffect(id, retry) {
+        failed = false
+        try {
+            typed = items.isTyped(id)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    when {
+        failed -> {
+            Text(stringResource(Res.string.error_vault_load))
+            ItemAction(Res.string.action_retry) { retry++ }
+        }
+        typed == true -> {
+            RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
+            TypedItemEditor(items, id, { context.popAfterGuard(token) }) {
+                context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                context.popThenEnsure(VaultRoute.CredentialDetail(id.value), token)
+            }
+        }
+        typed == false -> LegacyCredentialEditEntry(context, route)
+        else -> CircularProgressIndicator()
+    }
+}
+
+@Composable
+private fun LegacyCredentialEditEntry(context: RouteAdapterContext, route: VaultRoute.CredentialEdit) {
     val viewModel: CredentialViewModel = koinViewModel()
     val state by viewModel.state.collectAsState()
     val token = entryNavigationToken(context.navigator, route)

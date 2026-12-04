@@ -87,4 +87,7 @@ interface FolderDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM folder_records WHERE id = :id)")
     suspend fun exists(id: String): Boolean
+
+    @Query("SELECT id FROM folder_records WHERE id IN (:ids)")
+    suspend fun existingIds(ids: List<String>): List<String>
 }

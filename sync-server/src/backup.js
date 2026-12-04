@@ -3,10 +3,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, createGunzip } from 'node:zlib';
-import { isValidOpaqueId } from './storage.js';
+import { DEVICE_ID_PATTERN, isValidOpaqueId } from './storage.js';
 
 const id = '[A-Za-z0-9_-]{16,128}';
-const allowed = new RegExp('^namespaces/' + id + '/(?:heads/' + id + '\\.head|objects/' + id + '\\.bin(?:\\.sha256)?)$');
+const allowed = new RegExp('^namespaces/' + id + '/(?:heads/' + DEVICE_ID_PATTERN + '\\.head|objects/' + id + '\\.bin(?:\\.sha256)?)$');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const entries = dir => fs.readdirSync(dir, { withFileTypes: true });
 

@@ -22,7 +22,9 @@ interface AgentTransport : AutoCloseable {
     fun serve()
 }
 
-class UnixAgentSocket(path: Path, private val agent: SshAgent) : AgentTransport {
+class UnixAgentSocket(path: Path, private val newConnection: () -> (ByteArray) -> ByteArray) : AgentTransport {
+    constructor(path: Path, agent: SshAgent) : this(path, agent::connection)
+
     private val socket = path.toAbsolutePath().normalize()
     private val listener = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
     private val timer = Executors.newSingleThreadScheduledExecutor()
@@ -65,7 +67,7 @@ class UnixAgentSocket(path: Path, private val agent: SshAgent) : AgentTransport 
     private fun exchange(channel: SocketChannel) {
         val input = DataInputStream(Channels.newInputStream(channel))
         val output = DataOutputStream(Channels.newOutputStream(channel))
-        val handle = agent.connection()
+        val handle = newConnection()
         while (channel.isOpen) {
             val deadline = timer.schedule({ channel.close() }, 30, TimeUnit.SECONDS)
             try {

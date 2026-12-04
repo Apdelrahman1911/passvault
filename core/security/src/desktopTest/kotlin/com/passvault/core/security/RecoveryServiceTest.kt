@@ -3,24 +3,101 @@ package com.passvault.core.security
 import com.passvault.core.crypto.DesktopCryptoEngine
 import com.passvault.core.security.audit.SecurityAuditLog
 import com.passvault.core.security.recovery.EmergencyAccessService
+import com.passvault.core.security.recovery.EncryptedRecoveryState
 import com.passvault.core.security.recovery.GrantState
 import com.passvault.core.security.recovery.RecoveryKitGenerator
 import com.passvault.core.security.recovery.RecoverySlot
 import com.passvault.core.security.rotation.ReauthenticationGate
 import com.passvault.core.security.rotation.SensitiveAction
+import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.util.UUID
 import javax.crypto.KeyAgreement
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
+import okio.Path.Companion.toOkioPath
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RecoveryServiceTest {
     private val crypto = DesktopCryptoEngine()
+
+    @Test
+    fun persistedGrantRetainsItsWaitingPeriodAndDenial() = runTest {
+        val directory = Files.createTempDirectory("passvault-emergency-state")
+        val path = directory.resolve("grants").toOkioPath()
+        val gate = ReauthenticationGate(VaultUiSecurityCoordinator(), { _, _ -> true })
+        val recipient = KeyPairGenerator.getInstance("X25519").generateKeyPair().public
+        var now = 1_000L
+        fun reopen() = EmergencyAccessService.persistent(
+            crypto, gate, SecurityAuditLog(),
+            EncryptedRecoveryState(crypto, path, "vault", "grants", { ByteArray(32) { 7 } }),
+        ) { now }
+        try {
+            val original = reopen()
+            gate.authenticate(SensitiveAction.EMERGENCY_ENROLL, EmergencyAccessService.enrollmentTarget(recipient, 1))
+            val id = original.enroll(recipient, 1)
+            original.request(id)
+            val restarted = reopen()
+            assertEquals(GrantState.REQUESTED, restarted.state(id))
+            assertEquals(86_401_000L, restarted.contacts().single().deadline)
+            now += 86_399_999
+            assertTrue(restarted.dueRequests().isEmpty())
+            now++
+            assertEquals(listOf(id), restarted.dueRequests())
+            restarted.deny(id)
+            assertEquals(GrantState.DENIED, reopen().state(id))
+        } finally {
+            gate.close()
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun activeRecoveryGenerationSurvivesRestartAndRejectsOldSlots() = runTest {
+        val directory = Files.createTempDirectory("passvault-recovery-state")
+        val path = directory.resolve("kit").toOkioPath()
+        val slot = RecoverySlot(UUID.randomUUID(), 1, UUID.randomUUID())
+        val gate = ReauthenticationGate(VaultUiSecurityCoordinator(), { _, _ -> true })
+        val vek = ByteArray(32) { 27 }
+        fun reopen() = RecoveryKitGenerator(
+            crypto, EncryptedRecoveryState(crypto, path, slot.vault.toString(), "kit", { ByteArray(32) { 8 } }),
+        )
+        try {
+            reopen().generate(slot, vek).use { original ->
+                gate.authenticate(SensitiveAction.RECOVERY_EXPORT, slot.binding())
+                val html = java.io.StringWriter()
+                original.printableSheet(gate).renderHtml(html)
+                val printed = html.toString().substringAfter("<pre>").substringBefore("</pre>").toCharArray()
+                try {
+                    assertEquals(slot, reopen().activeSlot())
+                    val recovered = reopen().recoverActive(printed)
+                    assertContentEquals(vek, recovered)
+                    recovered.fill(0)
+                    val next = slot.copy(epoch = 2, id = UUID.randomUUID())
+                    reopen().generate(next, vek).close()
+                    assertEquals(next, reopen().activeSlot())
+                    assertFails { reopen().recoverActive(printed) }
+                    assertFails { reopen().recover(slot, printed, original.envelope) }
+                    reopen().revokeActive()
+                    assertNull(reopen().activeSlot())
+                    assertEquals(3L, reopen().nextEpoch())
+                    assertFails { reopen().recoverActive(printed) }
+                    assertFails { reopen().generate(next, vek) }
+                } finally {
+                    printed.fill('\u0000')
+                }
+            }
+        } finally {
+            vek.fill(0)
+            gate.close()
+            directory.toFile().deleteRecursively()
+        }
+    }
 
     @Test
     fun kitChecksChecksumAndVaultBinding() = runTest {

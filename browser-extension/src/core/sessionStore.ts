@@ -1,5 +1,6 @@
 export interface Candidate {
     handle: string
+    selectionId?: string
     title: string
     username: string
     favorite: boolean

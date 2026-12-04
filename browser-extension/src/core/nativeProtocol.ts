@@ -170,3 +170,36 @@ export class NativeProtocol {
         this.step = 4
     }
 }
+
+export interface DocumentContext {
+    tabId: number
+    frameId: number
+    origin: string
+    documentId?: string
+    documentToken: string
+    formToken?: string
+    fields: string[]
+}
+
+type VaultRequest = { context: DocumentContext; vault: string }
+
+export interface NativeRequests {
+    list: VaultRequest & { searchQuery: string; cursor: string | null; limit: number; favoritesOnly: boolean }
+    fill: VaultRequest & { handle: string; action: 'fill' | 'display'; fields: string[] }
+    save: { context: DocumentContext; value: unknown }
+    copySecret: VaultRequest & { handle: string }
+    passkeyList: VaultRequest & { rpId: string }
+    passkeyCreate: VaultRequest & PasskeyCeremony
+    passkeyGet: VaultRequest & PasskeyCeremony
+}
+
+export interface PasskeyCeremony {
+    rpId: string
+    requestId: number
+    requestDetailsJson: string
+}
+
+export interface CopySecretResult {
+    copied: true
+    clearAfterSeconds: number
+}

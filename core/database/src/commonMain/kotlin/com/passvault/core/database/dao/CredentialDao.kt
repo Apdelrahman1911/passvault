@@ -21,6 +21,7 @@ import com.passvault.core.database.entity.PasswordHistoryRecordEntity
 @Dao
 interface CredentialDao :
     CredentialReadQueries,
+    CredentialSummaryQueries,
     CredentialMutationQueries,
     CredentialRelationQueries,
     CredentialHistoryQueries {
@@ -29,6 +30,12 @@ interface CredentialDao :
     suspend fun updateFolderAndCrossReference(id: String, folderId: String?) {
         updateFolder(id, folderId)
         replaceFolderForCredential(id, folderId)
+    }
+
+    @Transaction
+    suspend fun replaceCredentialRouting(entity: CredentialRecordEntity) {
+        check(update(entity) == 1) { "Credential no longer exists" }
+        replaceFolderForCredential(entity.id, entity.folderId)
     }
 
     @Transaction
@@ -86,6 +93,21 @@ interface CredentialDao :
     private companion object {
         const val PASSWORD_HISTORY_LIMIT = 10
     }
+}
+
+interface CredentialSummaryQueries {
+    @Query(
+        "SELECT id, type, folder_id, is_favorite, summary_payload, summary_nonce, " +
+            "created_at, updated_at, last_used_at " +
+            "FROM credential_records WHERE id > :after AND type != 'pv6:item' ORDER BY id LIMIT :limit",
+    )
+    suspend fun legacySummaryPage(after: String, limit: Int): List<CredentialSummaryProjection>
+
+    @Query("SELECT COUNT(*) FROM credential_records WHERE type != 'pv6:item'")
+    suspend fun countLegacy(): Int
+
+    @Query("SELECT vault_id FROM vault_metadata WHERE id = 1")
+    suspend fun routingVaultId(): String?
 }
 
 interface CredentialReadQueries {

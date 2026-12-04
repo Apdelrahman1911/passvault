@@ -91,7 +91,7 @@ internal fun onePassword(root: JsonObject): ImportPlan {
     })
 }
 
-private val categories = mapOf(
+internal val categories = mapOf(
     "001" to InterchangeItemType.Login,
     "005" to InterchangeItemType.Login,
     "002" to InterchangeItemType.CreditCard,
@@ -114,6 +114,7 @@ private fun onePasswordItem(item: JsonObject, account: JsonObject, vault: JsonOb
     val details = item.getValue("details").jsonObject
     val fields = details.objects("loginFields").associate { it.str("designation") to it.str("value") }
     val sections = details.objects("sections")
+    val sectionFields = sections.flatMap { it.objects("fields") }
     val metadata = buildJsonObject {
         put("sourceAccountId", account["uuid"]!!)
         put("sourceVaultId", vault["uuid"]!!)
@@ -128,8 +129,16 @@ private fun onePasswordItem(item: JsonObject, account: JsonObject, vault: JsonOb
     return InterchangeItem(
         title = requireNotNull(overview.str("title")), type = type, username = fields["username"],
         password = fields["password"], notes = details.str("notesPlain"), sourceItemId = item.str("uuid"),
-        urls = overview.objects("urls").mapNotNull { it.str("url") }.ifEmpty { listOfNotNull(overview.str("url")) },
-        totp = sections.flatMap { it.objects("fields") }.firstNotNullOfOrNull {
+        urls = overview.objects("urls").mapNotNull { it.str("url") }
+            .ifEmpty { listOfNotNull(overview.str("url")?.takeIf(String::isNotEmpty)) },
+        tags = (overview["tags"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull },
+        customFields = sectionFields.mapNotNull { field ->
+            val value = field["value"] as? JsonObject ?: return@mapNotNull null
+            val hidden = value.str("concealed")
+            val content = hidden ?: value.str("string") ?: return@mapNotNull null
+            InterchangeCustomField(field.str("title").orEmpty(), content, hidden != null)
+        },
+        totp = sectionFields.firstNotNullOfOrNull {
             (it["value"] as? JsonObject)?.str("totp")
         }, favorite = (item.str("favIndex")?.toIntOrNull() ?: 0) > 0, metadata = metadata,
     )

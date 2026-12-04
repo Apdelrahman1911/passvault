@@ -1,0 +1,19 @@
+// Supply repo root and test classpath to cross-process companion integration tests.
+gradle.beforeProject { project ->
+    if (project.path == ":core:sync") {
+        project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+            project.tasks.withType(Test).matching { it.name == "desktopTest" }.configureEach {
+                systemProperty("passvault.repo", project.rootDir.absolutePath)
+            }
+        }
+    }
+    if (project.path == ":app-cli") {
+        project.plugins.withId("org.jetbrains.kotlin.jvm") {
+            project.tasks.withType(Test).matching { it.name == "test" }.configureEach {
+                doFirst {
+                    systemProperty("passvault.test.classpath", classpath.asPath)
+                }
+            }
+        }
+    }
+}

@@ -2,6 +2,8 @@ import browser from 'webextension-polyfill'
 import { NativeProtocol, HOST, fitsNativeEnvelope, unbase64, base64 } from './core/nativeProtocol.ts'
 import { loadIdentity } from './core/identity.ts'
 import { canonicalOrigin } from './core/originMatcher.ts'
+import type { CopySecretResult, DocumentContext, NativeRequests } from './core/nativeProtocol.ts'
+import { validRp, validateCeremony } from './core/passkeyBridge.ts'
 import { SessionStore } from './core/sessionStore.ts'
 declare const FAMILY: string
 type Port = browser.Runtime.Port
@@ -13,16 +15,20 @@ let approved = false
 let pin: string | undefined
 let timeout: ReturnType<typeof setTimeout> | undefined
 let generation = 0
-const choices = new Map<
-    string,
-    { handle: string; vault: string; documentToken: string; tabId: number; expires: number }
->()
+type Choice = { handle: string; vault: string; context: DocumentContext; expires: number }
+const choices = new Map<string, Choice>()
 let selectionTab: number | undefined
 let navigation = 0
+let listSequence = 0
+const emptyCapabilities = { copySecret: false, passkeys: false, candidatePaging: false }
+let activeList:
+    { context: DocumentContext; vault: string; capabilities: typeof emptyCapabilities } | undefined
 function invalidateSelection() {
     navigation++
     choices.clear()
+    activeList = undefined
     if (requests.size) store.lock()
+    else for (const p of popupPorts) p.postMessage({ type: 'context-changed' })
 }
 browser.webNavigation.onCommitted.addListener((frame) => {
     if (frame.frameId === 0 && frame.tabId === selectionTab) invalidateSelection()
@@ -36,6 +42,7 @@ const popupPorts = new Set<Port>()
 const store = new SessionStore(() => {
     generation++
     choices.clear()
+    activeList = undefined
     phase = 'locked'
     clearTimeout(timeout)
     channel?.lock()
@@ -180,7 +187,7 @@ async function connect() {
         throw err
     }
 }
-function rpc(verb: 'list' | 'fill' | 'save', args: object) {
+function rpc<V extends keyof NativeRequests>(verb: V, args: NativeRequests[V]) {
     if (phase !== 'ready' || !channel || Date.now() >= store.deadline) {
         store.lock()
         throw Error('Locked')
@@ -210,7 +217,7 @@ function rpc(verb: 'list' | 'fill' | 'save', args: object) {
 browser.alarms.onAlarm.addListener((a) => {
     if (a.name === 'lock-check' && phase === 'ready' && Date.now() >= store.deadline) store.lock()
 })
-async function documentContext() {
+async function documentContext(): Promise<DocumentContext> {
     const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true })
     if (!tab?.id) throw Error('Unsupported origin')
     selectionTab = tab.id
@@ -218,7 +225,8 @@ async function documentContext() {
     const origin = canonicalOrigin(frame?.url ?? '')
     if (!origin || (tab.url && canonicalOrigin(tab.url) !== origin) || !frame) throw Error('Unverified frame')
     const probe: any = await browser.tabs.sendMessage(tab.id, { type: 'probe' }, { frameId: 0 })
-    if (typeof probe?.documentToken !== 'string') throw Error('Document unavailable')
+    if (typeof probe?.documentToken !== 'string' || !Array.isArray(probe.fields))
+        throw Error('Document unavailable')
     return {
         tabId: tab.id,
         origin,
@@ -229,6 +237,31 @@ async function documentContext() {
         fields: probe.fields as string[],
     }
 }
+function sameDocument(a: DocumentContext, b?: DocumentContext) {
+    return (
+        a.tabId === b?.tabId &&
+        a.origin === b.origin &&
+        a.documentId === b.documentId &&
+        a.documentToken === b.documentToken &&
+        a.frameId === b.frameId
+    )
+}
+
+function fromDocument(sender: browser.Runtime.MessageSender, context: DocumentContext, token: unknown) {
+    const documentId = (sender as { documentId?: string }).documentId
+    return (
+        sender.frameId === 0 &&
+        sender.tab?.id === context.tabId &&
+        canonicalOrigin(sender.url ?? '') === context.origin &&
+        (!documentId || documentId === context.documentId) &&
+        token === context.documentToken
+    )
+}
+
+function boundedString(value: unknown, limit: number): value is string {
+    return typeof value === 'string' && value.length <= limit
+}
+
 async function route(m: any, s: browser.Runtime.MessageSender) {
     if (s.id !== browser.runtime.id) throw Error('Untrusted caller')
     const popup = s.url === browser.runtime.getURL('popup/index.html')
@@ -249,112 +282,218 @@ async function route(m: any, s: browser.Runtime.MessageSender) {
     const epoch = generation
     const nav = navigation
     const context = await documentContext()
-    if (epoch !== generation || nav !== navigation) throw Error('Document changed')
-    if (!popup) {
+    function checkSession() {
+        if (phase === 'ready' && Date.now() >= store.deadline) store.lock()
+        if (epoch !== generation || nav !== navigation || phase !== 'ready') throw Error('Session changed')
+    }
+    async function checkDocument() {
+        checkSession()
+        if (!sameDocument(context, await documentContext())) throw Error('Document changed')
+        checkSession()
+    }
+    checkSession()
+
+    if (m.type === 'passkey.list' || m.type === 'passkey.create' || m.type === 'passkey.get') {
         if (
-            m.type !== 'save' ||
-            m.documentToken !== context.documentToken ||
-            s.tab?.id !== context.tabId ||
-            canonicalOrigin(s.url!) !== context.origin
+            !activeList?.capabilities.passkeys ||
+            !sameDocument(context, activeList.context) ||
+            (popup ? !sameDocument(context, m.context) : !fromDocument(s, context, m.documentToken))
         )
-            throw Error('Invalid save')
+            throw Error('Passkeys unavailable')
+        const vault = activeList.vault
+        if (m.type === 'passkey.list' && popup) {
+            const rpId = new URL(context.origin).hostname
+            const value = await rpc('passkeyList', { context, vault, rpId })
+            await checkDocument()
+            if (!Array.isArray(value?.items) || value.items.length > 50) throw Error('Invalid passkey list')
+            return value.items.map((item: { name?: unknown }) => {
+                if (!boundedString(item?.name, 256)) throw Error('Invalid passkey name')
+                return { name: item.name }
+            })
+        }
+        if (
+            popup ||
+            m.type === 'passkey.list' ||
+            m.origin !== context.origin ||
+            !validRp(context.origin, m.rpId)
+        )
+            throw Error('Invalid passkey caller')
+        const type = m.type === 'passkey.create' ? 'create' : 'get'
+        const { rpId, requestId, requestDetailsJson } = validateCeremony({
+            type,
+            origin: context.origin,
+            rpId: m.rpId,
+            requestId: m.requestId,
+            requestDetailsJson: m.requestDetailsJson,
+        })
+        const result = await rpc(type === 'create' ? 'passkeyCreate' : 'passkeyGet', {
+            context,
+            vault,
+            rpId,
+            requestId,
+            requestDetailsJson,
+        })
+        await checkDocument()
+        if (result?.requestId !== requestId || !boundedString(result.responseJson, 40_000))
+            throw Error('Invalid passkey response')
+        return { requestId, responseJson: result.responseJson }
+    }
+
+    if (!popup) {
+        if (m.type !== 'save' || !fromDocument(s, context, m.documentToken)) throw Error('Invalid save')
         await rpc('save', { context, value: m.value })
+        await checkDocument()
         return true
     }
+
     if (m.type === 'list') {
-        const result = await rpc('list', { context, vault: m.vault })
-        if (nav !== navigation || epoch !== generation) throw Error('Document changed')
-        choices.clear()
+        const sequence = ++listSequence
+        const { vault = '', searchQuery = '', cursor = null, limit = 20, favoritesOnly = false } = m
         if (
-            !Array.isArray(result.items) ||
-            result.items.length > 500 ||
+            !boundedString(vault, 256) ||
+            !boundedString(searchQuery, 256) ||
+            (cursor !== null && (!boundedString(cursor, 1024) || !cursor)) ||
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > 50 ||
+            typeof favoritesOnly !== 'boolean'
+        )
+            throw Error('Invalid query')
+        const result = await rpc('list', { context, vault, searchQuery, cursor, limit, favoritesOnly })
+        await checkDocument()
+        if (sequence !== listSequence) throw Error('List superseded')
+        const capabilities = {
+            copySecret: result?.capabilities?.copySecret === true,
+            passkeys: result?.capabilities?.passkeys === true,
+            candidatePaging: result?.capabilities?.candidatePaging === true,
+        }
+        const nextCursor = result?.nextCursor ?? null
+        if (
+            !Array.isArray(result?.items) ||
+            result.items.length > limit ||
             !Array.isArray(result.vaults) ||
-            typeof result.vault !== 'string'
+            result.vaults.length > 100 ||
+            !boundedString(result.vault, 256) ||
+            !result.vault ||
+            (vault && result.vault !== vault) ||
+            (nextCursor !== null &&
+                (!boundedString(nextCursor, 1024) || !nextCursor || cursor === nextCursor))
         )
             throw Error('Invalid list')
+        const vaultIds = new Set<string>()
+        const vaults = result.vaults.map((v: { id: unknown; name: unknown }) => {
+            if (!boundedString(v?.id, 256) || !v.id || vaultIds.has(v.id) || !boundedString(v.name, 256))
+                throw Error('Invalid vault')
+            vaultIds.add(v.id)
+            return { id: v.id, name: v.name }
+        })
+        if (!vaultIds.has(result.vault)) throw Error('Unknown vault')
+        const selectionIds = new Set<string>()
+        const leases = new Map<string, Choice>()
         const items = result.items.map((item: Record<string, unknown>) => {
             if (
-                typeof item.handle !== 'string' ||
-                typeof item.title !== 'string' ||
-                typeof item.username !== 'string'
+                !boundedString(item?.handle, 256) ||
+                !item.handle ||
+                !boundedString(item.title, 512) ||
+                !boundedString(item.username, 512)
             )
                 throw Error('Invalid candidate')
+            const selectionId = item.selectionId
+            if (selectionId !== undefined) {
+                if (!boundedString(selectionId, 256) || !selectionId || selectionIds.has(selectionId))
+                    throw Error('Invalid candidate identity')
+                selectionIds.add(selectionId)
+            }
             const token = crypto.randomUUID()
-            choices.set(token, {
+            leases.set(token, {
                 handle: item.handle,
                 vault: result.vault,
-                documentToken: context.documentToken,
-                tabId: context.tabId,
+                context,
                 expires: Date.now() + 30000,
             })
             return {
                 handle: token,
+                selectionId,
                 title: item.title,
                 username: item.username,
                 favorite: item.favorite === true,
             }
         })
-        const vaults = result.vaults.map((v: { id: string; name: string }) => ({ id: v.id, name: v.name }))
-        return { items, vaults, vault: result.vault, context }
+        choices.clear()
+        for (const [token, lease] of leases) choices.set(token, lease)
+        activeList = { context, vault: result.vault, capabilities }
+        return { items, vaults, vault: result.vault, context, capabilities, nextCursor }
     }
+
     if (
         m.type !== 'release' ||
-        (m.action === 'fill' && m.context.formToken !== context.formToken) ||
-        m.context.documentToken !== context.documentToken ||
-        m.context.tabId !== context.tabId ||
-        m.context.origin !== context.origin
+        !sameDocument(context, m.context) ||
+        (m.action === 'fill' && m.context.formToken !== context.formToken)
     )
         throw Error('Document changed')
     const choice = choices.get(m.handle)
-    choices.delete(m.handle)
+    const fields = m.fields
+    const action = m.action
     if (
         !choice ||
         choice.vault !== m.vault ||
-        choice.tabId !== context.tabId ||
-        choice.documentToken !== context.documentToken ||
+        !sameDocument(choice.context, context) ||
         choice.expires <= Date.now()
     )
         throw Error('Selection expired')
-    const fields: string[] = m.fields
     if (
         !Array.isArray(fields) ||
         !fields.length ||
-        fields.some((f) => !['username', 'password', 'totp'].includes(f))
+        new Set(fields).size !== fields.length ||
+        fields.some((f) => !['username', 'password', 'totp'].includes(f)) ||
+        !['copy', 'fill', 'display'].includes(action) ||
+        (action === 'copy' && (fields.length !== 1 || fields[0] !== 'password')) ||
+        (action === 'display' && (fields.length !== 1 || fields[0] !== 'totp'))
     )
         throw Error('Invalid selection')
-    if (!['copy', 'fill', 'display'].includes(m.action)) throw Error('Invalid operation')
+    if (action === 'copy' && !activeList?.capabilities.copySecret) throw Error('Native copy unavailable')
+    choices.delete(m.handle)
+    const args = { context, handle: choice.handle, vault: choice.vault }
+    if (action === 'copy') {
+        const value = await rpc('copySecret', args)
+        await checkDocument()
+        if (
+            value?.copied !== true ||
+            !Number.isSafeInteger(value.clearAfterSeconds) ||
+            value.clearAfterSeconds <= 0
+        )
+            throw Error('Native copy failed')
+        return { copied: true, clearAfterSeconds: value.clearAfterSeconds } satisfies CopySecretResult
+    }
     const send = (type: string, extra = {}) =>
         browser.tabs.sendMessage(
             context.tabId,
             { type, documentToken: context.documentToken, formToken: context.formToken, ...extra },
             { frameId: 0 },
         )
-    if (m.action === 'fill' && (fields.some((f) => !context.fields.includes(f)) || !(await send('select'))))
-        throw Error('Focus a matching field')
-    const values = await rpc('fill', {
-        context,
-        fields,
-        handle: choice.handle,
-        action: m.action,
-        vault: m.vault,
-    })
-    const after = await documentContext()
-    if (phase === 'ready' && Date.now() >= store.deadline) store.lock()
-    if (
-        nav !== navigation ||
-        after.documentToken !== context.documentToken ||
-        after.tabId !== context.tabId ||
-        after.origin !== context.origin ||
-        epoch !== generation ||
-        phase !== 'ready'
-    )
-        throw Error('Session changed')
-    const selected = Object.fromEntries(fields.map((f) => [f, values[f]]))
-    if (m.action === 'fill') {
-        if (!(await send('fill', { values: selected, fields, origin: context.origin })))
-            throw Error('Document changed')
+    if (action === 'fill') {
+        if (fields.some((f) => !context.fields.includes(f)) || !(await send('select')))
+            throw Error('Focus a matching field')
+        checkSession()
+    }
+    const values = await rpc('fill', { ...args, fields, action })
+    await checkDocument()
+    if (action === 'fill') {
+        const selected = Object.fromEntries(fields.map((f) => [f, values[f]]))
+        if (
+            !Object.values(selected).some((value) => typeof value === 'string' && value.length) ||
+            !(await send('fill', { values: selected, fields, origin: context.origin }))
+        )
+            throw Error('Fill unavailable')
         return true
     }
-    return { ...selected, expiresAt: values.expiresAt }
+    if (
+        typeof values?.totp !== 'string' ||
+        !/^\d{6,8}$/.test(values.totp) ||
+        !Number.isSafeInteger(values.expiresAt) ||
+        values.expiresAt <= Date.now()
+    )
+        throw Error('Code unavailable')
+    return { totp: values.totp, expiresAt: values.expiresAt }
 }
 browser.runtime.onMessage.addListener((m: any, s: browser.Runtime.MessageSender) => route(m, s))

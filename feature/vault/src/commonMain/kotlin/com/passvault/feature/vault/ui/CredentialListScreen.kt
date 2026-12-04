@@ -51,13 +51,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
+import com.passvault.core.domain.model.CredentialType
 import com.passvault.feature.vault.presentation.VaultViewModel
+import com.passvault.feature.vault.presentation.itemKind
 import com.passvault.feature.vault.ui.components.CredentialCard
 import com.passvault.feature.vault.ui.components.badgeType
 import com.passvault.feature.vault.ui.components.CredentialRow
@@ -74,6 +77,9 @@ fun CredentialListScreen(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier = Modifier,
     detail: (@Composable () -> Unit)? = null,
+    initialRailWidth: Dp = 240.dp,
+    initialItemsWidth: Dp = 340.dp,
+    onSplitWidthsChanged: (Dp, Dp) -> Unit = { _, _ -> },
 ) {
     AdaptiveVaultWorkspace(
         rail = { VaultRail(state, onEvent) },
@@ -86,6 +92,9 @@ fun CredentialListScreen(
         mobile = { CompactCredentialList(state, onEvent) },
         inspecting = detail != null,
         modifier = modifier,
+        initialRailWidth = initialRailWidth,
+        initialItemsWidth = initialItemsWidth,
+        onSplitWidthsChanged = onSplitWidthsChanged,
     )
 
     if (state.showNewFolderDialog) {
@@ -194,10 +203,45 @@ private fun CompactCredentialList(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = modifier.testTag("vault.row").fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(ComponentSpacing.listItemSpacing),
+    ) {
+        item {
+            CompactListHeader(state, onEvent)
+        }
+        when {
+            state.isLoading -> item { CredentialListLoading(Modifier.fillParentMaxSize()) }
+            state.isEmpty -> item {
+                EmptyState(
+                    hasCredentials = state.hasCredentials,
+                    onAddClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
+                    onClearFilters = { clearCredentialFilters(onEvent) },
+                    modifier = Modifier.fillParentMaxSize(),
+                )
+            }
+            else -> items(items = state.filteredCredentials, key = { it.id.value }) { credential ->
+                CredentialCard(
+                    credential = credential,
+                    onClick = { onEvent(VaultViewModel.VaultEvent.OnCredentialClick(credential.id)) },
+                    onFavoriteClick = {
+                        onEvent(VaultViewModel.VaultEvent.OnCredentialFavoriteClick(credential.id))
+                    },
+                    modifier = Modifier.testTag("vault.row.${credential.id.value}").fillMaxWidth()
+                        .padding(horizontal = ComponentSpacing.screenHorizontal),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactListHeader(state: VaultViewModel.VaultState, onEvent: (VaultViewModel.VaultEvent) -> Unit) {
+    Column {
         LocalVaultCatalogControls.current?.invoke()
         CompactListControls(state, onEvent)
-        if (state.category != null) CategorySelector(state, onEvent)
+        CategorySelector(state, onEvent)
         CompactFolderFilters(state, onEvent)
         CredentialTagFilters(
             state = state,
@@ -207,7 +251,6 @@ private fun CompactCredentialList(
                 vertical = Spacing.sm,
             ),
         )
-        CompactCredentialCollection(state, onEvent)
     }
 }
 
@@ -236,43 +279,45 @@ private fun CompactFolderFilters(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
-    LazyRow(
-        modifier = Modifier.testTag("vault.folder.row"),
-        contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        item {
-            FolderFilterChip(
-                modifier = Modifier.testTag("vault.folder.all"),
-                label = stringResource(Res.string.ui_all_folders),
-                selected = state.selectedFolderId == null,
-                onClick = { onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null)) },
-            )
-        }
-        items(state.folders, key = { it.id.value }) { folder ->
-            FolderFilterChip(
-                modifier = Modifier.testTag("vault.folder.row.${folder.id.value}"),
-                label = folder.name,
-                selected = state.selectedFolderId == folder.id,
-                onClick = {
-                    onEvent(VaultViewModel.VaultEvent.OnFolderSelected(folder.id.value))
-                },
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        LazyRow(
+            modifier = Modifier.testTag("vault.folder.row"),
+            contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            item {
+                FolderFilterChip(
+                    modifier = Modifier.testTag("vault.folder.all"),
+                    label = stringResource(Res.string.ui_all_folders),
+                    selected = state.selectedFolderId == null,
+                    onClick = { onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null)) },
+                )
+            }
+            items(state.folders, key = { it.id.value }) { folder ->
+                FolderFilterChip(
+                    modifier = Modifier.testTag("vault.folder.row.${folder.id.value}"),
+                    label = folder.name,
+                    selected = state.selectedFolderId == folder.id,
+                    onClick = {
+                        onEvent(VaultViewModel.VaultEvent.OnFolderSelected(folder.id.value))
+                    },
+                )
+            }
+            item {
+                AssistChip(
+                    modifier = Modifier.testTag("vault.folder.add"),
+                    onClick = { onEvent(VaultViewModel.VaultEvent.OnNewFolderClick) },
+                    label = { Text(stringResource(Res.string.ui_new_folder)) },
+                )
+            }
         }
         val selectedFolderId = state.selectedFolderId
         if (selectedFolderId != null && state.folders.any { it.id == selectedFolderId }) {
-            item(key = "delete-folder-${selectedFolderId.value}") {
+            Row(modifier = Modifier.padding(horizontal = ComponentSpacing.screenHorizontal)) {
                 SelectedFolderDeleteChip {
                     onEvent(VaultViewModel.VaultEvent.OnDeleteFolderClick(selectedFolderId))
                 }
             }
-        }
-        item {
-            AssistChip(
-                modifier = Modifier.testTag("vault.folder.add"),
-                onClick = { onEvent(VaultViewModel.VaultEvent.OnNewFolderClick) },
-                label = { Text(stringResource(Res.string.ui_new_folder)) },
-            )
         }
     }
 }
@@ -310,55 +355,6 @@ private fun CredentialTagFilters(
             onTagSelected = { onEvent(VaultViewModel.VaultEvent.OnTagSelected(it?.value)) },
             modifier = modifier,
         )
-    }
-}
-
-@Composable
-private fun CompactCredentialCollection(
-    state: VaultViewModel.VaultState,
-    onEvent: (VaultViewModel.VaultEvent) -> Unit,
-) {
-    when {
-        state.isLoading -> CredentialListLoading(Modifier.fillMaxSize())
-        state.isEmpty -> EmptyState(
-            hasCredentials = state.hasCredentials,
-            onAddClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
-            onClearFilters = { clearCredentialFilters(onEvent) },
-            modifier = Modifier.fillMaxSize(),
-        )
-        else -> CompactCredentialRows(state, onEvent)
-    }
-}
-
-@Composable
-private fun CompactCredentialRows(
-    state: VaultViewModel.VaultState,
-    onEvent: (VaultViewModel.VaultEvent) -> Unit,
-) {
-    LazyColumn(
-        modifier = Modifier.testTag("vault.row").fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = ComponentSpacing.screenHorizontal,
-            top = Spacing.smMd,
-            end = ComponentSpacing.screenHorizontal,
-            bottom = 112.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(ComponentSpacing.listItemSpacing),
-    ) {
-        items(items = state.filteredCredentials, key = { it.id.value }) { credential ->
-            CredentialCard(
-                credential = credential,
-                onClick = {
-                    onEvent(VaultViewModel.VaultEvent.OnCredentialClick(credential.id))
-                },
-                onFavoriteClick = {
-                    onEvent(
-                        VaultViewModel.VaultEvent.OnCredentialFavoriteClick(credential.id),
-                    )
-                },
-                modifier = Modifier.testTag("vault.row.${credential.id.value}").fillMaxWidth(),
-            )
-        }
     }
 }
 
@@ -409,25 +405,57 @@ private fun VaultRail(
 
 @Composable
 private fun CategorySelector(state: VaultViewModel.VaultState, onEvent: (VaultViewModel.VaultEvent) -> Unit) {
-    val types = remember(state.credentials) { state.credentials.map { it.type }.distinctBy { it.badgeType() } }
+    val types = remember(state.credentials, state.typedItemMetadata) {
+        state.credentials.map { credential ->
+            val kind = when (credential.type) {
+                is CredentialType.Custom, CredentialType.PaymentCard ->
+                    credential.itemKind(state.typedItemMetadata[credential.id])
+                else -> null
+            }
+            credential.type to kind
+        }.distinct()
+    }
     if (types.isEmpty() && state.category == null) return
     var expanded by remember { mutableStateOf(false) }
-    val all = stringResource(Res.string.workspace_all_types)
     Box(Modifier.padding(horizontal = Spacing.lg)) {
         OutlinedButton(onClick = { expanded = true }) {
-            Text(state.category?.let { stringResource(it.badgeType().label) } ?: all)
+            Text(categoryLabel(state.category, state.typedItemKind))
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            (listOf(null) + types).forEach { type ->
+            (listOf(null to null) + types).forEach { (type, kind) ->
                 DropdownMenuItem(
-                    text = { Text(type?.let { stringResource(it.badgeType().label) } ?: all) },
+                    text = { Text(categoryLabel(type, kind)) },
                     onClick = {
                         expanded = false
-                        onEvent(VaultViewModel.VaultEvent.CategorySelected(type))
+                        onEvent(VaultViewModel.VaultEvent.CategorySelected(type, kind))
                     },
                 )
             }
         }
+    }
+}
+
+private val categoryLabels = mapOf(
+    "CREDIT_CARD" to Res.string.item_credit,
+    "DEBIT_CARD" to Res.string.item_debit,
+    "PASSPORT" to Res.string.vault_type_passport,
+    "SSH_KEY" to Res.string.vault_type_ssh_key,
+    "DRIVERS_LICENSE" to Res.string.vault_type_drivers_license,
+    "DATABASE_CREDENTIAL" to Res.string.vault_type_database,
+    "SERVER_CREDENTIAL" to Res.string.vault_type_server,
+    "BANK_ACCOUNT" to Res.string.vault_type_bank_account,
+    "ENCRYPTED_FILE" to Res.string.item_file,
+    "CERTIFICATE" to Res.string.item_certificate,
+    "CUSTOM_TEMPLATE" to Res.string.vault_type_custom_template,
+)
+
+@Composable
+private fun categoryLabel(type: CredentialType?, kind: String?): String {
+    categoryLabels[kind]?.let { return stringResource(it) }
+    return when (type) {
+        is CredentialType.Custom -> type.id
+        null -> stringResource(Res.string.workspace_all_types)
+        else -> stringResource(type.badgeType().label)
     }
 }
 
@@ -629,15 +657,7 @@ private fun SortSelector(
         OutlinedButton(onClick = { expanded = true }) {
             Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                when (sortOrder) {
-                    VaultViewModel.SortOrder.NAME_ASC -> stringResource(Res.string.ui_name_a_z)
-                    VaultViewModel.SortOrder.NAME_DESC -> stringResource(Res.string.ui_name_z_a)
-                    VaultViewModel.SortOrder.LAST_USED ->
-                        stringResource(Res.string.ui_recently_used)
-                    VaultViewModel.SortOrder.CREATED -> stringResource(Res.string.ui_newest_first)
-                },
-            )
+            Text(stringResource(sortOrder.label()))
         }
         DropdownMenu(
             expanded = expanded,
@@ -645,20 +665,7 @@ private fun SortSelector(
         ) {
             VaultViewModel.SortOrder.entries.forEach { option ->
                 DropdownMenuItem(
-                    text = {
-                        Text(
-                            when (option) {
-                                VaultViewModel.SortOrder.NAME_ASC ->
-                                    stringResource(Res.string.ui_name_a_z)
-                                VaultViewModel.SortOrder.NAME_DESC ->
-                                    stringResource(Res.string.ui_name_z_a)
-                                VaultViewModel.SortOrder.LAST_USED ->
-                                    stringResource(Res.string.ui_recently_used)
-                                VaultViewModel.SortOrder.CREATED ->
-                                    stringResource(Res.string.ui_newest_first)
-                            },
-                        )
-                    },
+                    text = { Text(stringResource(option.label())) },
                     onClick = {
                         expanded = false
                         onSortChanged(option)
@@ -677,4 +684,13 @@ private fun SortSelector(
             }
         }
     }
+}
+
+
+private fun VaultViewModel.SortOrder.label() = when (this) {
+    VaultViewModel.SortOrder.NAME_ASC -> Res.string.ui_name_a_z
+    VaultViewModel.SortOrder.NAME_DESC -> Res.string.ui_name_z_a
+    VaultViewModel.SortOrder.LAST_USED -> Res.string.ui_recently_used
+    VaultViewModel.SortOrder.CREATED -> Res.string.ui_newest_first
+    VaultViewModel.SortOrder.LAST_MODIFIED -> Res.string.vault_sort_last_modified
 }

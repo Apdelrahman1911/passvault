@@ -5,6 +5,8 @@ import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.UiText
 import com.passvault.core.domain.model.CredentialId
+import com.passvault.core.domain.model.CredentialSummary
+import com.passvault.core.domain.model.CredentialType
 import com.passvault.core.domain.model.FolderId
 import com.passvault.core.domain.model.PasswordHealth
 import com.passvault.core.domain.model.PasswordScore
@@ -35,6 +37,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class VaultViewModelTest {
@@ -110,6 +114,7 @@ class VaultViewModelTest {
         val viewModel = createLoadedViewModel()
 
         viewModel.onEvent(VaultViewModel.VaultEvent.OnSearchQueryChanged("LOVELACE"))
+        runCurrent()
 
         assertEquals(listOf(CredentialId("mail")), viewModel.state.value.filteredCredentials.map { it.id })
     }
@@ -122,11 +127,13 @@ class VaultViewModelTest {
         viewModel.onEvent(
             VaultViewModel.VaultEvent.OnSearchQueryChanged("🔐".repeat(1_000)),
         )
+        runCurrent()
         assertEquals(256, viewModel.state.value.searchQuery.codePointLength())
         assertEquals("🔐".repeat(256), viewModel.state.value.searchQuery)
         assertTrue(viewModel.state.value.filteredCredentials.isEmpty())
 
         viewModel.onEvent(VaultViewModel.VaultEvent.OnSearchDismiss)
+        runCurrent()
         assertEquals("", viewModel.state.value.searchQuery)
         assertEquals(1, viewModel.state.value.filteredCredentials.size)
     }
@@ -140,10 +147,12 @@ class VaultViewModelTest {
         val viewModel = createLoadedViewModel()
 
         viewModel.onEvent(VaultViewModel.VaultEvent.OnFolderSelected("folder"))
+        runCurrent()
         assertEquals(FolderId("folder"), viewModel.state.value.selectedFolderId)
         assertEquals(listOf(CredentialId("work")), viewModel.state.value.filteredCredentials.map { it.id })
 
         viewModel.onEvent(VaultViewModel.VaultEvent.OnTagSelected("tag"))
+        runCurrent()
         assertNull(viewModel.state.value.selectedFolderId)
         assertEquals(TagId("tag"), viewModel.state.value.selectedTagId)
         assertEquals(listOf(CredentialId("work")), viewModel.state.value.filteredCredentials.map { it.id })
@@ -190,11 +199,13 @@ class VaultViewModelTest {
         viewModel.onEvent(
             VaultViewModel.VaultEvent.OnFilterChanged(VaultViewModel.CredentialFilter.FAVORITES),
         )
+        runCurrent()
         assertEquals(listOf(favorite.id), viewModel.state.value.filteredCredentials.map { it.id })
 
         viewModel.onEvent(
             VaultViewModel.VaultEvent.OnFilterChanged(VaultViewModel.CredentialFilter.WEAK_PASSWORDS),
         )
+        runCurrent()
         assertEquals(listOf(weak.id), viewModel.state.value.filteredCredentials.map { it.id })
     }
 
@@ -209,13 +220,60 @@ class VaultViewModelTest {
         viewModel.onEvent(
             VaultViewModel.VaultEvent.OnSortChanged(VaultViewModel.SortOrder.NAME_ASC),
         )
+        runCurrent()
         assertEquals(listOf("alpha", "Zulu"), viewModel.state.value.filteredCredentials.map { it.title })
 
         viewModel.onEvent(
             VaultViewModel.VaultEvent.OnSortChanged(VaultViewModel.SortOrder.NAME_DESC),
         )
+        runCurrent()
         assertEquals(listOf("Zulu", "alpha"), viewModel.state.value.filteredCredentials.map { it.title })
     }
+
+    @Test
+    fun `category and expiry distinguish typed items from old passwords`() = runTest(dispatcher) {
+        val passport = typedSummary("passport", "PASSPORT", updated = 100, expires = 150)
+        val ssh = typedSummary("ssh", "SSH_KEY", updated = 180, expires = 500)
+        val now = object : Clock {
+            override fun now() = Instant.fromEpochMilliseconds(200)
+        }
+        val viewModel = VaultViewModel(
+            credentialRepository, folderRepository, tagRepository,
+            filterDispatcher = dispatcher, typedItems = { listOf(passport, ssh) }, clock = now,
+        )
+        runCurrent()
+        viewModel.onEvent(VaultViewModel.VaultEvent.CategorySelected(ssh.summary.type, ssh.typedItemKind))
+        runCurrent()
+        assertEquals(listOf(ssh.summary), viewModel.state.value.filteredCredentials)
+
+        viewModel.onEvent(VaultViewModel.VaultEvent.CategorySelected(null))
+        viewModel.onEvent(VaultViewModel.VaultEvent.OnFilterChanged(VaultViewModel.CredentialFilter.EXPIRED))
+        runCurrent()
+        assertEquals(listOf(passport.summary), viewModel.state.value.filteredCredentials)
+
+        viewModel.onEvent(VaultViewModel.VaultEvent.OnFilterChanged(VaultViewModel.CredentialFilter.ALL))
+        viewModel.onEvent(VaultViewModel.VaultEvent.OnSortChanged(VaultViewModel.SortOrder.LAST_MODIFIED))
+        runCurrent()
+        assertEquals(listOf(ssh.summary, passport.summary), viewModel.state.value.filteredCredentials)
+    }
+
+    private fun typedSummary(id: String, kind: String, updated: Long, expires: Long) = VaultTypedSummary(
+        CredentialSummary.Decrypted(
+            id = CredentialId(id),
+            type = CredentialType.Custom(kind),
+            title = id,
+            displayUsername = null,
+            isFavorite = false,
+            folderId = null,
+            tagIds = emptySet(),
+            passwordHealth = PasswordHealth.UNKNOWN,
+            lastUsedAt = null,
+            createdAt = Instant.fromEpochMilliseconds(0),
+            updatedAt = Instant.fromEpochMilliseconds(updated),
+        ),
+        typedItemKind = kind,
+        expiresAtEpochMs = expires,
+    )
 
     @Test
     fun `new folder validates blank and duplicate names`() = runTest(dispatcher) {
@@ -332,7 +390,9 @@ class VaultViewModelTest {
         val credential = TestData.credential(id = "one", isFavorite = false)
         credentialRepository.setupCredentials(credential)
         val reorderingRepository = ReorderingFavoriteRepository(credentialRepository)
-        val viewModel = VaultViewModel(reorderingRepository, folderRepository, tagRepository)
+        val viewModel = VaultViewModel(
+            reorderingRepository, folderRepository, tagRepository, filterDispatcher = dispatcher,
+        )
         runCurrent()
 
         viewModel.onEvent(VaultViewModel.VaultEvent.OnCredentialFavoriteClick(credential.id))
@@ -404,7 +464,7 @@ class VaultViewModelTest {
     }
 
     private fun createViewModel(): VaultViewModel =
-        VaultViewModel(credentialRepository, folderRepository, tagRepository)
+        VaultViewModel(credentialRepository, folderRepository, tagRepository, filterDispatcher = dispatcher)
 
     private fun createLoadedViewModel(): VaultViewModel {
         val viewModel = createViewModel()

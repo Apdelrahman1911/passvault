@@ -1,12 +1,14 @@
-"""Drive only the packaged UI. All observations and synthetic values stay in memory."""
+"""Drive the packaged UI with disposable synthetic data."""
+import binascii
 import os
 import secrets
 import time
 import uuid
 
+from e2e.check_result import SCREENS
 from e2e.launch import launch_session_app
 from e2e.ready import focus_desktop_window, wait_for_welcome
-from e2e.selectors import labels, resolve
+from e2e.selectors import labels, resolve, role_matches
 
 
 class UI:
@@ -19,7 +21,17 @@ class UI:
         self._ios_scope = None
 
     def cmd(self, command, **params):
-        reply = self.client.command(command, params, uuid.uuid4().hex)
+        from agent import ClientError
+        for attempt in range(4):
+            try:
+                reply = self.client.command(command, params, uuid.uuid4().hex)
+                break
+            except ClientError as error:
+                if error.code == "driver_not_ready" and attempt < 3:
+                    self.diag.append(f"retry={command} code={error.code}")
+                    time.sleep(1.0)
+                    continue
+                raise
         if not reply["ok"]:
             err = reply.get("error") or {}
             code = err.get("code") or "unknown"
@@ -105,7 +117,10 @@ class UI:
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
-                top_bar_keys = {"action_save", "action_back", "ui_go_back", "ui_edit_credential"}
+                top_bar_keys = {
+                    "action_save", "action_back", "ui_go_back", "ui_edit_credential",
+                    "ui_lock_vault", "ui_title", "ui_password", "ui_passphrase", "ui_new", "action_copy",
+                }
                 if not (os.environ["PV_ROW"] in ("android", "ios") and key in top_bar_keys):
                     try:
                         self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
@@ -113,26 +128,41 @@ class UI:
                         if error.code not in {"element_not_found", "target_not_found", "unsupported_command",
                                               "condition_timeout", "scroll_container_not_found"}:
                             raise
-                if os.environ["PV_ROW"] in ("android", "ios"):
+                node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                if node and (enabled is None or node.get("enabled") is enabled):
+                    return node
+                directions = (
+                    ("up",) * 5 + ("down",) * 3
+                    if key in top_bar_keys
+                    else ("down",) * 6 + ("up",) * 6
+                )
+                for direction in directions:
+                    did_scroll = False
+                    try:
+                        self.cmd("element.scroll", direction=direction, distance=0.45)
+                        did_scroll = True
+                    except ClientError as error:
+                        if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
+                            raise
+                    if os.environ["PV_ROW"] not in ("android", "ios") and not did_scroll:
+                        try:
+                            vp = self.last_snapshot.get("viewport") or {}
+                            cx = int((vp.get("width") or 800) // 2)
+                            cy = int((vp.get("height") or 600) // 2)
+                            self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600 if direction == "down" else 600)
+                            did_scroll = True
+                        except ClientError:
+                            try:
+                                self.cmd("keyboard.press", keys=["pagedown" if direction == "down" else "pageup"])
+                                did_scroll = True
+                            except ClientError:
+                                pass
+                    if not did_scroll:
+                        continue
+                    time.sleep(0.2)
                     node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
-                    directions = (
-                        ("up", "up", "up", "up", "down", "down")
-                        if key in top_bar_keys
-                        else ("down", "down", "up", "up", "up")
-                    )
-                    for direction in directions:
-                        try:
-                            self.cmd("element.scroll", direction=direction, distance=0.65)
-                        except ClientError as error:
-                            if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
-                                raise
-                            continue
-                        time.sleep(0.2)
-                        node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
-                        if node and (enabled is None or node.get("enabled") is enabled):
-                            return node
                 scrolled = True
             time.sleep(0.25)
         from collections import Counter
@@ -151,10 +181,20 @@ class UI:
             for tid in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id") or "")
             if tid in known_tags
         })
+        reverse_labels = {v: k for k, v in labels(self.language).items() if v}
+        seen_keys = sorted({
+            reverse_labels[part.strip()]
+            for n in self.last_nodes
+            for raw in (n.get("name"), n.get("label"), n.get("text"))
+            if isinstance(raw, str)
+            for line in raw.splitlines()
+            for part in line.split(",")
+            if part.strip() in reverse_labels
+        })
         self.diag.append(
             f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
             f"match={match_state} roles={dict(roles.most_common(8))} "
-            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]}"
+            f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]} keys={seen_keys[:14]}"
         )
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
@@ -191,27 +231,125 @@ class UI:
                         if cur_bounds and cur_bounds == prev_bounds:
                             break
                         prev_bounds = cur_bounds
-                bounds = node.get("bounds") or {}
-                vp = self.last_snapshot.get("viewport") or {}
-                vp_h = vp.get("height") or 0
-                if bounds and ((bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8)):
+                dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "action_settings"}
+                top_bar_keys = {
+                    "action_back", "ui_go_back", "ui_close_search", "ui_search_credentials",
+                    "ui_lock_vault", "ui_edit_credential", "ui_delete_credential", "action_save",
+                }
+                for _ in range(3):
+                    if key in dock_keys:
+                        break
+                    bounds = node.get("bounds") or {}
+                    vp = self.last_snapshot.get("viewport") or {}
+                    d_top = desktop_dock_top(self)
+                    vp_h = vp.get("height") or (d_top + 84 if d_top else 0)
+                    vp_w = vp.get("width") or 320
+                    h = bounds.get("height") or 0
+                    y = bounds.get("y", 0)
+                    if key in top_bar_keys:
+                        if not (os.environ["PV_ROW"] == "ios" and key in ("ui_go_back", "action_back") and bounds and y < 64):
+                            break
+                        top_clipped = True
+                        bottom_clipped = False
+                    else:
+                        bottom_limit = min(int(vp_h * 0.80), d_top - 12) if (vp_h and d_top) else int(vp_h * 0.80)
+                        top_clipped = bool(bounds and vp_h and y < vp_h * 0.25 and h < 24)
+                        bottom_clipped = bool(bounds and vp_h and (y + h > bottom_limit or (y > vp_h * 0.65 and h < 24)))
+                        if not (top_clipped or bottom_clipped):
+                            break
+                    direction = "up" if top_clipped else "down"
+                    moved = False
                     try:
-                        self.cmd("element.scroll", direction="down", distance=0.45)
+                        self.cmd("element.scroll", direction=direction, distance=0.4)
                         time.sleep(0.3)
                         node = self.wait(key, **opts)
+                        new_y = (node.get("bounds") or {}).get("y", y)
+                        moved = abs(new_y - y) >= 16
                     except ClientError as error:
                         if error.code not in {"unsupported_command", "scroll_container_not_found", "element_not_found"}:
                             raise
+                    if not moved and vp_h:
+                        mid_x = int(vp_w // 2)
+                        from_y, to_y = (int(vp_h * 0.28), int(vp_h * 0.65)) if direction == "up" else (int(vp_h * 0.62), int(vp_h * 0.22))
+                        try:
+                            self.cmd("pointer.drag", from_x=mid_x, from_y=from_y, to_x=mid_x, to_y=to_y, duration_ms=250)
+                            time.sleep(0.3)
+                            node = self.wait(key, **opts)
+                        except ClientError:
+                            break
+            dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "action_settings"}
+            if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
+                bounds = node.get("bounds") or {}
+                dock_top = desktop_dock_top(self)
+                if bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12:
+                    for _ in range(2):
+                        try:
+                            self.cmd("element.scroll", direction="down", distance=0.4)
+                        except ClientError:
+                            try:
+                                vp = self.last_snapshot.get("viewport") or {}
+                                cx = int((vp.get("width") or 800) // 2)
+                                cy = int((vp.get("height") or dock_top) // 2)
+                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
+                            except ClientError:
+                                break
+                        time.sleep(0.25)
+                        node = self.wait(key, **opts)
+                        bounds = node.get("bounds") or {}
+                        dock_top = desktop_dock_top(self)
+                        if not (bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12):
+                            break
             try:
+                bounds = node.get("bounds") or {}
+                dock_top = desktop_dock_top(self)
+                overlaps_dock = bool(
+                    key not in dock_keys and dock_top and bounds
+                    and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12
+                )
+                if overlaps_dock and os.environ["PV_ROW"] in ("android", "ios"):
+                    if (bounds.get("width") or 0) > 0 and bounds.get("y", 0) < dock_top - 8:
+                        self.cmd(
+                            "pointer.click",
+                            x=int(bounds["x"] + bounds["width"] // 2),
+                            y=int(min(bounds["y"] + max(8, (bounds.get("height") or 16) // 4), dock_top - 12)),
+                        )
+                        return
+                if (attempt > 0 or overlaps_dock) and os.environ["PV_ROW"] not in ("android", "ios", "linux"):
+                    if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                        click_x = int(bounds["x"] + (min(60, bounds["width"] // 4) if bounds["width"] > 260 else bounds["width"] // 2))
+                        self.cmd(
+                            "pointer.click",
+                            x=click_x,
+                            y=int(bounds["y"] + bounds["height"] // 2),
+                        )
+                        return
                 self.cmd("element.click", **self.target(node))
                 return
             except ClientError as error:
+                if error.code.endswith("outcome_unknown"):
+                    time.sleep(0.6)
+                    still_there = resolve(
+                        self.nodes(), key, self.language, opts.get("role"),
+                        opts.get("literal", False), opts.get("substitution"), unique=False,
+                    )
+                    if not still_there or (opts.get("enabled") is True and still_there.get("enabled") is False):
+                        return
+                    if attempt < 2:
+                        continue
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
                     if os.environ["PV_ROW"] in ("android", "ios"):
                         try:
-                            self.cmd("element.scroll", direction="down", distance=0.45)
+                            self.cmd("element.scroll", direction="down", distance=0.35)
                         except ClientError:
                             pass
+                    else:
+                        bounds = node.get("bounds") or {}
+                        vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
+                        if bounds and vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.8:
+                            try:
+                                self.cmd("element.scroll", direction="down", distance=0.35)
+                            except ClientError:
+                                pass
                     time.sleep(0.25)
                     continue
                 raise
@@ -219,15 +357,17 @@ class UI:
     def fill(self, key, value):
         from agent import ClientError
         row = os.environ["PV_ROW"]
-        for attempt in range(3):
+        attempts = 4 if row == "ios" else 3
+        for attempt in range(attempts):
             field = self.wait(key, "textbox", enabled=True)
             if row in ("android", "ios"):
                 bounds = field.get("bounds") or {}
                 vp = self.last_snapshot.get("viewport") or {}
                 vp_h = vp.get("height") or 0
                 if bounds and ((bounds.get("height") or 0) < 48 or (vp_h and bounds.get("y", 0) + bounds.get("height", 0) > vp_h * 0.78)):
+                    direction = "up" if (vp_h and bounds.get("y", 0) < vp_h * 0.35 and (bounds.get("height") or 0) < 48) else "down"
                     try:
-                        self.cmd("element.scroll", direction="down", distance=0.45)
+                        self.cmd("element.scroll", direction=direction, distance=0.25)
                         time.sleep(0.3)
                         field = self.wait(key, "textbox", enabled=True)
                     except ClientError as error:
@@ -236,10 +376,53 @@ class UI:
             target = self.target(field)
             try:
                 if row == "ios":
-                    # Native AXe typing appends. text.clear handles Compose refusing Select All.
-                    self.cmd("text.clear", **target)
-                    field = self.wait(key, "textbox", enabled=True)
-                    self.cmd("text.insert", **self.target(field), text=value, method="native")
+                    from e2e.selectors import PASSWORD_KEYS
+                    if attempt == 0:
+                        # Native AXe typing appends. text.clear handles Compose refusing Select All.
+                        self.cmd("text.clear", **target)
+                        field = self.wait(key, "textbox", enabled=True)
+                        self.cmd("text.insert", **self.target(field), text=value, method="native")
+                    elif attempt == 1:
+                        # Fallback for Compose modal dialogs (e.g. AlertDialog) where a second focus
+                        # tap or AXe HID read-back fails: focus once, wait for dialog/keyboard shift,
+                        # and paste atomically via simulator clipboard.
+                        b = field.get("bounds") or {}
+                        if (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+                            self.cmd(
+                                "pointer.click",
+                                x=int(b["x"] + max(16, min(48, b["width"] // 4))),
+                                y=int(b["y"] + b["height"] // 2),
+                            )
+                        else:
+                            self.cmd("element.click", **target)
+                        time.sleep(0.5)
+                        self.cmd("text.insert", text=value, method="clipboard", replace=True)
+                        time.sleep(0.35)
+                        if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
+                            self.cmd("clipboard.set", text="")
+                        else:
+                            after = resolve(self.nodes(), key, self.language, "textbox")
+                            observed = (after.get("value") or after.get("text") or "") if after else ""
+                            self.diag.append(
+                                f"ios_fill_clip={key} matched={value in observed} "
+                                f"obs_len={len(observed)} exp_len={len(value)}"
+                            )
+                            if value not in observed and attempt < attempts - 1:
+                                continue
+                    else:
+                        self.cmd("element.click", **target)
+                        time.sleep(0.5)
+                        self.cmd("text.insert", text=value, method="native", verify_text=False)
+                        time.sleep(0.35)
+                        if key not in PASSWORD_KEYS and (field.get("properties") or {}).get("password") is not True:
+                            after = resolve(self.nodes(), key, self.language, "textbox")
+                            observed = (after.get("value") or after.get("text") or "") if after else ""
+                            self.diag.append(
+                                f"ios_fill_unscoped={key} matched={value in observed} "
+                                f"obs_len={len(observed)} exp_len={len(value)}"
+                            )
+                            if value not in observed and attempt < attempts - 1:
+                                continue
                     self.dismiss_mobile_keyboard()
                 elif row == "android":
                     if attempt == 0:
@@ -319,32 +502,49 @@ class UI:
                     time.sleep(0.05)
                     self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
-                    is_password = (field.get("properties") or {}).get("password") is True
-                    if is_password:
+                    from e2e.selectors import PASSWORD_KEYS
+                    if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
                         self.cmd("clipboard.set", text="")
-                    else:
-                        from e2e.selectors import PASSWORD_KEYS
-                        if key not in PASSWORD_KEYS and attempt < 2:
-                            after = resolve(self.nodes(), key, self.language, "textbox")
-                            observed = (after.get("value") or after.get("text") or "") if after else ""
-                            if value not in observed:
-                                time.sleep(0.2)
-                                continue
+                    elif attempt < 2:
+                        after = resolve(self.nodes(), key, self.language, "textbox")
+                        observed = (after.get("value") or after.get("text") or "") if after else ""
+                        if value not in observed:
+                            time.sleep(0.2)
+                            continue
                 return
             except ClientError as error:
-                if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
+                if (
+                    error.code in {"stale_snapshot", "element_not_actionable", "text_mismatch"}
+                    or row == "windows"
+                ) and attempt < attempts - 1:
                     if row in ("android", "ios"):
+                        if error.code == "text_mismatch":
+                            details = getattr(error, "details", None) or {}
+                            self.diag.append(
+                                f"ios_fill_err={key} attempt={attempt} reason={details.get('reason')} "
+                                f"bounds={field.get('bounds')} vp={self.last_snapshot.get('viewport')}"
+                            )
+                            time.sleep(0.4)
+                            continue
                         try:
                             self.dismiss_mobile_keyboard()
                         except ClientError:
                             pass
                         b = field.get("bounds") or {}
                         vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 0
-                        if not b or not vp_h or (b.get("y", 0) + b.get("height", 0) > vp_h * 0.65):
+                        if b and vp_h and b.get("y", 0) < vp_h * 0.25:
+                            try:
+                                self.cmd("element.scroll", direction="up", distance=0.35)
+                            except ClientError:
+                                pass
+                        elif not b or not vp_h or (b.get("y", 0) + b.get("height", 0) > vp_h * 0.65):
                             try:
                                 self.cmd("element.scroll", direction="down", distance=0.35)
                             except ClientError:
                                 pass
+                        time.sleep(0.35)
+                    elif row == "windows":
+                        focus_desktop_window(self)
                         time.sleep(0.35)
                     else:
                         time.sleep(0.15)
@@ -354,6 +554,239 @@ class UI:
     def absent(self, value):
         if resolve(self.nodes(), value, self.language, literal=True, unique=False):
             raise AssertionError("Unexpected visible record")
+
+    def wait_absent(self, value, timeout=12, literal=True):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not resolve(self.nodes(), value, self.language, literal=literal, unique=False):
+                return
+            time.sleep(0.25)
+        raise AssertionError("Unexpected visible record after refresh")
+
+    def optional(self, key, **options):
+        opts = {"timeout": 8, **options}
+        try:
+            return self.wait(key, **opts)
+        except TimeoutError:
+            return None
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def sanitized_png(raw):
+    """Keep pixel data and transparency. Discard profiles, comments and other metadata."""
+    if not raw.startswith(PNG_SIGNATURE) or len(raw) > 32 * 1024 * 1024:
+        raise ValueError("Invalid screenshot")
+    cleaned = bytearray(PNG_SIGNATURE)
+    offset = len(PNG_SIGNATURE)
+    seen_pixels = False
+    while offset + 12 <= len(raw):
+        size = int.from_bytes(raw[offset:offset + 4], "big")
+        kind = raw[offset + 4:offset + 8]
+        end = offset + 12 + size
+        if end > len(raw) or (offset == len(PNG_SIGNATURE) and (kind != b"IHDR" or size != 13)):
+            break
+        if binascii.crc32(raw[offset + 4:end - 4]) != int.from_bytes(raw[end - 4:end], "big"):
+            break
+        if kind in {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"}:
+            cleaned.extend(raw[offset:end])
+        if kind == b"IDAT":
+            seen_pixels = True
+        if kind == b"IEND" and size == 0 and seen_pixels and end == len(raw):
+            return cleaned
+        offset = end
+    raise ValueError("Invalid screenshot")
+
+
+def screenshot(ui, evidence, folder, milestone):
+    """Only call on known screens with masked or empty fields, using the disposable CI vault."""
+    from agent import ClientError
+
+    assert milestone in SCREENS
+    if os.environ["PV_ROW"] == "android" and evidence.mode == "smoke":
+        return
+    try:
+        ui.cmd("screenshot.capture", wait_stable_ms=200, timeout_ms=3500)
+        png = ui.client.fetch("/v2/screenshot/latest", retries=0, timeout=5)
+    except (ClientError, RuntimeError):
+        ui.diag.append(f"screenshot_unavailable={milestone}")
+        return
+    try:
+        clean = sanitized_png(png)
+    except ValueError:
+        ui.diag.append(f"screenshot_invalid={milestone}")
+        return
+    (folder / f"{milestone}.png").write_bytes(clean)
+    evidence.screens.add(milestone)
+
+
+def create_login(ui, title, username, password):
+    ui.click("ui_add_credential")
+    ui.fill("ui_title", title)
+    ui.fill("ui_username", username)
+    ui.fill("ui_password_optional", password)
+    ui.click("action_save")
+    ui.wait("ui_edit_credential", "button")
+    ui.wait(username, literal=True, unique=False)
+
+
+def restart_and_unlock(ui, app, master, hidden_title):
+    ui.cmd("app.restart", id=app, timeout_ms=60000)
+    ui.wait("ui_master_password", "textbox")
+    focus_desktop_window(ui)
+    time.sleep(0.3)
+    ui.absent(hidden_title)
+    for attempt in range(2):
+        ui.fill("ui_master_password", master)
+        try:
+            ui.wait("ui_unlock_vault", "button", enabled=True, timeout=6 if attempt == 0 else 18)
+            break
+        except TimeoutError:
+            if attempt == 1:
+                raise
+            focus_desktop_window(ui)
+            time.sleep(0.35)
+    ui.click("ui_unlock_vault")
+
+
+def desktop_dock_top(ui):
+    ys = []
+    for k in ("ui_home", "action_settings", "ui_password_generator", "ui_add_credential"):
+        node = resolve(ui.last_nodes, k, ui.language, "button", unique=False)
+        b = (node or {}).get("bounds") or {}
+        if (b.get("y") or 0) > 200:
+            ys.append(b["y"])
+    return min(ys) if ys else 0
+
+
+def dock_center_x(ui):
+    xs = []
+    for k in ("ui_home", "action_settings", "ui_password_generator", "ui_add_credential"):
+        node = resolve(ui.last_nodes, k, ui.language, "button", unique=False)
+        b = (node or {}).get("bounds") or {}
+        if (b.get("y") or 0) > 200 and (b.get("width") or 0) > 0:
+            xs.append(b["x"] + b["width"] / 2)
+    return int(sum(xs) / len(xs)) if xs else 0
+
+
+def slider_track_bounds(ui, slider):
+    b = slider.get("bounds") or {}
+    if (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+        return float(b["x"]), float(b["x"] + b["width"]), int(b["y"] + b["height"] // 2)
+    nodes = ui.nodes()
+    by_id = {n["id"]: n for n in nodes if "id" in n}
+    min_b = max_b = desc_b = None
+    for n in nodes:
+        nb = n.get("bounds") or {}
+        if not ((nb.get("width") or 0) > 0 and (nb.get("height") or 0) > 0):
+            continue
+        texts = [v.strip() for v in (n.get("name"), n.get("label"), n.get("text")) if isinstance(v, str)]
+        if any(t == "1 min" for t in texts):
+            min_b = nb
+        elif any(t == "60 min" for t in texts):
+            max_b = nb
+        elif any("Lock after " in t and " of inactivity" in t for t in texts):
+            desc_b = nb
+    if min_b and max_b:
+        lo = float(min_b["x"])
+        hi = float(max_b["x"] + max_b["width"])
+        if desc_b and min_b["y"] > desc_b["y"] + desc_b["height"]:
+            cy = int((desc_b["y"] + desc_b["height"] + min_b["y"]) // 2)
+        else:
+            cy = int(min_b["y"] - 22)
+        return lo, hi, cy
+    if desc_b:
+        cur = by_id.get(slider.get("parent_id"))
+        seen = set()
+        while cur and cur.get("id") not in seen:
+            seen.add(cur.get("id"))
+            pb = cur.get("bounds") or {}
+            if (pb.get("width") or 0) > 120 and (pb.get("height") or 0) > 40:
+                return float(pb["x"] + 24), float(pb["x"] + pb["width"] - 24), int(desc_b["y"] + desc_b["height"] + 28)
+            cur = by_id.get(cur.get("parent_id"))
+    return None
+
+
+def wait_clipboard(ui, predicate, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    last = ""
+    while time.monotonic() < deadline:
+        last = ui.cmd("clipboard.get").get("text") or ""
+        if predicate(last):
+            return last
+        time.sleep(0.15)
+    return last
+
+
+def open_credential_detail(ui, title, username):
+    from agent import ClientError
+    for attempt in range(4):
+        node = ui.wait(title, role="button", enabled=True, literal=True, unique=False)
+        try:
+            if attempt == 0 or os.environ["PV_ROW"] != "linux":
+                ui.cmd("element.click", **ui.target(node))
+            else:
+                bounds = node.get("bounds") or {}
+                if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                    ui.cmd(
+                        "pointer.click",
+                        x=int(bounds["x"] + max(16, bounds["width"] // 3)),
+                        y=int(bounds["y"] + bounds["height"] // 2),
+                    )
+                else:
+                    ui.cmd("element.click", **ui.target(node))
+        except ClientError as error:
+            if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 3:
+                time.sleep(0.3)
+                continue
+            raise
+        if ui.optional("ui_edit_credential", role="button") or ui.optional("action_edit", role="button"):
+            if resolve(ui.nodes(), "action_show", ui.language, "button", unique=False):
+                ui.wait("ui_username", unique=False)
+                ui.wait("action_show", "button", unique=False)
+            else:
+                ui.wait(username, literal=True, unique=False)
+            return
+        if attempt < 3:
+            focus_desktop_window(ui)
+            time.sleep(0.25)
+    if not ui.optional("action_edit", role="button"):
+        ui.wait("ui_edit_credential", "button")
+    if resolve(ui.nodes(), "action_show", ui.language, "button", unique=False):
+        ui.wait("ui_username", unique=False)
+        ui.wait("action_show", "button", unique=False)
+    else:
+        ui.wait(username, literal=True, unique=False)
+
+
+def return_to_vault_home(ui):
+    ui.click("ui_home")
+    back_clicks = 0
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        nodes = ui.nodes()
+        if resolve(nodes, "ui_search_credentials", ui.language, "button", unique=False):
+            return
+        if back_clicks < 3 and resolve(nodes, "action_back", ui.language, "button", unique=False):
+            ui.click("action_back")
+            back_clicks += 1
+            time.sleep(0.4)
+            continue
+        time.sleep(0.25)
+
+
+def move_to_trash(ui):
+    if resolve(ui.nodes(), "ui_delete_credential", ui.language, "button", unique=False):
+        ui.click("ui_delete_credential")
+    else:
+        ui.click("item_to_trash")
+    ui.wait("item_trash_notice", unique=False)
+    confirm = resolve(ui.nodes(), "item_to_trash", ui.language, "button", unique=False)
+    if confirm and role_matches(confirm, "button"):
+        ui.click("item_to_trash")
+    else:
+        ui.click("action_delete")
 
 
 def strong_secret():
@@ -384,15 +817,21 @@ def strong_secret():
         return candidate
 
 
-def exercise(client, completed, diag=None):
+def exercise(client, evidence, screenshots, diag=None):
     ui = UI(client, diag=diag)
+    def capture(milestone):
+        screenshot(ui, evidence, screenshots, milestone)
+
     app = os.environ["PV_APP"]
     master = strong_secret()
     password = strong_secret()
     title = "Test login " + secrets.token_hex(4)
     username = "tester@example.invalid"
+    evidence.begin("onboarding")
     launch_session_app(ui)
     wait_for_welcome(ui)
+    capture("welcome")
+    focus_desktop_window(ui)
     ui.click("ui_get_started")
     if os.environ["PV_ROW"] == "linux":
         time.sleep(0.5)
@@ -403,6 +842,10 @@ def exercise(client, completed, diag=None):
     ui.wait("ui_continue", "button", enabled=False)
     ui.fill("ui_master_password", master)
     ui.click("ui_continue")
+    if not ui.optional("ui_confirm_master_password"):
+        pending_continue = resolve(ui.nodes(), "ui_continue", ui.language, "button")
+        if pending_continue and pending_continue.get("enabled") is True:
+            ui.click("ui_continue")
     ui.wait("ui_confirm_master_password")
     ui.fill("ui_confirm_password", master + "x")
     ui.wait("ui_create_encrypted_vault", "button", enabled=False)
@@ -431,105 +874,178 @@ def exercise(client, completed, diag=None):
                 continue
         time.sleep(0.25)
     ui.wait("ui_add_credential", "button")
-    completed.add("onboarding")
+    capture("vault-home")
+    evidence.finish()
 
-    ui.click("ui_add_credential")
-    ui.fill("ui_title", title)
-    ui.fill("ui_username", username)
-    ui.fill("ui_password_optional", password)
-    ui.click("action_save")
-    ui.wait("ui_edit_credential", "button")
-    ui.wait(username, literal=True, unique=False)
-    completed.add("credential-create")
+    evidence.begin("credential-create")
+    create_login(ui, title, username, password)
+    capture("credential-detail")
+    evidence.finish()
 
+    evidence.begin("restart-persistence")
     if resolve(ui.nodes(), "action_back", ui.language, "button"):
         ui.click("action_back")
     ui.wait(title, literal=True, unique=False)
-    ui.cmd("app.restart", id=app, timeout_ms=60000)
-    ui.wait("ui_master_password", "textbox")
-    focus_desktop_window(ui)
-    time.sleep(0.3)
-    ui.absent(title)
-    ui.fill("ui_master_password", master)
-    ui.click("ui_unlock_vault")
-    ui.click(title, literal=True, unique=False)
-    ui.wait(username, literal=True, unique=False)
-    completed.add("restart-persistence")
+    restart_and_unlock(ui, app, master, title)
+    open_credential_detail(ui, title, username)
+    evidence.finish()
     if os.environ["PV_MODE"] == "smoke":
         return
 
+    evidence.begin("detail-edit")
     ui.click("ui_show_value", substitution="ui_password")
     ui.wait(password, literal=True)
     ui.click("ui_hide_value", substitution="ui_password")
     ui.absent(password)
     ui.cmd("clipboard.set", text="")
     ui.click("ui_copy_value", substitution="ui_password")
-    if ui.cmd("clipboard.get")["text"] != password:
+    if wait_clipboard(ui, lambda text: text == password) != password:
         raise AssertionError("Copied password mismatch")
+    ui.cmd("clipboard.set", text="")
     ui.click("ui_edit_credential")
     title += " edited"
     ui.fill("ui_title", title)
     ui.click("action_save")
     ui.wait("ui_edit_credential", "button")
     ui.click("action_back")
-    ui.wait(title, literal=True)
-    completed.add("detail-edit")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        if not ui.optional("ui_search_credentials", role="button", timeout=4):
+            if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
+                ui.click("action_back")
+        ui.wait("ui_search_credentials", "button")
+    ui.wait(title, literal=True, unique=False)
+    evidence.finish()
+
+    evidence.begin("favorites-search")
     ui.click("action_favorite")
-    ui.wait("action_unfavorite")
+    ui.wait("action_unfavorite", "button")
     ui.click("nav_favorites")
-    ui.wait(title, literal=True)
+    ui.wait(title, literal=True, unique=False)
     ui.click("ui_search_credentials")
     ui.fill("ui_search_credentials", "nonexistent-" + secrets.token_hex(4))
     ui.wait("ui_no_matching_credentials")
     ui.absent(title)
     ui.fill("ui_search_credentials", title)
-    ui.wait(title, literal=True)
+    ui.wait(title, role="button", literal=True, unique=False)
     ui.click("ui_close_search")
-    completed.add("favorites-search")
+    evidence.finish()
+
+    evidence.begin("folders")
 
     ui.click("ui_new_folder")
     folder = "Folder " + secrets.token_hex(4)
     ui.fill("ui_folder_name", folder)
     ui.click("action_create")
-    ui.click(folder, literal=True)
+    ui.click(folder, role=None, literal=True)
     ui.wait("ui_delete_folder")
     ui.absent(title)
-    for key in ("ui_all_folders", "ui_all_items"):
-        if resolve(ui.nodes(), key):
-            ui.click(key)
-            break
-    ui.wait(title, literal=True)
-    completed.add("folders")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        if ui.optional("ui_all_folders", role=None):
+            ui.click("ui_all_folders", role=None)
+        else:
+            ui.click("ui_clear_filters")
+    else:
+        ui.click("ui_all_items", role=None)
+    ui.wait(title, literal=True, unique=False)
+    evidence.finish()
 
+    evidence.begin("generator-health")
+
+    ui.click("ui_home")
+    health_titles = ["Synthetic weak A", "Synthetic weak B"]
+    for fixture in health_titles:
+        create_login(ui, fixture, "health@example.invalid", "weak")
+        ui.click("action_back")
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            if not ui.optional("ui_search_credentials", role="button", timeout=4):
+                if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
+                    ui.click("action_back")
+            ui.wait("ui_search_credentials", "button")
     ui.click("ui_password_generator")
     ui.click("ui_password", role="tab")
     ui.click("ui_new")
     ui.wait("ui_uppercase_a_z")
+    capture("generator")
+    ui.cmd("clipboard.set", text="")
     ui.click("action_copy")
-    if len(ui.cmd("clipboard.get")["text"]) != 16:
+    copied_pw = wait_clipboard(ui, lambda text: len(text) == 16)
+    if len(copied_pw) != 16 and os.environ["PV_ROW"] in ("android", "ios"):
+        try:
+            ui.cmd("element.scroll", direction="up", distance=0.6)
+            time.sleep(0.3)
+        except Exception:
+            pass
+        ui.click("action_copy")
+        copied_pw = wait_clipboard(ui, lambda text: len(text) == 16)
+    if len(copied_pw) != 16:
         raise AssertionError("Unexpected generated password length")
     ui.click("ui_passphrase", role="tab")
     ui.click("ui_new")
     ui.wait("ui_word_separator")
+    ui.cmd("clipboard.set", text="")
     ui.click("action_copy")
-    words = ui.cmd("clipboard.get")["text"].split("-")
+    words = wait_clipboard(ui, lambda text: len(text.split("-")) == 8 and all(text.split("-"))).split("-")
+    if (len(words) != 8 or not all(words)) and os.environ["PV_ROW"] in ("android", "ios"):
+        try:
+            ui.cmd("element.scroll", direction="up", distance=0.6)
+            time.sleep(0.3)
+        except Exception:
+            pass
+        ui.click("action_copy")
+        words = wait_clipboard(ui, lambda text: len(text.split("-")) == 8 and all(text.split("-"))).split("-")
     if len(words) != 8 or not all(words):
         raise AssertionError("Unexpected generated passphrase format")
+    ui.cmd("clipboard.set", text="")
     ui.click("ui_open_password_health")
-    for key in ("health_tab_weak", "health_tab_duplicates", "health_tab_old", "health_tab_overview"):
+    ui.click("health_tab_weak", role="tab")
+    for fixture in health_titles:
+        ui.wait(fixture, literal=True, unique=False)
+    ui.click("health_tab_duplicates", role="tab")
+    for fixture in health_titles:
+        ui.wait(fixture, literal=True, unique=False)
+    capture("health")
+    for key in ("health_tab_old", "health_tab_overview"):
+        if os.environ["PV_ROW"] in ("android", "ios") and not resolve(ui.nodes(), key, ui.language, "tab"):
+            vp = ui.last_snapshot.get("viewport") or {}
+            vp_w = vp.get("width") or 360
+            tab_y = None
+            for probe_key in ("health_tab_duplicates", "health_tab_weak", "health_tab_old", "health_tab_overview"):
+                probe_node = resolve(ui.last_nodes, probe_key, ui.language, "tab", unique=False)
+                pb = (probe_node or {}).get("bounds") or {}
+                if (pb.get("height") or 0) > 0:
+                    tab_y = int(pb["y"] + pb["height"] // 2)
+                    break
+            if tab_y is not None:
+                from_x, to_x = (int(vp_w * 0.85), int(vp_w * 0.15)) if key == "health_tab_old" else (int(vp_w * 0.15), int(vp_w * 0.85))
+                for _ in range(3):
+                    try:
+                        ui.cmd("pointer.drag", from_x=from_x, from_y=tab_y, to_x=to_x, to_y=tab_y, duration_ms=250)
+                    except Exception:
+                        break
+                    time.sleep(0.3)
+                    if resolve(ui.nodes(), key, ui.language, "tab"):
+                        break
         ui.click(key, role="tab")
     ui.click("action_back")
-    completed.add("generator-health")
+    evidence.finish()
 
+    evidence.begin("settings-rtl")
     ui.click("action_settings")
+    for option, summary in (("ui_light", "ui_theme_light"), ("ui_system_default", "ui_theme_system")):
+        ui.click("ui_app_language")
+        ui.click(option, role="radio")
+        ui.click("ui_go_back")
+        ui.wait(summary, unique=False)
     ui.click("ui_app_language")
     ui.click("ui_dark", role="radio")
+    capture("settings-dark")
     before = ui.wait("ui_go_back", "button")["bounds"]["x"]
     ui.click("ui_language_arabic", role="radio")
     ui.language = "ar"
     after = ui.wait("ui_go_back", "button")["bounds"]["x"]
     if after <= before:
         raise AssertionError("Back control did not mirror")
+    capture("settings-ar-rtl")
     ui.click("ui_language_english", role="radio")
     ui.language = "en"
     ui.wait("ui_app_language")
@@ -537,35 +1053,246 @@ def exercise(client, completed, diag=None):
     ui.wait("ui_theme_dark")
     ui.click("ui_security_settings")
     slider = ui.wait("ui_auto_lock", "slider")
-    ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
-    ui.wait("Lock after 6 minutes of inactivity", literal=True)
+    from agent import ClientError
+    track = slider_track_bounds(ui, slider)
+    dock_top = desktop_dock_top(ui)
+    for _ in range(3):
+        if track and (not dock_top or track[2] <= dock_top - 16):
+            break
+        scrolled = False
+        try:
+            ui.cmd("element.scroll", direction="down", distance=0.45)
+            scrolled = True
+        except ClientError:
+            pass
+        if not scrolled or track is None:
+            try:
+                vp = ui.last_snapshot.get("viewport") or {}
+                cx = dock_center_x(ui) or int((vp.get("width") or 800) // 2)
+                cy = int((dock_top or vp.get("height") or 700) // 2)
+                ui.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
+            except ClientError:
+                pass
+        time.sleep(0.35)
+        slider = ui.wait("ui_auto_lock", "slider")
+        dock_top = desktop_dock_top(ui)
+        track = slider_track_bounds(ui, slider)
+    try:
+        ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
+        time.sleep(0.35)
+    except ClientError as error:
+        if error.code not in {"element_not_actionable", "unsupported_command"}:
+            raise
+    if (
+        os.environ["PV_ROW"] == "linux"
+        and not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False)
+    ):
+        focus_desktop_window(ui)
+        for _ in range(14):
+            cur = resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False)
+            if cur and (cur.get("properties") or {}).get("focused"):
+                ui.cmd("keyboard.press", keys=["right"])
+                time.sleep(0.3)
+                break
+            ui.cmd("keyboard.press", keys=["tab"])
+            time.sleep(0.15)
+    if not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
+        import re
+        slider = ui.wait("ui_auto_lock", "slider")
+        track = slider_track_bounds(ui, slider)
+        ui.diag.append(f"slider_track={track} slider_b={slider.get('bounds')} dock_top={dock_top}")
+        if track:
+            lo, hi, cy = track
+            probe = lo + (hi - lo) * 0.10
+            seen_vals = []
+            for _ in range(10):
+                ui.cmd("pointer.click", x=int(round(probe)), y=cy)
+                time.sleep(0.25)
+                nodes = ui.nodes()
+                if resolve(nodes, "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False):
+                    break
+                current = None
+                for n in nodes:
+                    for val in (n.get("name"), n.get("label"), n.get("text"), n.get("value")):
+                        if isinstance(val, str):
+                            m = re.search(r"Lock after (\d+) minutes? of inactivity", val)
+                            if m:
+                                current = int(m.group(1))
+                                break
+                    if current is not None:
+                        break
+                seen_vals.append(current)
+                if current is None or current < 6:
+                    lo = probe
+                else:
+                    hi = probe
+                probe = (lo + hi) / 2.0
+            ui.diag.append(f"slider_vals={seen_vals}")
+    ui.wait("Lock after 6 minutes of inactivity", literal=True, unique=False)
     ui.click("ui_go_back")
-    completed.add("settings-rtl")
+    evidence.finish()
 
+    evidence.begin("backup")
+    ui.click("ui_backup")
+    ui.wait("ui_backup_and_restore", unique=False)
+    capture("backup")
+    ui.click("action_back")
+    evidence.finish()
+
+    evidence.begin("migration")
+    ui.click("ui_data_management")
+    ui.wait("ui_export_vault", unique=False)
+    ui.click("exp_migration")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        time.sleep(0.5)
+        if resolve(ui.nodes(), "ui_export_vault", ui.language, unique=False):
+            ui.click("exp_migration")
+    ui.wait_absent("ui_export_vault", literal=False)
+    ui.wait("exp_migration", unique=False)
+    ui.wait("ui_go_back", "button")
+    capture("migration")
+    ui.click("ui_go_back")
+    ui.wait("ui_export_vault", unique=False)
+    ui.click("ui_go_back")
+    ui.wait_absent("exp_migration", literal=False)
+    evidence.finish()
+
+    evidence.begin("lock-cooldown")
     ui.click("ui_lock_vault")
     for i in range(5):
         ui.fill("ui_master_password", master + str(i))
         ui.click("ui_unlock_vault")
+        expected_err = "error_unlock_failed" if i < 4 else "error_unlock_cooldown"
+        if not ui.optional(expected_err, timeout=6, unique=False):
+            pending_unlock = resolve(ui.nodes(), "ui_unlock_vault", ui.language, "button")
+            if pending_unlock and pending_unlock.get("enabled") is True:
+                ui.click("ui_unlock_vault")
         if i < 4:
-            ui.wait("error_unlock_failed")
+            ui.wait("error_unlock_failed", unique=False)
             ui.click("ui_dismiss")
-    ui.wait("error_unlock_cooldown")
+            ui.wait_absent("error_unlock_failed", literal=False)
+    ui.wait("error_unlock_cooldown", unique=False)
     ui.wait("ui_unlock_vault", "button", enabled=False)
     ui.absent(title)
+    ui.wait_absent("error_unlock_cooldown", timeout=45, literal=False)
     ui.wait("ui_master_password", "textbox", enabled=True, timeout=45)
     ui.fill("ui_master_password", master)
     ui.click("ui_unlock_vault")
-    ui.click("ui_home")
-    ui.wait(title, literal=True)
-    completed.add("lock-cooldown")
+    if not ui.optional("ui_home", role="button", timeout=6):
+        pending_unlock = resolve(ui.nodes(), "ui_unlock_vault", ui.language, "button")
+        if pending_unlock and pending_unlock.get("enabled") is True:
+            ui.click("ui_unlock_vault")
+    return_to_vault_home(ui)
+    ui.wait(title, literal=True, unique=False)
+    evidence.finish()
 
-    ui.click(title, literal=True)
+    evidence.begin("delete")
+    open_credential_detail(ui, title, username)
     ui.click("ui_delete_credential")
-    ui.wait("ui_delete_credential_permanently")
+    ui.wait("item_trash_notice", unique=False)
     ui.click("action_cancel")
-    ui.wait(username, literal=True)
-    ui.click("ui_delete_credential")
-    ui.click("action_delete")
-    ui.wait("empty_state_vault_title")
+    ui.wait(username, literal=True, unique=False)
+    move_to_trash(ui)
+    ui.wait(health_titles[0], literal=True, unique=False)
     ui.absent(title)
-    completed.add("delete")
+    restart_and_unlock(ui, app, master, health_titles[0])
+    ui.wait(health_titles[0], literal=True, unique=False)
+    ui.absent(title)
+    evidence.finish()
+
+    evidence.begin("trash-restore")
+    ui.click("action_settings")
+    ui.click("ui_security_settings")
+    if not ui.optional("exp_security", role="button"):
+        ui.click("ui_go_back")
+        evidence.finish("unsupported")
+        evidence.begin("trash-purge")
+        evidence.finish("unsupported")
+    else:
+        ui.click("exp_security")
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            time.sleep(0.5)
+            if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
+                ui.click("exp_security")
+        ui.click("item_trash")
+        ui.wait(title, literal=True, unique=False)
+        ui.click("item_restore")
+        ui.wait_absent(title)
+        ui.click("ui_go_back")
+        ui.wait("exp_security", "button")
+        ui.click("ui_go_back")
+        return_to_vault_home(ui)
+        open_credential_detail(ui, title, username)
+        evidence.finish()
+
+        evidence.begin("trash-purge")
+        move_to_trash(ui)
+        ui.wait(health_titles[0], literal=True, unique=False)
+        ui.click("action_settings")
+        ui.click("ui_security_settings")
+        ui.click("exp_security")
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            time.sleep(0.5)
+            if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
+                ui.click("exp_security")
+        ui.click("item_trash")
+        ui.wait(title, literal=True, unique=False)
+        capture("trash")
+        if ui.optional("credential_delete_permanently_action", role="button"):
+            ui.click("credential_delete_permanently_action")
+            ui.wait("ui_delete_credential_permanently", unique=False)
+            ui.click("action_delete")
+            ui.wait_absent(title)
+            restart_and_unlock(ui, app, master, health_titles[0])
+            ui.wait(health_titles[0], literal=True, unique=False)
+            ui.absent(title)
+            ui.click("action_settings")
+            ui.click("ui_security_settings")
+            ui.click("exp_security")
+            if os.environ["PV_ROW"] in ("android", "ios"):
+                time.sleep(0.5)
+                if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
+                    ui.click("exp_security")
+            ui.click("item_trash")
+            ui.absent(title)
+            status = "pass"
+        else:
+            status = "unsupported"
+        ui.click("ui_go_back")
+        ui.wait("exp_security", "button")
+        ui.click("ui_go_back")
+        evidence.finish(status)
+
+    evidence.begin("multi-vault")
+    return_to_vault_home(ui)
+    if not ui.optional("item_vault_create", role="button"):
+        evidence.finish("unsupported")
+        return
+    second_name = "Synthetic test vault"
+    second_password = strong_secret()
+    ui.click("item_vault_create")
+    ui.fill("item_vault_name", second_name)
+    ui.fill("ui_password", second_password)
+    ui.click("item_vault_create")
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and resolve(ui.nodes(), "action_cancel", ui.language, "button"):
+        time.sleep(0.25)
+    for attempt in range(2):
+        ui.click("workspace_unlocked", role=None)
+        if ui.optional(second_name, role=None, literal=True, unique=False):
+            break
+        if attempt == 0:
+            time.sleep(0.5)
+    ui.click(second_name, role=None, literal=True, unique=False)
+    ui.click("exp_confirm")
+    if os.environ["PV_ROW"] == "linux":
+        time.sleep(0.4)
+        if resolve(ui.nodes(), "exp_confirm", ui.language, "button", unique=False):
+            ui.click("exp_confirm")
+    ui.wait("ui_master_password", "textbox")
+    ui.fill("ui_master_password", second_password)
+    ui.click("ui_unlock_vault")
+    ui.wait("ui_add_credential", "button")
+    ui.wait("empty_state_vault_title", unique=False)
+    ui.absent(health_titles[0])
+    evidence.finish()

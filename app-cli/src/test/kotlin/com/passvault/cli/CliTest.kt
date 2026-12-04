@@ -69,7 +69,7 @@ class CliTest {
 
     @Test
     fun unavailableSessionDeniesPrivilegedCommands() {
-        assertEquals(3, PassVaultCli().execute(listOf("mcp-serve")))
-        assertEquals(3, PassVaultCli().execute(listOf("ssh-agent", "--socket", "/tmp/missing")))
+        assertEquals(4, PassVaultCli().execute(listOf("mcp-serve")))
+        assertEquals(4, PassVaultCli().execute(listOf("ssh-agent", "--socket", "/tmp/missing")))
     }
 }

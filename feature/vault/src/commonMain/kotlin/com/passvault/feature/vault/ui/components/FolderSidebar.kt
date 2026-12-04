@@ -54,7 +54,7 @@ fun FolderSidebar(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 12.dp),
+                .padding(vertical = 8.dp),
         ) {
             FolderSidebarHeader()
             AllItemsOption(
@@ -88,7 +88,7 @@ private fun FolderSidebarHeader() {
         text = stringResource(Res.string.ui_folders),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
     )
 }
 
@@ -111,7 +111,7 @@ private fun AllItemsOption(selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun FolderDivider() {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp, horizontal = 20.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp, horizontal = 20.dp))
 }
 
 @Composable

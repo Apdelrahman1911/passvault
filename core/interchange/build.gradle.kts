@@ -33,9 +33,14 @@ kotlin {
         val commonMain = getByName("commonMain") {
             dependencies {
                 api(project(":core:domain"))
+                api(project(":core:crypto"))
                 api(libs.kotlinx.serialization.json)
                 api(libs.okio)
             }
+        }
+
+        getByName("desktopTest").dependencies {
+            implementation(libs.kotlinx.coroutines.core)
         }
 
         val commonTest = getByName("commonTest") {

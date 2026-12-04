@@ -1,15 +1,18 @@
 import ast
+import binascii
 from contextlib import redirect_stdout
 import hashlib
 import io
 import os
 from pathlib import Path
 import re
+import struct
 import tempfile
 import unittest
+import zlib
 
 from e2e import check_result, prepare
-from e2e.scenarios import strong_secret
+from e2e.scenarios import sanitized_png, strong_secret
 from e2e.selectors import labels, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +24,10 @@ class PreparationTests(unittest.TestCase):
             prepare.verify_host(row, system, arch.upper())
             with self.assertRaises(RuntimeError):
                 prepare.verify_host(row, system, "wrong-architecture")
+
+    def test_android_screenshot_variant_is_reserved_for_full_runs(self):
+        self.assertEqual(prepare.android_variant("smoke"), "debug")
+        self.assertEqual(prepare.android_variant("full"), "storeScreenshot")
 
     def test_token_digest_mask_and_exclusive_creation(self):
         with tempfile.TemporaryDirectory() as temp, redirect_stdout(io.StringIO()) as log:
@@ -82,12 +89,18 @@ class SelectorTests(unittest.TestCase):
         hdr_gen = {"id": "g2", "role": "push button", "name": labels("en")["ui_password_generator"],
                    "bounds": {"x": 600, "y": 20, "width": 80, "height": 40}}
         self.assertIs(resolve([home, rail_gen, hdr_gen], "ui_password_generator", "en", "button"), rail_gen)
+        unfav_label = labels("en")["action_unfavorite"]
+        merged_row = {"id": "row", "role": "XCUIElementTypeButton", "name": f"Title, user, {unfav_label}"}
+        fav_btn = {"id": "fav", "parent_id": "row", "role": "XCUIElementTypeButton", "name": unfav_label}
+        fav_icon = {"id": "ico", "parent_id": "fav", "role": "XCUIElementTypeImage", "name": unfav_label}
+        self.assertIs(resolve([merged_row, fav_btn, fav_icon], "action_unfavorite", "en", "button"), fav_btn)
+        self.assertIs(resolve([merged_row, fav_btn, fav_icon], "action_unfavorite", "en"), fav_btn)
 
     def test_scenario_strings_exist_in_both_locales(self):
         tree = ast.parse((ROOT / "e2e/scenarios.py").read_text())
         keys = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
                 and isinstance(node.value, str) and node.value.startswith(
-                    ("ui_", "action_", "nav_", "health_tab_", "error_"))}
+                    ("ui_", "action_", "nav_", "health_tab_", "error_", "item_", "exp_", "workspace_", "credential_delete_"))}
         for locale in ("en", "ar"):
             self.assertFalse(keys - labels(locale).keys())
 
@@ -102,28 +115,78 @@ class SelectorTests(unittest.TestCase):
             self.assertTrue(any(not c.isalnum() for c in s))
 
 
-class ResultTests(unittest.TestCase):
-    def test_requires_all_cases_and_zero_exit(self):
-        for mode in ("full", "smoke"):
-            cases = set(check_result.cases(mode))
-            raw = check_result.report(mode, cases)
-            self.assertTrue(check_result.verify(raw, mode, "0"))
-            self.assertFalse(check_result.verify(raw, mode, "1"))
-            cases.pop()
-            self.assertFalse(check_result.verify(check_result.report(mode, cases), mode, "0"))
+class ScreenshotTests(unittest.TestCase):
+    def test_png_metadata_is_removed_and_corrupt_data_rejected(self):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", binascii.crc32(kind + data))
 
-    def test_rejects_skips_missing_duplicate_and_raw_diagnostics(self):
-        raw = check_result.report("smoke", set(check_result.SMOKE))
+        header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+        pixels = chunk(b"IDAT", zlib.compress(b"\0\0"))
+        end = chunk(b"IEND", b"")
+        png = header + pixels + end
+        with_metadata = header + chunk(b"tEXt", b"Comment\0synthetic-secret") + pixels + end
+        self.assertEqual(sanitized_png(with_metadata), png)
+        with self.assertRaises(ValueError):
+            sanitized_png(with_metadata[:-1])
+
+
+class ResultTests(unittest.TestCase):
+    revision = "a" * 40
+    row = "linux"
+
+    def fixture(self, mode):
+        evidence = check_result.Evidence(mode)
+        for key in check_result.cases(mode):
+            evidence.begin(key)
+            evidence.finish()
+        return evidence
+
+    def verify(self, evidence, status="0", raw=None, manifest=None):
+        return check_result.verify(
+            raw if raw is not None else check_result.report(evidence.results),
+            manifest if manifest is not None else evidence.manifest(self.revision, self.row),
+            evidence.mode, self.row, self.revision, status,
+        )
+
+    def test_requires_all_required_cases_and_zero_exit(self):
+        for mode in ("full", "smoke"):
+            evidence = self.fixture(mode)
+            self.assertTrue(self.verify(evidence))
+            self.assertFalse(self.verify(evidence, status="1"))
+            evidence.results["onboarding"] = ("unreached", 0)
+            self.assertFalse(self.verify(evidence))
+
+    def test_failed_unreached_and_unsupported_are_distinct(self):
+        evidence = check_result.Evidence("full")
+        evidence.begin("trash-restore")
+        evidence.finish("unsupported")
+        evidence.begin("delete")
+        evidence.finish("fail")
+        raw = check_result.report(evidence.results)
+        self.assertIn(b'failures="1"', raw)
+        self.assertIn(b'message="unsupported"', raw)
+        self.assertIn(b'message="unreached"', raw)
+        self.assertFalse(self.verify(evidence))
+        complete = self.fixture("full")
+        complete.results["trash-purge"] = ("unsupported", 2)
+        self.assertTrue(self.verify(complete))
+
+    def test_rejects_tampered_junit_and_nonallowlisted_manifest(self):
+        evidence = self.fixture("smoke")
+        raw = check_result.report(evidence.results)
         for bad in (raw.replace(b"onboarding", b"unexpected"), raw.replace(b"onboarding", b"credential-create"),
                     raw.replace(b"</testsuite>", b"<skipped/></testsuite>"),
                     raw + b"<!--synthetic-secret-->", raw.replace(b'errors="0"', b'errors="1"')):
             with self.assertRaises(ValueError):
-                check_result.verify(bad, "smoke", "0")
-
-    def test_only_allowlisted_values_serialized(self):
-        raw = check_result.report("full", {"synthetic-secret"})
-        self.assertNotIn(b"synthetic-secret", raw)
-        self.assertFalse(check_result.verify(raw, "full", "0"))
+                self.verify(evidence, raw=bad)
+        manifest = evidence.manifest(self.revision, self.row)
+        manifest["screenshots"] = ["../synthetic-secret.png"]
+        with self.assertRaises(ValueError):
+            self.verify(evidence, manifest=manifest)
+        manifest["screenshots"] = []
+        manifest["cases"][0]["status"] = "unsupported"
+        with self.assertRaises(ValueError):
+            self.verify(evidence, manifest=manifest)
 
 
 class WorkflowTests(unittest.TestCase):
@@ -133,7 +196,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertGreaterEqual(len(actions), 5)
         for action in actions:
             self.assertRegex(action, r"^[\w./-]+@[a-f0-9]{40} # v[\d.]+$")
-        self.assertEqual(yaml.count("9a013652687bddc5a01d2aaf3991553a899648ca"), 2)
+        self.assertEqual(yaml.count("9216597542a100c0e504a99c3082cb90eb6661e4"), 2)
         self.assertIn('path: ${{ env.PV_WORK }}/junit.xml', yaml)
+        self.assertIn('${{ env.PV_WORK }}/evidence.json', yaml)
+        self.assertIn('${{ env.PV_WORK }}/screenshots/*.png', yaml)
+        self.assertIn('at-spi2-core xclip', yaml)
         self.assertLess(yaml.index("run: python -m e2e.start_client"),
                         yaml.index("uses: ui-test-actions/"))

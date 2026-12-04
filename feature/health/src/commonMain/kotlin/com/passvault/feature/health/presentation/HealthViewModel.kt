@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.jetbrains.compose.resources.StringResource
 import com.passvault.core.domain.repository.BreachLookup
 import kotlin.time.Clock
@@ -47,6 +48,7 @@ class HealthViewModel(
     private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val breachSource: BreachLookup? = null,
     private val offlinePicker: (suspend () -> BreachLookup?)? = null,
+    private val compareVaultHealth: (suspend () -> List<VaultHealthSummary>)? = null,
 ) : ViewModel(), EntrySensitiveStateOwner {
 
     private val _state = MutableStateFlow(
@@ -140,25 +142,24 @@ class HealthViewModel(
                 currentCoroutineContext().ensureActive()
                 credentials = credentialRepository.getCredentialsForHealthAnalysis().getOrThrow()
                 currentCoroutineContext().ensureActive()
-                val analysis = withContext(analysisDispatcher) {
-                    buildHealthAnalysis(credentials, clock.now(), breach = source)
-                }
-                val summaries = credentials.map { credential ->
-                    credential.toHealthSummary(
-                        analysis.healthByCredential[credential.id] ?: PasswordHealth.UNKNOWN,
-                    )
-                }
-                val previousHealth = credentials.associate { it.id to it.passwordHealth }
+                val (analysis, summaries, previousHealth) = analyzeForDisplay(credentials, source)
                 credentials.forEach(CredentialHealthInput::clearSensitiveHealthValues)
                 credentials = emptyList()
-                val persistenceFailures = persistChangedHealth(previousHealth, analysis.healthByCredential)
+                val provenance = when {
+                    pickOffline != null -> HealthBreachSource.OFFLINE_FILE
+                    breach != null -> HealthBreachSource.ONLINE_PREFIX_LOOKUP
+                    else -> HealthBreachSource.NONE
+                }
                 currentCoroutineContext().ensureActive()
-                _state.value = _state.value.withAnalysis(
-                    analysis = analysis,
-                    summaries = summaries,
-                    scannedAt = clock.now(),
-                    persistenceFailures = persistenceFailures,
-                )
+                _state.update {
+                    it.withAnalysis(analysis, summaries, clock.now()).copy(breachSource = provenance)
+                }
+                if (compareVaultHealth != null) launch { loadVaultComparison(compareVaultHealth) }
+                // The repository ties score updates to the Job that obtained the analysis inputs.
+                yield()
+                if (persistChangedHealth(previousHealth, analysis.healthByCredential)) {
+                    _state.update { it.copy(errorMessage = uiText(Res.string.error_health_save)) }
+                }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
@@ -170,16 +171,63 @@ class HealthViewModel(
         }
     }
 
+    private suspend fun analyzeForDisplay(
+        credentials: List<CredentialHealthInput>,
+        source: BreachLookup?,
+    ): ScanPresentation = withContext(analysisDispatcher) {
+        val analysis = buildHealthAnalysis(credentials, clock.now(), breach = source)
+        val summaries = credentials.map { credential ->
+            currentCoroutineContext().ensureActive()
+            credential.toHealthSummary(analysis.healthByCredential.getValue(credential.id))
+        }
+        ScanPresentation(analysis, summaries, credentials.associate { it.id to it.passwordHealth })
+    }
+
+    private data class ScanPresentation(
+        val analysis: HealthAnalysis,
+        val summaries: List<CredentialSummary.Decrypted>,
+        val previousHealth: Map<CredentialId, PasswordHealth>,
+    )
+
     internal suspend fun analyzePasswordHealth(credentials: List<CredentialHealthInput>): HealthAnalysis =
         buildHealthAnalysis(credentials, clock.now())
 
+    @Suppress("TooGenericExceptionCaught") // Report storage failures without invalidating the published scan.
     private suspend fun persistChangedHealth(
         previousHealth: Map<CredentialId, PasswordHealth>,
         healthByCredential: Map<CredentialId, PasswordHealth>,
-    ): Int {
-        return healthByCredential.count { (id, health) ->
-            previousHealth[id] != health && credentialRepository.updateHealth(id, health).isFailure
+    ): Boolean {
+        var failed = false
+        val changes = healthByCredential.asSequence().filter { (id, health) ->
+            previousHealth[id] != health
         }
+        for (batch in changes.chunked(HEALTH_WRITE_BATCH_SIZE)) {
+            for ((id, health) in batch) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    credentialRepository.updateHealth(id, health).getOrThrow()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    failed = true
+                }
+            }
+            yield()
+        }
+        return failed
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Comparison is optional and can fail independently of the active scan.
+    private suspend fun loadVaultComparison(compare: suspend () -> List<VaultHealthSummary>) {
+        val summaries = try {
+            withContext(analysisDispatcher) { compare() }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            emptyList()
+        }
+        currentCoroutineContext().ensureActive()
+        _state.update { it.copy(vaultComparison = summaries) }
     }
 
     private fun showScanError(message: StringResource) {
@@ -246,6 +294,8 @@ class HealthViewModel(
         val showingDuplicateGroup: DuplicateGroup? = null,
         val errorMessage: UiText? = null,
         val transientMessage: UiText? = null,
+        val breachSource: HealthBreachSource = HealthBreachSource.NONE,
+        val vaultComparison: List<VaultHealthSummary> = emptyList(),
     ) {
         override fun toString() = "HealthState([REDACTED])"
 
@@ -379,6 +429,8 @@ class HealthViewModel(
     }
 
 }
+
+private const val HEALTH_WRITE_BATCH_SIZE = 32
 
 private fun Throwable.scanErrorMessage(): StringResource {
     val locked = generateSequence(this) { it.cause }.any {

@@ -26,7 +26,7 @@ class BackupV2RecordBoundsTest {
 
     @Test
     fun `metadata ceilings follow their encoded fields rather than rounded megabyte limits`() {
-        assertEquals(44, maximumBackupRecordPlaintextBytes(BackupRecordType.MANIFEST))
+        assertEquals(1_088, maximumBackupRecordPlaintextBytes(BackupRecordType.MANIFEST))
         assertEquals(1_681, maximumBackupRecordPlaintextBytes(BackupRecordType.METADATA))
         assertEquals(67_982, maximumBackupRecordPlaintextBytes(BackupRecordType.FOLDER))
         assertEquals(66_941, maximumBackupRecordPlaintextBytes(BackupRecordType.TAG))

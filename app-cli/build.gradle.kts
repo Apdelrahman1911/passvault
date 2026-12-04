@@ -1,3 +1,4 @@
+import org.gradle.jvm.application.tasks.CreateStartScripts
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -22,11 +23,19 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
 }
 
+val primaryScripts = tasks.named<CreateStartScripts>("startScripts")
+val cliScripts = tasks.register<CreateStartScripts>("cliStartScripts") {
+    applicationName = "passvault-cli"
+    mainClass.set(application.mainClass)
+    outputDir = layout.buildDirectory.dir("scripts-cli").get().asFile
+    classpath = files(primaryScripts.map { it.classpath })
+    defaultJvmOpts = application.applicationDefaultJvmArgs
+}
+
 distributions.main {
     contents {
-        from(tasks.startScripts) {
+        from(cliScripts) {
             into("bin")
-            rename("passvault(.*)", "passvault-cli$1")
             filePermissions { unix("rwxr-xr-x") }
         }
     }

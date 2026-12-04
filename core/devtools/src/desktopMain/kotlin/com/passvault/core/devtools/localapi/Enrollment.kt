@@ -22,6 +22,11 @@ internal class Enrollment(private val broker: String) {
         registrations[profile.client] = profile
     }
 
+    fun revoke(client: String) {
+        registrations.remove(client)
+        challenges.entries.removeIf { it.value.client == client }
+    }
+
     fun clear() {
         registrations.clear()
         challenges.clear()

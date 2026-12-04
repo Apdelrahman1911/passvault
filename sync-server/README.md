@@ -19,6 +19,17 @@ PassVault's optional self-hosted synchronization server stores **only client-sid
 | `PASSVAULT_SYNC_PRE_AUTH_RATE_LIMIT_PER_MIN` | 600 | Protected requests per socket peer IP per minute, before bearer verification |
 | `PASSVAULT_SYNC_MAX_SOURCE_IPS` | 10000 | Source addresses tracked before least-recently-used eviction |
 
+### Upload admission
+
+Set `PASSVAULT_SYNC_MAX_CONCURRENT_UPLOAD_BYTES` (default 256 MiB),
+`PASSVAULT_SYNC_MAX_TENANT_UPLOAD_BYTES` (128 MiB per namespace), and
+`PASSVAULT_SYNC_MAX_IN_FLIGHT_UPLOADS` (32 per process) to match the deployment.
+Both object and head uploads reserve their declared size, or the full route limit
+for chunked uploads, before reading the body. Exhausted global capacity returns
+503 and exhausted namespace capacity returns 429. Both carry `Retry-After`.
+`PASSVAULT_SYNC_UPLOAD_TIMEOUT_MS` defaults to 120000. Objects stage on the data
+volume and are published after length, digest and namespace quota checks.
+
 Clients behind the same reverse proxy share its source-address budget. The authenticated principal limiter also applies.
 
 Generate a bearer token and compute its SHA-256 digest:
@@ -42,6 +53,13 @@ Create `config/tokens.json` (mode `0600`):
   }
 ]
 ```
+
+For per-device CAS, the token's `id` must equal the 8–128 character URL-safe device
+ID used in the URL. The client-reserved `passvault_shared_head_v1` requires
+both `write` and `write:shared-head`. Grant this scope only to namespace members
+authorized to publish the shared head. The list endpoint reports its
+`writerPrincipalId` from the authenticated token. A legacy shared head has
+no writer metadata until an authorized update publishes it.
 
 ## Deployment (Docker Compose)
 

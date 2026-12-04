@@ -24,6 +24,8 @@ jobs:
       - run: npm test
       - run: npm run test:chrome
       - run: npm run package
+      - name: Verify packaged Edge and Firefox popups
+        run: node ../e2e/companion/popup.mjs
   native-messaging:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -68,3 +70,26 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y python3-cryptography libsodium23 libgcrypt20 libpsl5t64
       - run: /usr/bin/python3 -m unittest discover -s test-fixtures -p "test_*.py" -v
+  process-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.20.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Run Kotlin SyncEngine against the Node loopback server
+        run: >-
+          ./gradlew --no-configuration-cache -I e2e/companion/companion-tests.init.gradle
+          :core:sync:desktopTest --tests com.passvault.core.sync.SyncServerLoopbackTest
+      - name: Exercise the CLI, Local API, Git, OpenSSH, and MCP over process boundaries
+        run: >-
+          ./gradlew --no-configuration-cache -I e2e/companion/companion-tests.init.gradle
+          :app-cli:test --tests com.passvault.cli.CompanionProcessTest

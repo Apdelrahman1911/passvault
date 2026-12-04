@@ -29,6 +29,7 @@ import com.passvault.shared.navigation.RouteAdapterContext
 import com.passvault.shared.navigation.checkExpected
 import com.passvault.shared.navigation.entryNavigationToken
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 internal val toolsRouteAdapterKinds = setOf(
     PassVaultRouteKind.GENERATOR_ROOT,
@@ -87,7 +88,10 @@ private fun GeneratorEntry(context: RouteAdapterContext, route: GeneratorRoute.G
 
 @androidx.compose.runtime.Composable
 private fun HealthEntry(context: RouteAdapterContext, route: HealthRoute.Health) {
-    val viewModel: HealthViewModel = koinViewModel()
+    val comparison = LocalExpansionBindings.current.compareVaultHealth
+    val viewModel: HealthViewModel = koinViewModel {
+        parametersOf(comparison?.let(::VaultHealthComparison))
+    }
     val state by viewModel.state.collectAsState()
     val token = entryNavigationToken(context.navigator, route)
     val disposition = if (state.showingDuplicateGroup != null) {

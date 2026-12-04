@@ -52,19 +52,23 @@ fun QuickAccessPalette(entries: List<QuickAccessEntry>, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(modifier = Modifier.projectDialogTestTags(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp).onPreviewKeyEvent {
-                if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (it.key) {
-                    Key.DirectionDown -> index = (current + 1).coerceAtMost(matches.lastIndex)
-                    Key.DirectionUp -> index = (current - 1).coerceAtLeast(0)
-                    Key.Enter -> matches.getOrNull(current)?.let(::activate)
-                    Key.Escape -> onDismiss()
-                    else -> return@onPreviewKeyEvent false
-                }
-                true
+                if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
+                    onDismiss()
+                    true
+                } else false
             }) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
+                        if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (it.key) {
+                            Key.DirectionDown -> index = (current + 1).coerceAtMost(matches.lastIndex)
+                            Key.DirectionUp -> index = (current - 1).coerceAtLeast(0)
+                            Key.Enter -> matches.getOrNull(current)?.let(::activate)
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        true
+                    },
                     label = { Text(stringResource(Res.string.workspace_quick_access)) },
                 )
                 if (matches.isEmpty()) Text(stringResource(Res.string.workspace_no_matches), Modifier.padding(12.dp))

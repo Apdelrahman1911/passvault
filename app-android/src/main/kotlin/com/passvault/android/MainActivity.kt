@@ -28,7 +28,7 @@ import com.passvault.android.lifecycle.AndroidLifecycleLockCoordinator
 import com.passvault.android.security.AndroidBiometricKeyStore
 import com.passvault.android.security.AndroidClipboardService
 import com.passvault.android.security.AndroidScreenshotProtection
-import com.passvault.shared.PassVaultApp
+import com.passvault.shared.di.LivePassVaultApp
 import org.koin.android.ext.android.inject
 
 /**
@@ -97,7 +97,7 @@ class MainActivity : FragmentActivity() {
                             },
                         ),
                 ) {
-                    PassVaultApp()
+                    LivePassVaultApp()
                 }
                 if (privacyCoverVisible) {
                     Box(

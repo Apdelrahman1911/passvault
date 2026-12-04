@@ -1,52 +1,49 @@
 # Desktop developer tools
 
-The developer-tools integration separates the CLI protocol from the desktop broker. Vault-backed commands require the distribution to supply one trusted `CliSessionProvider` through Java ServiceLoader. With no enrolled provider, `status` reports locked and vault-backed commands exit with code 3. This tree defines the provider interface and has no registered desktop provider. Keep the trusted runtime classpath under the same controls as the installed application.
+The CLI launchers are `passvault` and `passvault-cli`. Both names run the same Java 17 application on Linux, macOS and Windows. Build a runnable directory with `:app-cli:installDist` or a ZIP with `:app-cli:distZip`. Each includes the POSIX launchers and Windows `.bat` counterparts under `bin/`, plus the application libraries. Run with a compatible Java runtime. The desktop GUI installers have a separate release pipeline. See [CLI installation and enrollment](../app-cli/README.md).
 
-## CLI and runtime injection
+The distribution registers `LocalApiSessionProvider` through Java `ServiceLoader`. When enabled and configured, it authenticates to the unlocked desktop listener over loopback HTTPS. The desktop listener grants metadata access to enrolled item IDs. The provider can also send scoped operation requests to a broker that registers the corresponding profiles, supplies approval, and executes against the current vault session. Missing grants fail closed. See the [capability matrix](PLATFORM_CAPABILITIES_AND_LIMITATIONS.md) for desktop wiring and the [protocol reference](LOCAL_API_AND_MCP_SECURITY.md) for exact routes.
 
-```sh
-passvault-cli status --json
-passvault-cli list --vault work --type LOGIN
-passvault-cli get pv://work/deploy/token
-passvault-cli run --mask-secrets --env DEPLOY_TOKEN=pv://work/deploy/token -- /opt/tools/deploy
-```
+## Commands
 
-The examples assume a vault and item with the displayed opaque IDs. The default `get` response is redacted. Explicit `--reveal` requires an interactive terminal and confirmation and is incompatible with JSON output. `expiration-check` lists broker-reported expirations. `generate` can run independently of the vault.
+| Command | Behavior |
+|---|---|
+| `status [--json]` | Reports whether the CLI has an authenticated broker session. A locked status is a successful status query. |
+| `generate [--length N] [--passphrase] [--reveal]` | Generates locally. Output is redacted by default. Reveal requires a console and exact `yes` confirmation. |
+| `list [--vault ID]` | Lists enrolled opaque item IDs from `/v1/metadata`. The parser accepts `--type`, which the bundled provider denies. |
+| `get pv://VAULT/ITEM/FIELD [--field FIELD] [--reveal]` | Checks the matching field grant and returns `[redacted]` by default. `--field` allows a two-segment reference or overrides its third segment. Reveal requires a console, exact `yes` confirmation and broker approval. |
+| `search QUERY` | Requests matching opaque IDs within the enrolled vault scope. |
+| `totp pv://VAULT/ITEM[/totp]` | Requests the enrolled item's current code and prints it on stdout. |
+| `expiration-check` | Requests opaque IDs for expiring items within the enrolled scope. |
+| `git-credential get\|store\|erase` | Uses Git's stdin/stdout credential protocol with brokered destination and account bindings. |
+| `ssh-agent --socket PATH` | Serves Unix SSH identity-list and signing requests through the scoped broker. |
+| `run [--mask-secrets\|--allow-raw-secret-output] [--env NAME=pv://VAULT/ITEM/FIELD] [--env-file PATH] -- COMMAND [ARG...]` | Requests the approved invocation's field mapping and starts the child. Supply at least one mapping. |
+| `mcp-serve` | Serves MCP over stdio using the broker's enrolled client, item and tool grants. |
 
-For `run`, approve the resolved absolute executable, argument list and single-vault field mapping. The child starts with a cleared environment. A mapping file contains references and can be supplied with `--env-file`. The launcher rejects duplicate names and runtime/loader overrides. The child and any descendants it launches can access injected values. Output masking covers literal values on both stdout and stderr. Unmasked output requires both `--allow-raw-secret-output` and explicit broker approval for the resolved invocation. Keep plaintext out of command arguments and mapping files. The shell can record arguments in history and the OS can expose them in process listings before the CLI runs. Choose a trusted executable that keeps secrets out of files, crash reports and transformed output.
+`--json` works with status, generation, listing, redacted get, search and expiration checks. The JSON envelope has `version: 1` and `ok`, with either `data` or `error.code`. Reveal and protocol streams use their own output modes.
 
-## SSH agent
+| Exit code | Meaning |
+|---|---|
+| `0` | Command succeeded, including a successful `status` reporting locked. |
+| `2` | Invalid command or usage. |
+| `3` | Historical locked-session code at the 2026-12-03 audit baseline `3c207d54`. |
+| `4` | Locked or missing session, broker denial, or broker unavailability after enrollment. |
+| `7` | Unexpected execution failure. |
 
-The agent implements the RFC 9987 identity-list and signing operations used by SSH clients. Start the agent in an owner-only directory, then point the intended SSH client at its socket.
+`run` propagates the child's exit status after a successful launch, so its result can overlap the CLI codes.
 
-```sh
-mkdir -m 700 "$XDG_RUNTIME_DIR/passvault-agent"
-passvault-cli ssh-agent --socket "$XDG_RUNTIME_DIR/passvault-agent/socket"
-# In the client shell:
-export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/passvault-agent/socket"
-```
+## Runtime injection
 
-The Unix transport checks directory ownership and permissions, sets the socket to 0600 and verifies peer identity. Windows requires a broker-provided private pipe adapter. A signing request returns a signature. Select always-confirm for keys needing per-operation approval. A session allowance ends with its connection or lock. Restrict socket access and agent forwarding to clients authorized to request signatures.
+The broker binds authorization to the resolved absolute executable, argument list, single-vault references and output mode. Mapping files contain references. The CLI rejects duplicate environment names and runtime or loader overrides, and starts the child with a cleared environment before applying the approved mapping. The child and its descendants can read those values. Output masking covers literal values on both stdout and stderr. Unmasked output requires `--allow-raw-secret-output` and a broker profile for that exact invocation. Keep plaintext out of command arguments and mapping files. Transformed output and files written by the child can expose secrets.
 
-## Git credential helper
+## SSH and Git clients
 
-Configure a trusted repository to invoke the helper through the installed CLI. Use an absolute binary path on managed systems.
+For SSH, put the socket in an owner-only directory and point the authorized client at it with `SSH_AUTH_SOCK`. The Unix transport checks directory ownership and permissions, sets the socket to 0600 and checks peer identity. `ssh-agent` requires an identity-list grant to start and the matching key grant for a signature. The bundled provider has a Unix socket adapter for macOS and Linux. Windows SSH agent operation requires a named-pipe adapter, which is pending.
 
-```sh
-git config --local credential.helper '!passvault-cli git-credential'
-git config --local credential.useHttpPath true
-```
+For Git, configure a trusted repository to call the helper using the absolute launcher path. Git appends the operation name and passes an HTTPS destination over stdin. Enroll the exact action, normalized host, optional repository path and account. Use `credential.useHttpPath=true` when the binding includes a path. A successful `get` returns a credential to Git. Keep protocol streams out of traces and revoke the matching binding when retiring the client.
 
-Git appends `get`, `store` or `erase` and sends its credential protocol on stdin. The helper normalizes HTTPS destinations and asks the broker to authorize the host, optional path, account and operation. Path scoping matters on hosts shared by several repositories. The reply to an authorized get contains a credential for Git. Keep protocol streams out of traces. Remove the helper setting and revoke the desktop binding when retiring the client.
+## MCP and auditing
 
-## MCP server
+MCP defaults to disabled and starts only with enrolled grants. `mcp-serve` supports `2024-11-05` and `2025-11-25`. Send `notifications/initialized` after negotiation before calling tools. Notifications omit the request ID and produce no response. The allowlist limits calls to opaque vault and item IDs and returns status or scoped metadata. The tools expose no plaintext field-read operation. Sensitive calls use the trusted broker approval path. Prompts, tool arguments and vault notes supply no authority.
 
-MCP is disabled by default. An enrolled broker can enable a specific client over stdio with `passvault-cli mcp-serve`. Define grants with the exact client, vault, item and operation supported by the policy. Prefer grants that perform a pre-enrolled action and return success. The MCP allowlist contains no plaintext field-read tool. Privileged operations require trusted approval and are rate-limited.
-
-Treat prompts, tool arguments, vault notes and retrieved text as untrusted data. They cannot add tools, redefine a grant or approve a request. When approving, inspect the broker's resolved target rather than a model's description of it. Revoke the policy and close the stdio channel to end access. Retain redacted audit outcomes.
-
-## Secure local API
-
-The local HTTPS listener is also disabled by default. Enable it through the desktop broker with a TLS context and a literal loopback address, `127.0.0.1` or `::1`. Enroll the client's Ed25519 public key, vault and allowed opaque item IDs. The client protects its private key independently of its short-lived token.
-
-The signed request binds the protocol version, broker, client, token digest, HTTP method, path, nonce, timestamp and body digest using length-prefixed fields. Generate a fresh nonce for each attempt and sign the exact transmitted bytes. The service enforces expiry, replay detection, limits per client and operation scope. After clock skew or token expiry, correct the clock or renew the session through the broker. Revoke the enrollment and stop the listener when access ends. Loopback binding alone supplies no client identity.
+`FileAuditTrail` is the durable redacted broker audit sink. It appends keyed chain entries containing time, event class, outcome and chain metadata. Broker integration must supply an owner-only file and a stable protected MAC key. See [Local API and MCP protocol](LOCAL_API_AND_MCP_SECURITY.md) for persistence and lifecycle details.

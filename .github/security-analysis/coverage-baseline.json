@@ -39,13 +39,19 @@
       "native": 5
     },
     "allowedPartialParsing": {
-      "app-cli/src/main/kotlin/com/passvault/cli/PassVaultCliMain.kt": "71ce55f144915066923855e618d2ec71daa5ca79c7fa5ad9a0d27651119d38c3",
+      "app-cli/src/main/kotlin/com/passvault/cli/PassVaultCliMain.kt": "185d603473dbacc1f1be0a5bde2512e2360d2fcf80ae7d513674d02c944fbafd",
       "app-desktop/src/desktopMain/kotlin/com/passvault/desktop/security/biometric/DesktopBiometricNativeLoader.kt": "d5874bcb858caed3da8a12018299a3a5f799ab3664110f497939e58802c7381d",
       "app-desktop/src/desktopMain/kotlin/com/passvault/desktop/tray/DesktopSystemTray.kt": "b52e465104f0f5aa45e32f7aaf3850a9a9114058bb1f5c816287672818e05ce3",
-      "core/database/src/commonMain/kotlin/com/passvault/core/database/backup/VaultBackupV2Service.kt": "e7ae4316f0257aa837a94ab6760afe37d6b35b97ae9d4a36a2bea14a0a4d230f",
+      "core/database/src/commonMain/kotlin/com/passvault/core/database/backup/VaultBackupV2Service.kt": "2c01263370daeaa35a27aac0964ac46dd656183f34c2e59c0c350f272ec89037",
       "core/database/src/commonMain/kotlin/com/passvault/core/database/entity/MigrationStateEntity.kt": "460a268b29b8fc660f3f9b72df3c80994be5685b8415a296d0a535d162d27b34",
-      "shared/src/commonMain/kotlin/com/passvault/shared/navigation/adapters/MigrationControls.kt": "fb3f95a0e54ad6a5f661f502f07bec0f75e124b5fc227426bdc1fb259318a2c4",
-      "shared/src/commonMain/kotlin/com/passvault/shared/navigation/adapters/VaultRouteAdapters.kt": "04c7e62185514a41598a8fbed31f9ac5c462fb268ba36c2a21ab99a66789fd7b",
+      "core/sync/src/commonMain/kotlin/com/passvault/core/sync/sharing/ShareConsumptionStore.kt": "a03dd8a1d264531455979b1982c90ab080af6d09268c252ee60079b9df78180a",
+      "feature/credential/src/commonMain/kotlin/com/passvault/feature/credential/ui/CredentialDetailScreen.kt": "67537894e28f77190c6eb969855565c53ba625c73e13fd0b493985abac24918e",
+      "feature/settings/src/commonMain/kotlin/com/passvault/feature/settings/ui/AdvancedSecurityScreen.kt": "69a7cb6d1b944ec2fdff0bd4bdb825ef64d9a68525d33cf825421399f52fc5e4",
+      "shared/src/commonMain/kotlin/com/passvault/shared/expansion/LiveSyncDevicesController.kt": "ca99de4d66a095406838bb577353e21084e04588d3368d5fa38639a44bcf3ccb",
+      "shared/src/commonMain/kotlin/com/passvault/shared/expansion/RecoveryPanels.kt": "b6391273e8eb0bf4af2a34419d96596f8faef005674d1a468d57260c636b4e4e",
+      "shared/src/commonMain/kotlin/com/passvault/shared/navigation/adapters/ExpansionBindings.kt": "9ebc122efabbfed93d335727b89d338f336f51eaf4982ab4860512c9905fa1d0",
+      "shared/src/commonMain/kotlin/com/passvault/shared/navigation/adapters/MigrationControls.kt": "fe3793dd4a04dfb678df47edb7dcd7395c0c3836d40a82b76bad7039d0117dbe",
+      "shared/src/commonMain/kotlin/com/passvault/shared/navigation/adapters/VaultRouteAdapters.kt": "a9b6a2b8b2908ef40478471032b48694ddd02d11dd083a2cb506772f9ad95717",
       "shared/src/commonMain/kotlin/com/passvault/shared/platform/PlatformNavigationTransitions.kt": "2612c63a2b3a6cbc0fb4581212e62459620e76fd67a46c3dbb63f19a30637d51"
     }
   }

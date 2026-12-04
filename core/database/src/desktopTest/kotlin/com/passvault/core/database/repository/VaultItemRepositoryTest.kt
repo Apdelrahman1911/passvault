@@ -1,5 +1,6 @@
 package com.passvault.core.database.repository
 
+import androidx.room.useWriterConnection
 import com.passvault.core.database.attachment.DatabaseOnlyAttachmentLifecycleManager
 import com.passvault.core.database.item.ItemStateCodec
 import com.passvault.core.database.item.VaultItemRepository
@@ -10,19 +11,95 @@ import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.core.domain.model.SensitiveText
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class VaultItemRepositoryTest : RepositorySecurityIntegrationFixture() {
-    private fun items() = VaultItemRepository(
+    private fun items(clock: Clock = Clock.System) = VaultItemRepository(
         database, vaultRepository, cryptoEngine, credentialRepository, DatabaseOnlyAttachmentLifecycleManager,
         maxRevisions = 2,
+        clock = clock,
     )
+
+    @Test
+    fun `sync snapshot rejects concurrent edits and can restore content under another id`() = runTest {
+        createAndUnlockVault()
+        val repository = items()
+        val title = SensitiveText.from("Original fixture")
+        val renamed = SensitiveText.from("Edited fixture")
+        try {
+            val original = repository.create(
+                VaultItem(CredentialId(""), "", title, ItemPayload.SecureNote(title), createdAt = 0, updatedAt = 0),
+            )
+            val stale = repository.syncSnapshot {}
+            val edited = repository.update(original.copy(title = renamed))
+            assertFalse(repository.applySyncSnapshot(stale, emptyMap()) {})
+            val current = repository.syncSnapshot {}
+            assertEquals(setOf(edited.id.value), current.keys)
+            val target = "671dbc04-6aa3-462c-a95b-1b4a6aa99523"
+            assertTrue(repository.applySyncSnapshot(current, mapOf(target to current.getValue(edited.id.value))) {})
+            assertEquals(mapOf(target to current.getValue(edited.id.value)), repository.syncSnapshot {})
+            assertEquals(original.id, repository.listTrashSummariesPage().items.single().id)
+        } finally {
+            title.clear()
+            renamed.clear()
+        }
+    }
+
+    @Test
+    fun `trash deadline is inclusive and summaries retain item types and expiry`() = runTest {
+        createAndUnlockVault()
+        var millis = 100L
+        val items = items(object : Clock { override fun now() = Instant.fromEpochMilliseconds(millis) })
+        val title = SensitiveText.from("Clock fixture")
+        try {
+            val saved = items.create(
+                VaultItem(CredentialId(""), "", title, ItemPayload.SecureNote(title),
+                    createdAt = 0, updatedAt = 0, expiresAt = 300),
+            )
+            assertEquals(300L, items.listSummariesPage().items.single().expiresAt)
+            millis = 150L
+            items.moveToTrash(saved.id, 200L).clearSensitiveValues()
+            assertEquals(1, items.countTrash())
+            assertEquals(0, items.countActive())
+            items.purgeExpiredTrash(199L)
+            assertEquals(saved.id, items.listTrashSummariesPage().items.single().id)
+            items.purgeExpiredTrash(200L)
+            assertEquals(0, items.countTrash())
+        } finally {
+            title.clear()
+        }
+    }
+
+    @Test
+    fun `typed trash summary rejects a modified routing timestamp`() = runTest {
+        createAndUnlockVault()
+        val repository = items()
+        val title = SensitiveText.from("Trash routing fixture")
+        try {
+            val item = repository.create(
+                VaultItem(CredentialId(""), "", title, ItemPayload.SecureNote(title), createdAt = 0, updatedAt = 0),
+            )
+            repository.moveToTrash(item.id, Long.MAX_VALUE).clearSensitiveValues()
+            database.useWriterConnection { writer ->
+                writer.usePrepared("UPDATE typed_item_summary_index SET deleted_at = 1 WHERE credential_id = ?") {
+                    it.bindText(1, item.id.value)
+                    it.step()
+                }
+            }
+            assertFailsWith<CredentialRoutingIntegrityException> { repository.listTrashSummariesPage() }
+        } finally {
+            title.clear()
+        }
+    }
 
     @Test
     fun `all eighteen bodies survive Room and sodium round trip`() = runTest {

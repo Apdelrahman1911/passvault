@@ -3,7 +3,7 @@
     "name": "PassVault",
     "version": "1.0.0",
     "description": "Use your paired PassVault desktop vault on approved HTTPS sites.",
-    "permissions": ["nativeMessaging", "activeTab", "alarms", "storage", "webNavigation", "clipboardWrite"],
+    "permissions": ["nativeMessaging", "activeTab", "alarms", "storage", "webNavigation"],
     "content_security_policy": {
         "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
     },

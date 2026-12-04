@@ -1,15 +1,15 @@
 # Production-readiness audit ledger
 
-Last updated: 2026-09-03
-Overall state: **expanded remediation is implemented and focused verification passes; the final frozen-tree package,
-signing-validation, and full regression gates are in progress, while publisher/device/independent gates remain**
+Last reviewed 2026-12-03. The current Room schema is v7. The independent baseline audit and historical CI runs
+provide source-bound evidence. The frozen remediation tree still requires its own qualification and signing
+validation. See the [current release checklist](../RELEASE_CHECKLIST.md) and [capability matrix](PLATFORM_CAPABILITIES_AND_LIMITATIONS.md).
 
-This is the persistent source of truth for the audit. A code review or successful compilation is not recorded as a
-manual device/visual pass.
+The inventories and resolved issue register below record the historical baseline reviewed through 2026-09-03.
+Later evidence and its source scope are recorded in the dated command log.
 
 ## Status and severity
 
-- `VERIFIED`: implementation exists and its listed automated verification passed in this checkout.
+- `VERIFIED`: implementation exists and its listed verification passed within the stated evidence scope.
 - `SOURCE`: code and states were reviewed and compiled; interactive platform verification is still required.
 - `OPEN`: actionable repository work remains.
 - `EXTERNAL`: requires a device, operating system, publisher asset, prior release, or independent reviewer not
@@ -86,7 +86,7 @@ screen-reader sweeps remain platform gates and are not falsely marked as automat
 | Backup export -> read/import -> wrong password/corruption/version -> preview -> restore | backup integration tests pass |
 | Settings/theme change -> persistence/restart | settings tests and platform store source review pass |
 | Process termination during edit | sensitive route is not restored; repository transaction boundary protects committed data |
-| Database upgrade | exported schemas 1 through 5, every supported upgrade to 5, fresh schema 5, foreign-key/index checks, and injected-failure rollback tests pass |
+| Database upgrade | 2026-09-03 historical v1–v5 upgrade, fresh install, foreign-key/index and rollback results passed. Current v7 qualification is tracked in GATE-004. |
 | Attach files -> rename/open/export/delete -> backup/restore | repository, authenticated-container tamper, file-system, cancellation, duplicate/concurrent, boundary, and controller tests pass; native picker/viewer smoke remains |
 | iOS device lock -> protected data unavailable -> unlock -> runtime rebuild | state-machine, shutdown-order, WAL-checkpoint, protection-class, iOS simulator tests, and unsigned Xcode Debug build pass; forced-I/O and repeated-cycle physical-device gate remains |
 
@@ -106,7 +106,7 @@ screen-reader sweeps remain platform gates and are not falsely marked as automat
 | SEC-010 | S0 | mobile convenience unlock must not persist a password or trust prompt success alone | biometric auth needs a cryptographic path to the existing VEK | Android auth-per-use Keystore wrapping and iOS device-only `biometryCurrentSet` Keychain storage; candidate VEK authenticates the vault verification record before session publication | unlock ViewModel tests, real Room/libsodium wrong-key tests, Android compile, iOS simulator compile | VERIFIED at source/test/compile level; physical-device matrix OPEN |
 | DATA-001 | S0 | credential payload/relationships/history could partially update | multi-DAO writes lacked one transaction | Room transaction boundaries and explicit reference validation | repository integration tests | VERIFIED |
 | DATA-002 | S0 | restore could destroy the current vault before validation | import/replace stages were not separated | read/authenticate/decode/validate before one replacement transaction | corrupt/wrong/rollback tests | VERIFIED |
-| DATA-003 | S1 | folder column and compatibility cross-reference could diverge | two relationship representations were written independently | synchronize both in repository transactions; schema 5 enforces the canonical folder pointer and its migration rebuilds the compatibility row | relationship, constraint, direct-delete, and migration tests | VERIFIED |
+| DATA-003 | S1 | folder column and compatibility cross-reference could diverge | two relationship representations were written independently | synchronize both in repository transactions; the v4 → v5 migration enforces the canonical folder pointer and its migration rebuilds the compatibility row | relationship, constraint, direct-delete, and migration tests | VERIFIED |
 | DATA-004 | S1 | folder/tag duplicates, missing references, and cycles were under-validated | validation split across UI and DAO | repository-level normalized duplicate, existence, parent, and cycle checks | repository tests | VERIFIED |
 | DATA-005 | S1 | entry counts/history/favorite state could become inconsistent | mutation side effects were incomplete | transactional count/history/update handling | integration tests | VERIFIED |
 | STATE-001 | S0 | rapid actions could duplicate navigation or writes | unguarded coroutine launches/effects | operation mutex/jobs, admission checks, single effect handling | ViewModel rapid-event tests | VERIFIED |
@@ -144,7 +144,7 @@ screen-reader sweeps remain platform gates and are not falsely marked as automat
 | DEAD-001 | S2 | empty attachment feature module and duplicate route files remained in build | abandoned scaffolding | empty module removed; production attachment behavior now lives at credential/domain/database/platform boundaries | Gradle configuration/compile | VERIFIED |
 | DEAD-002 | S2 | Desktop tray exposed unreachable notification/icon/visibility helpers | prototype public API had no production or test consumers | removed unused helpers and made active tray text an explicit localized setup contract | whole-repository reference scan and Desktop compile/startup smoke | VERIFIED |
 | CLEAN-001 | S2 | generated compiler/test logs accumulated at repository root | diagnostic output was redirected into source-tree files during earlier repairs | removed 52 temporary log/text artifacts and ignored `.pvault` exports | final repository scan | VERIFIED |
-| DATA-006 | S1 | exact folder/tag lookup predicates scanned their tables | schema 1 lacked indexes for the keyed blind-index columns | Room 1 -> 2 adds only `folder_records.name_hash` and `tag_records.name_hash`; later migrations remain non-destructive | exported schemas, every supported upgrade to 5, fresh/rollback tests, and `EXPLAIN QUERY PLAN` index assertions | VERIFIED |
+| DATA-006 | S1 | exact folder/tag lookup predicates scanned their tables | schema 1 lacked indexes for the keyed blind-index columns | Room 1 -> 2 adds only `folder_records.name_hash` and `tag_records.name_hash`; later migrations remain non-destructive | 2026-09-03 v1–v5 schema exports, upgrade/fresh/rollback tests and `EXPLAIN QUERY PLAN` assertions | VERIFIED |
 | BACKUP-001 | S0 | format-1 backup processing could retain the complete backup and multiple decoded copies in memory and could not carry attachment bytes | monolithic JSON/base64 snapshot architecture | default format 2 streams authenticated bounded records and attachment objects, validates a final transcript, stages before one Room replacement, and retains bounded legacy read support | limit/large-row/50k-row/tamper/truncation/cancellation/rollback/staging tests and capacity model | VERIFIED |
 | BACKUP-002 | S2 | a new backup passphrase could exactly reuse the vault master password despite the documented separation | export validated only format and strength and never consulted the active vault | both writers now use a verify-only trial unwrap, compare the candidate VEK with the leased active VEK in constant time, reject exact reuse, and fail closed when verification is unavailable; existing imports remain compatible | exact/distinct/locked/unavailable/cancellation/wipe/error-mapping tests across Desktop, Android host, and iOS simulator plus Detekt and localization validation | VERIFIED |
 | ATTACH-001 | S0 | attachment metadata had no production content-storage lifecycle | no authenticated blob store, transaction/file coordination, or platform boundary existed | independent per-object encryption/AAD, opaque app-private paths, staged/ready states, atomic writes, ownership/metadata binding, limits, validated orphan/staging cleanup, controlled platform handoff, UI, localization, and format-2 backup integration | repository/crypto/tamper/file-system/crash-staging/cancellation/concurrency/boundary/backup/controller/platform tests and Android/Desktop/iOS compile | VERIFIED at automated/source level; physical/native interaction open |
@@ -159,10 +159,10 @@ screen-reader sweeps remain platform gates and are not falsely marked as automat
 
 | ID | Sev | Required work | Completion evidence | State |
 |---|---|---|---|---|
-| GATE-001 | S0 | zero-baseline Detekt, root `check`, dependency policy, Android Debug/screenshot identity checks and Release APK/AAB/R8, iOS Release validation, current-host Desktop package/runtime inspection, and exact packaged-launch startup after the final frozen source edit | successful final command log and unchanged candidate-tree digest | OPEN: every repository-controlled gate passes; the final Desktop package is blocked by missing verified publisher metadata and a supported non-Homebrew JDK 17 |
-| GATE-002 | S1 | remaining Android interactive lifecycle, process recreation, IME, rotation, picker cancellation/permissions, screenshot, clipboard, accessibility/font/RTL sweep; install and cold-start Logcat smoke now pass on a physical Android 10 device | completed emulator/device matrix with results | EXTERNAL |
+| GATE-001 | S0 | zero-baseline Detekt, root `check`, dependency policy, Android Debug/screenshot identity checks and Release APK/AAB/R8, iOS Release validation, current-host Desktop package/runtime inspection, and exact packaged-launch startup after the final frozen source edit | successful final command log and unchanged candidate-tree digest | OPEN for the frozen candidate. Baseline CI passed at `3c207d54` on 2026-12-03. |
+| GATE-002 | S1 | remaining Android interactive lifecycle, process recreation, IME, rotation, picker cancellation/permissions, screenshot, clipboard, accessibility/font/RTL sweep; historical cold-start smoke on a physical Android 10 device is recorded under BUILD-010 | completed emulator/device matrix with results | EXTERNAL |
 | GATE-003 | S1 | Desktop interactive resize/minimize/focus/keyboard/tray/clipboard/concealment/file-dialog/light-dark/accessibility sweep; screen-capture prevention is not claimed | graphical Windows/Linux/macOS matrix | EXTERNAL |
-| GATE-004 | S1 | every supported schema upgrade, fresh install, index plan, and migration failure safety | exported schemas 1 through 5 and migration tests | VERIFIED |
+| GATE-004 | S1 | every supported schema upgrade, fresh install, index plan, and migration failure safety | Room v1–v7 exports, every v1–v6 upgrade to v7, fresh v7 install, index plans and rollback on the exact candidate | OPEN for the candidate. See the 2026-09-03 and 2026-12-03 migration evidence. |
 | GATE-005 | S0 | release identity and trust | publisher license/owner/contact plus real Android/iOS/macOS/Windows credentials and protected validation run | EXTERNAL |
 | GATE-006 | S0 | independent security assurance | third-party cryptographic review and penetration-test report | EXTERNAL |
 | GATE-007 | S1 | iOS runtime assurance | Xcode build plus physical-device lifecycle, protected-data forced-I/O/WAL and repeated lock cycles, Keychain, camera, document, and UI tests | EXTERNAL |
@@ -170,7 +170,8 @@ screen-reader sweeps remain platform gates and are not falsely marked as automat
 | GATE-009 | S2 | zero-baseline Detekt and fail-closed security analysis after all remediation | successful coverage inventory, detection canary, OpenGrep scan, and `gradlew detekt`; no ignored failure | VERIFIED |
 | GATE-010 | S1 | mobile biometric runtime behavior | physical Android and iPhone tests for success, cancel, lockout, backgrounding, process recreation, and enrollment invalidation | EXTERNAL |
 | GATE-011 | S0 | real production-signing assurance without publication | protected `production-signing-validation` run using publisher credentials, Accepted macOS notarization, verified/stapled Gatekeeper state, valid iOS archive/IPA, and timestamped Windows signatures, all bound to one approved candidate | EXTERNAL |
-| GATE-012 | S1 | repository-host security controls | enable and read back GitHub secret scanning, push protection, and Dependabot security updates; vulnerability alerts are already enabled | EXTERNAL: disabled on 2026-09-03; changing repository settings requires owner authorization |
+| GATE-012 | S1 | Owner-managed GitHub secret scanning and push protection | Read back the settings after authorized changes under [#232](https://github.com/Apdelrahman1911/passvault/issues/232) | EXTERNAL. Both were disabled on 2026-12-03. |
+| GATE-013 | S1 | Candidate-matched native UI qualification | Dated `ui-test-actions` v5.0.0 reports for Android, iOS, macOS ARM64, macOS Intel, Windows and Linux | OPEN. The 2026-12-03 passing six-row run used v4.5.4 at `cd5706bd`. |
 
 `GATE-008` was resolved without warning suppression. The only warning left by `help --warning-mode all` is that an
 iOS simulator test cannot run on a Windows host; compile-only iOS simulator tasks pass.
@@ -276,10 +277,17 @@ synchronous persistence failure; the KTX helper discards that Boolean result.
 | 2026-09-03 | issue #108 real-Room/libsodium Desktop timing probe and source/threat-model review | CLOSE/ACCEPT: one controlled run measured wrong-password failure at 95.7 ms, malformed metadata at 0.35 ms, and missing metadata at 0.80 ms, all with the same message. The difference confirms fail-fast validation but exposes only vault structure already visible to the required local/database attacker, not password content. Pre-KDF bounds remain an intentional resource-safety control; deterministic tests assert both no KDF on malformed/missing metadata and one KDF for a valid-metadata wrong password. |
 | 2026-09-03 | issue #115 entity/schema/query/writer/object-format/backup review, Room schema report, and `gradlew :core:database:desktopTest --tests '*CredentialMetadataBoundaryTest*' detekt verifyDependencies --max-workers=2` | CLOSE/ACCEPT: schema versions 1–5 are contiguous; icon, color, MIME, and size are confirmed plaintext inside the accepted local metadata boundary. Current UI creation emits no icon or tag color, new MIME is a bounded detector category, exact size is needed for quota and authenticated-length checks and remains inferable from unpadded object framing, and dropping the unused color index alone would not conceal its column. Current-schema tests now allowlist every folder, tag, attachment, credential, and relationship column/index so expansion requires review; focused tests and gates passed. |
 | 2026-09-03 | issue #140 pinned-AAR/JNA source inspection, baseline/narrowed R8 artifact comparison, policy failure injections, and `gradlew :app-android:verifyAndroidR8Policy :app-android:minifyReleaseWithR8 :app-android:detekt --max-workers=2` | CLOSE/ACCEPT: the AAR has 82 binding classes, a 152-method JNA interface, five JNA structures, and no consumer rules. The current rule retains all 82 names. A scratch-only boundary rule compiled, retained 11 classes, and reduced `classes.dex` from 5,480,288 to 5,419,036 bytes, but no device was available to establish runtime safety. The broad keep remains; blanket warning suppression was removed, the 247-task focused gate passed, and injected extra-keep/blanket-suppression rules both failed the new policy task. |
+| 2026-12-03 | Room v7 source and exports | SOURCE: schemas v1–v7 and migrations through v6 → v7 are registered. The v6 typed-item and v7 passkey schemas have explicit migration fixtures in the remediation tree. Candidate upgrade/fresh/rollback receipts remain open. |
+| 2026-12-03 | Main CI at `3c207d54` | PASS: baseline builds, tests and CI gate. [CI run](https://github.com/Apdelrahman1911/passvault/actions/runs/47087005630) |
+| 2026-12-03 | Independent CLI/core and companion probes | PASS within their tested fixture scope: 14 JVM CLI/core tests, 28 native launcher tests, 18 Node sync-server tests and 78 extension tests. The baseline review also recorded broker and packaging gaps. |
+| 2026-12-03 | Companion and native UI CI at `cd5706bd` | PASS: hosted companion suites and all six installed/package UI rows. This UI run used `ui-test-actions` v4.5.4. [Companion run](https://github.com/Apdelrahman1911/passvault/actions/runs/47079232356), [native UI run](https://github.com/Apdelrahman1911/passvault/actions/runs/47079232373) |
+| 2026-12-03 | Native UI workflow source | SOURCE: both workflow pins use `ui-test-actions` v5.0.0. Candidate-bound v5.0.0 reports remain open. [Testing](TESTING.md#test-evidence-and-qualification) |
+| 2026-12-03 | GitHub Dependabot settings and config | VERIFIED: vulnerability alerts returned HTTP 204 (enabled), `automated-security-fixes.enabled=false` (automatic security PRs disabled), and `.github/dependabot.yml` was absent (scheduled version PRs disabled). |
+| 2026-12-03 | GitHub secret scanning and push protection | EXTERNAL: both disabled. Owner-managed through #232. |
 
 ## Completion rule
 
-The expanded implementation is not declared complete until `GATE-001` passes from a frozen unchanged tree. Public
+The expanded implementation is not declared complete until `GATE-001`, `GATE-004` and `GATE-013` pass from a frozen candidate. Public
 production readiness additionally requires the applicable `GATE-002`, `GATE-003`, `GATE-005`, `GATE-006`,
 `GATE-007`, `GATE-010`, and `GATE-011` publisher/device/independent evidence. The repository cannot truthfully
 manufacture those external results, and no workflow may publish while the no-publication signing validation remains

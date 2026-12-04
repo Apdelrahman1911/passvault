@@ -9,12 +9,19 @@ const formTokens = new WeakMap<HTMLFormElement, string>()
 let approvedForm: HTMLFormElement | null = null
 let approvedFields: ReturnType<typeof detect>['fields'] = {}
 let banner: HTMLElement | undefined
-function notice(text: string, act: () => void) {
+let lang: 'ar' | 'en' = navigator.language.startsWith('ar') ? 'ar' : 'en'
+const labels = {
+    en: { fill: 'Fill with PassVault', save: 'Save or update in PassVault' },
+    ar: { fill: 'التعبئة باستخدام PassVault', save: 'الحفظ أو التحديث في PassVault' },
+}
+function notice(label: keyof typeof labels.en, act: () => void) {
     banner?.remove()
     banner = document.createElement('div')
     const shadow = banner.attachShadow({ mode: 'closed' })
     const button = document.createElement('button')
-    button.textContent = text
+    button.lang = lang
+    button.dir = lang === 'ar' ? 'rtl' : 'ltr'
+    button.textContent = labels[lang][label]
     button.addEventListener('click', (event) => {
         if (event.isTrusted) act()
     })
@@ -22,17 +29,30 @@ function notice(text: string, act: () => void) {
     document.documentElement.append(banner)
 }
 if (origin && window === window.top) {
+    const setLanguage = (value: unknown) => {
+        const next =
+            value === 'ar' || value === 'en' ? value : navigator.language.startsWith('ar') ? 'ar' : 'en'
+        if (lang !== next) banner?.remove()
+        lang = next
+    }
+    void browser.storage.local.get('lang').then(
+        (prefs) => setLanguage(prefs.lang),
+        () => {},
+    )
+    browser.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.lang) setLanguage(changes.lang.newValue)
+    })
     document.addEventListener('focusin', async (event) => {
         const form = event.target instanceof HTMLInputElement && event.target.form
         if (!form || !authorizedForm(form, origin) || !detect(form).kind) return
         selected = form
         if (await browser.runtime.sendMessage({ type: 'inline' }))
-            notice('PassVault', () => {
+            notice('fill', () => {
                 void browser.runtime.sendMessage({ type: 'show' })
             })
     })
     function offerSave(form: HTMLFormElement) {
-        notice('Save or update in PassVault', () => {
+        notice('save', () => {
             const value = submission(form, origin!)
             if (value) void browser.runtime.sendMessage({ type: 'save', documentToken, value })
             banner?.remove()

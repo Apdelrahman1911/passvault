@@ -1,6 +1,7 @@
 services:
   passvault-sync:
     build: .
+    # Inherit the image HEALTHCHECK, which probes /readyz against /data.
     image: passvault-sync-server:1.0.0
     restart: unless-stopped
     read_only: true

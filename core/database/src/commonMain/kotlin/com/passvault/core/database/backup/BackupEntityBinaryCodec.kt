@@ -25,7 +25,10 @@ internal data class BackupStreamManifest(
     val passwordHistoryCount: Int,
     val metadataSchemaVersion: Int = CURRENT_BACKUP_METADATA_SCHEMA_VERSION,
     val managedAttachmentObjectBytes: Long?,
+    val freshness: BackupFreshness? = null,
 )
+
+internal data class BackupFreshness(val vaultId: String, val generation: Long, val exportedAt: Long)
 
 /** One typed Room value. Only encrypted payload bytes cross this boundary. */
 internal sealed interface BackupMetadataValue {
@@ -103,6 +106,12 @@ internal object BackupEntityBinaryCodec {
                     require(objectBytes in 0..BackupLimits.MAX_BACKUP_BYTES)
                     writeLong(objectBytes)
                 }
+                if (version == FRESHNESS_METADATA_SCHEMA_VERSION) {
+                    val info = requireNotNull(value.freshness)
+                    writeString(info.vaultId, MAX_IDENTIFIER_UTF8_BYTES)
+                    writeLong(info.generation)
+                    writeLong(info.exportedAt)
+                }
             }
             .readByteArray()
     }
@@ -127,15 +136,21 @@ internal object BackupEntityBinaryCodec {
                 null
             },
         )
+        val freshness = if (metadataSchemaVersion == FRESHNESS_METADATA_SCHEMA_VERSION) {
+            val vault = source.readString(MAX_IDENTIFIER_UTF8_BYTES)
+            val generation = source.readLong().also { require(it > 0) }
+            val exportedAt = source.readLong().also { require(it > 0) }
+            BackupFreshness(vault, generation, exportedAt)
+        } else null
         require(source.exhausted())
-        manifest
+        manifest.copy(freshness = freshness)
     }
 
     fun encode(
         value: BackupMetadataValue,
         metadataSchemaVersion: Int = CURRENT_BACKUP_METADATA_SCHEMA_VERSION,
     ): ByteArray {
-        require(metadataSchemaVersion == CURRENT_BACKUP_METADATA_SCHEMA_VERSION)
+        require(metadataSchemaVersion in CURRENT_BACKUP_METADATA_SCHEMA_VERSION..FRESHNESS_METADATA_SCHEMA_VERSION)
         val sink = Buffer()
         when (value) {
             is BackupMetadataValue.Metadata -> sink.writeMetadata(value.value)
@@ -456,7 +471,7 @@ internal object BackupEntityBinaryCodec {
     }
 
     private fun requireSupportedMetadataSchema(version: Int) {
-        require(version in LEGACY_BACKUP_METADATA_SCHEMA_VERSION..CURRENT_BACKUP_METADATA_SCHEMA_VERSION)
+        require(version in LEGACY_BACKUP_METADATA_SCHEMA_VERSION..FRESHNESS_METADATA_SCHEMA_VERSION)
     }
 
     private const val MAX_IDENTIFIER_UTF8_BYTES = 256 * 4
@@ -492,7 +507,8 @@ internal object BackupEntityBinaryCodec {
 
     // Keep these sums aligned with the write/read methods above. The credential ceiling includes
     // the retired schema-1 title blind-index field because existing format-2 backups remain readable.
-    private const val MANIFEST_MAX_BYTES = INT_BYTES + 8 * INT_BYTES + LONG_BYTES
+    private const val MANIFEST_MAX_BYTES =
+        INT_BYTES + 8 * INT_BYTES + LONG_BYTES + INT_BYTES + MAX_IDENTIFIER_UTF8_BYTES + 2 * LONG_BYTES
     private const val METADATA_MAX_BYTES =
         3 * INT_BYTES +
             IDENTIFIER_FIELD_MAX_BYTES +
@@ -580,6 +596,7 @@ private fun CredentialRecordEntity.clearBinaryFields() {
 internal const val LEGACY_BACKUP_METADATA_SCHEMA_VERSION = 1
 internal const val PRE_STORAGE_ACCOUNTING_METADATA_SCHEMA_VERSION = 2
 internal const val STORAGE_ACCOUNTING_METADATA_SCHEMA_VERSION = 3
+internal const val FRESHNESS_METADATA_SCHEMA_VERSION = 4
 internal const val CURRENT_BACKUP_METADATA_SCHEMA_VERSION = STORAGE_ACCOUNTING_METADATA_SCHEMA_VERSION
 
 private fun AttachmentRecordEntity.clearBinaryFields() {

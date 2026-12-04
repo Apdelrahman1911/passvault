@@ -5,6 +5,7 @@ import platform
 import secrets
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 HOSTS = {"android": ("Linux", "x86_64"), "linux": ("Linux", "x86_64"),
@@ -31,6 +32,10 @@ def export(file, key, value):
         print(f"{key}={value}", file=out)
 
 
+def android_variant(mode):
+    return {"smoke": "debug", "full": "storeScreenshot"}[mode]
+
+
 def main():
     row = os.environ["PV_ROW"]
     verify_host(row, platform.system(), platform.machine())
@@ -43,20 +48,23 @@ def main():
         subprocess.run(args, check=True)
 
     def run_gradle(*args):
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 subprocess.run((gradle, *args), check=True)
                 return
             except subprocess.CalledProcessError:
-                if attempt == 0:
+                if attempt < 2:
+                    time.sleep(10 * (attempt + 1))
                     continue
                 raise
 
     gradle = str(Path("gradlew.bat" if row == "windows" else "gradlew").resolve())
     if row == "android":
         app = "com.passvault.android.debug"
-        run_gradle(":app-android:assembleDebug")
-        apk, = Path("app-android/build/outputs/apk/debug").glob("*.apk")
+        # Full runs use the existing screenshot-only APK on the disposable emulator.
+        variant = android_variant(os.environ["PV_MODE"])
+        run_gradle(f":app-android:assemble{variant[0].upper()}{variant[1:]}")
+        apk, = Path("app-android/build/outputs/apk", variant).glob("*.apk")
         run("adb", "install", "-r", str(apk))
         run("adb", "shell", "pm", "clear", app)
     elif row == "ios":

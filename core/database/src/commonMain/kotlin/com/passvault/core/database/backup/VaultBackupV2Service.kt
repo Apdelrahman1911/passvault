@@ -25,6 +25,7 @@ import okio.Buffer
 import okio.BufferedSink
 import okio.HashingSource
 import okio.buffer
+import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 /** Authenticated, row-streaming backup implementation for format version 2. */
@@ -45,6 +46,7 @@ internal class VaultBackupV2Service(
     ) -> Boolean,
 ) {
     private val v3 = VaultBackupV3Service(database.itemEnvelopeDao(), passkeyAdapter)
+    private val freshnessAnchor = BackupGenerationAnchor(database)
     private val attachmentCodec = AttachmentContainerCodec(blobStore, cryptoEngine)
 
     suspend fun create(
@@ -63,7 +65,11 @@ internal class VaultBackupV2Service(
                     if (formatVersion == 2) check(!backupDao.hasItemEnvelopes())
                     writer = BackupV2Writer.create(sink, password, cryptoEngine, formatVersion)
                     val activeWriter = requireNotNull(writer)
-                    val (validated, keyOrder) = writeSnapshotMetadata(activeWriter, onProgress)
+                    val vault = requireNotNull(backupDao.getVaultMetadata()).vaultId
+                    val freshness = BackupFreshness(
+                        vault, freshnessAnchor.advance(vault), Clock.System.now().toEpochMilliseconds(),
+                    )
+                    val (validated, keyOrder) = writeSnapshotMetadata(activeWriter, freshness, onProgress)
                     var totalObjectBytes = 0L
                     val progress = AttachmentProgress(validated.manifest, onProgress)
                     var managedIndex = 0
@@ -122,7 +128,9 @@ internal class VaultBackupV2Service(
                 )
             }
             cryptoEngine.secureWipe(firstPass.metadataTranscript)
-            Result.success(firstPass.validated.manifest.toInspection(passkeys = firstPass.validated.passkeys))
+            Result.success(firstPass.validated.manifest.toInspection(
+                passkeys = firstPass.validated.passkeys, vaultId = firstPass.vaultId,
+            ))
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -175,7 +183,7 @@ internal class VaultBackupV2Service(
                     stagedPaths = stagedPaths,
                 ) { committed = true }
                 Result.success(firstPass.validated.manifest.toRestoreInspection(
-                    attachmentCleanupSucceeded, firstPass.validated.passkeys,
+                    attachmentCleanupSucceeded, firstPass.validated.passkeys, firstPass.vaultId,
                 ))
             }
         } catch (cancel: CancellationException) {
@@ -226,6 +234,7 @@ internal class VaultBackupV2Service(
                             expectedTranscript = expectedTranscript,
                             stagedPaths = stagedPaths,
                         )
+                        replayManifest.freshness?.let { freshnessAnchor.advance(it.vaultId, it.generation) }
                     }
                     onCommitted()
                 }
@@ -246,6 +255,7 @@ internal class VaultBackupV2Service(
 
     private suspend fun writeSnapshotMetadata(
         writer: BackupV2Writer,
+        freshness: BackupFreshness,
         onProgress: (Int) -> Unit,
     ): Pair<ValidatedBackupStream, BackupDatabaseTextOrder> = database.useReaderConnection { connection ->
         connection.deferredTransaction {
@@ -257,16 +267,20 @@ internal class VaultBackupV2Service(
                 require(!statement.step()) { "Database encoding is ambiguous" }
                 selected
             }
-            writeMetadataStream(writer, order, onProgress) to order
+            writeMetadataStream(writer, order, freshness, onProgress) to order
         }
     }
 
     private suspend fun writeMetadataStream(
         writer: BackupV2Writer,
         keyOrder: BackupDatabaseTextOrder,
+        freshness: BackupFreshness,
         onProgress: (Int) -> Unit,
     ): ValidatedBackupStream {
-        val manifest = readDatabaseManifest(keyOrder)
+        val manifest = readDatabaseManifest(keyOrder).copy(
+            metadataSchemaVersion = FRESHNESS_METADATA_SCHEMA_VERSION,
+            freshness = freshness,
+        )
         val validator = newValidator(manifest)
         val manifestBytes = BackupEntityBinaryCodec.encodeManifest(manifest)
         try {
@@ -277,6 +291,7 @@ internal class VaultBackupV2Service(
 
         val metadata = requireNotNull(backupDao.getVaultMetadata()) { "Vault metadata is missing" }
             .copy(entryCount = manifest.credentialCount)
+        check(metadata.vaultId == freshness.vaultId)
         writeMetadataValue(writer, validator, BackupMetadataValue.Metadata(metadata))
         keyOrder.emitSingleKeyPages(
             limit = SMALL_PAGE_ROWS,
@@ -357,13 +372,7 @@ internal class VaultBackupV2Service(
     ): FirstPass {
         val manifest = readManifest(reader)
         val validator = newValidator(manifest)
-        readMetadataRows(reader, manifest, validator, consumer = null)
-        val passkeys = if (reader.version == 3) {
-            v3.read(reader, validator.typedAnchorIds, insert = false)
-        } else PasskeyBackupCounts()
-        if (stageObjects && passkeys.eligibleSoftware > 0) requireNotNull(passkeyAdapter)
-        readMetadataEnd(reader)
-        val validated = validator.finish().copy(passkeys = passkeys)
+        val (validated, snapshotVault) = readAuthenticatedMetadata(reader, validator, stageObjects)
         val transcript = reader.metadataTranscript()
         var completed = false
         try {
@@ -402,10 +411,28 @@ internal class VaultBackupV2Service(
             }
             reader.requireExhausted()
             completed = true
-            return FirstPass(validated, transcript)
+            return FirstPass(validated, transcript, snapshotVault)
         } finally {
             if (!completed) cryptoEngine.secureWipe(transcript)
         }
+    }
+
+    private suspend fun readAuthenticatedMetadata(
+        reader: BackupV2Reader, validator: BackupStreamValidator, stageObjects: Boolean,
+    ): Pair<ValidatedBackupStream, String> {
+        var vaultId: String? = null
+        readMetadataRows(reader, validator.manifest, validator) { value ->
+            if (value is BackupMetadataValue.Metadata) vaultId = value.value.vaultId
+        }
+        val snapshotVault = requireNotNull(vaultId)
+        require(validator.manifest.freshness?.vaultId?.let { it == snapshotVault } != false)
+        val passkeys = if (reader.version == 3) {
+            v3.read(reader, validator.typedAnchorIds, insert = false)
+        } else PasskeyBackupCounts()
+        if (stageObjects && passkeys.eligibleSoftware > 0) requireNotNull(passkeyAdapter)
+        readMetadataEnd(reader)
+        val validated = validator.finish().copy(passkeys = passkeys)
+        return validated to snapshotVault
     }
 
     private suspend fun replayMetadataIntoRoom(
@@ -834,6 +861,7 @@ internal class VaultBackupV2Service(
     private data class FirstPass(
         val validated: ValidatedBackupStream,
         val metadataTranscript: ByteArray,
+        val vaultId: String,
     )
 
     private data class WrittenAttachment(
@@ -866,6 +894,7 @@ internal fun minimumRestoreAvailableBytes(remainingObjectBytes: Long): Long {
 private fun BackupStreamManifest.toInspection(
     warnings: List<VaultBackupService.BackupWarning> = emptyList(),
     passkeys: PasskeyBackupCounts = PasskeyBackupCounts(),
+    vaultId: String? = freshness?.vaultId,
 ) = VaultBackupService.BackupInspection(
     credentialCount = credentialCount,
     folderCount = folderCount,
@@ -873,13 +902,18 @@ private fun BackupStreamManifest.toInspection(
     attachmentCount = attachmentCount,
     warnings = warnings,
     passkeys = passkeys,
+    vaultId = vaultId,
+    backupGeneration = freshness?.generation,
+    exportedAtEpochMs = freshness?.exportedAt,
 )
 
 private fun BackupStreamManifest.toRestoreInspection(
     attachmentCleanupSucceeded: Boolean,
     passkeys: PasskeyBackupCounts,
+    vaultId: String,
 ) = toInspection(
     passkeys = passkeys,
+    vaultId = vaultId,
     warnings = if (attachmentCleanupSucceeded) {
         emptyList()
     } else {

@@ -2,6 +2,7 @@ package com.passvault.shared.di
 
 import com.passvault.shared.navigation.GeneratedPasswordHandoff
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.LibsodiumCryptoEngine
 import com.passvault.core.crypto.PasswordGenerator
@@ -38,11 +39,16 @@ import com.passvault.feature.vault.presentation.TwoFactorCodesViewModel
 import com.passvault.feature.credential.presentation.CredentialViewModel
 import com.passvault.feature.generator.presentation.GeneratorViewModel
 import com.passvault.feature.settings.presentation.SettingsViewModel
+import com.passvault.feature.backup.presentation.BackupGeneration
+import com.passvault.feature.backup.presentation.BackupRestoreFreshness
 import com.passvault.feature.backup.presentation.BackupViewModel
+import kotlin.time.Instant
 import com.passvault.core.security.breach.platformOfflineBreachPicker
 import com.passvault.core.security.breach.platformBreachLookup
 import com.passvault.feature.health.presentation.HealthViewModel
+import com.passvault.shared.navigation.adapters.VaultHealthComparison
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.koin.core.module.Module
@@ -50,6 +56,7 @@ import org.koin.core.definition.Definition
 import org.koin.core.definition.KoinDefinition
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 
 /**
  * Main application module providing all dependencies.
@@ -65,6 +72,9 @@ object AppModule {
         featureModule,
     )
 
+    fun getLiveModules(platformModule: Module, slotModule: Module? = null): List<Module> =
+        listOf(platformModule, coreModule, liveVaultModule(slotModule))
+
     /**
      * Core module with crypto and domain.
      */
@@ -73,9 +83,6 @@ object AppModule {
         single<CryptoEngine> { LibsodiumCryptoEngine() }
         single<PasswordGenerator> { SecurePasswordGenerator(get()) }
         single { VaultKeyHierarchy(get()) }
-        single {
-            com.passvault.shared.navigation.adapters.ExpansionServices(getOrNull())
-        }
         single { AppCommandDispatcher() }
         single { ExternalNavigationDispatcher() }
         single { VaultUiSecurityCoordinator() }
@@ -88,15 +95,18 @@ object AppModule {
     /**
      * Database module.
      */
-    val databaseModule = module {
+    val databaseModule get() = module {
         // Database
-        single { createDatabaseBootstrap(get()) }
+        single { getOrNull<ActiveVaultSlot>()?.bootstrap ?: createDatabaseBootstrap(get()) }
         single<VaultDatabase> { get<VaultDatabaseBootstrap>().database() }
         single<AppDatabaseLifecycle> {
             val bootstrap = get<VaultDatabaseBootstrap>()
             AppDatabaseLifecycle { bootstrap.checkpointAndClose() }
         }
-        single { createAttachmentBlobStore(get()) }
+        single {
+            val handle = getOrNull<ActiveVaultSlot>()?.handle
+            if (handle == null) createAttachmentBlobStore(get()) else createSlotAttachmentBlobStore(get(), handle)
+        }
 
         // DAOs
         single { get<VaultDatabase>().vaultMetadataDao() }
@@ -111,7 +121,7 @@ object AppModule {
     /**
      * Repository module.
      */
-    val repositoryModule = module {
+    val repositoryModule get() = module {
         // Publish only the interfaces. Keeping one interface-owned singleton
         // prevents consumers from bypassing AttachmentRepositoryImpl's mutex.
         single<AttachmentRepository> {
@@ -141,7 +151,7 @@ object AppModule {
         }
         single { com.passvault.core.database.item.VaultItemRepository(get(), get(), get(), get(), get()) }
         single { com.passvault.core.database.item.TemplateRepository(get(), get(), get()) }
-        single { VaultItemAccess(get(), get(), get(), get()) }
+        single { VaultItemAccess(get(), get(), get(), get(), get()) }
         single<CredentialRepository> { get<CredentialRepositoryImpl>() }
         single<CredentialTotpRepository> { get<CredentialRepositoryImpl>() }
 
@@ -169,7 +179,7 @@ object AppModule {
                 cryptoEngine = get(),
                 keyHierarchy = get(),
                 biometricPromptController = get(),
-            )
+            ).also { getOrNull<ActiveVaultSlot>()?.observe(it) }
         }
         single<com.passvault.core.domain.repository.VaultKdfConfiguration> { get<VaultRepositoryImpl>() }
         single<VaultRepository> { get<VaultRepositoryImpl>() }
@@ -201,28 +211,40 @@ object AppModule {
     /**
      * Feature module with ViewModels.
      */
-    val featureModule = module {
+    val featureModule get() = module {
         // Onboarding
-        single { OnboardingViewModel(get()) }
+        single { OnboardingViewModel(get()) } onClose { it?.retire { clearForLock() } }
 
         // Unlock
-        single { UnlockViewModel(get(), get()) }
+        single { UnlockViewModel(get(), get()) } onClose { it?.retire { clearForLock() } }
 
         // App/session-scoped roots. These owners coordinate secure teardown
         // across every navigation entry and intentionally outlive one screen.
         single {
             val items = get<VaultItemAccess>()
-            VaultViewModel(get(), get(), get(), items::summaries, items::updateFavorite)
-        }
-        single { SettingsViewModel(get(), get(), get()) }
-        single { BackupViewModel(get(), get(), get()) }
+            VaultViewModel(
+                get(), get(), get(), updateTypedFavorite = items::updateFavorite, typedItems = items::typedItems,
+            )
+        } onClose { it?.retire { clearForLock() } }
+        single { SettingsViewModel(get(), get(), get()) } onClose { it?.retire { clearForLock() } }
+        single {
+            val backups = get<VaultBackupService>()
+            BackupViewModel(get(), backups, get()) { inspection ->
+                val vault = inspection.vaultId
+                BackupRestoreFreshness(
+                    inspection.exportedAtEpochMs?.let(Instant::fromEpochMilliseconds),
+                    vault?.let { id -> inspection.backupGeneration?.let { BackupGeneration(id, it) } },
+                    vault?.let { id -> backups.localVaultGeneration(id)?.let { BackupGeneration(id, it) } },
+                )
+            }
+        } onClose { it?.retire { clearForLock() } }
 
         // Navigation-entry-scoped state. Nav3's ViewModelStore decorator owns
         // these instances, so a popped entry cannot retain sensitive UI state.
         lockSensitiveViewModel { TwoFactorCodesViewModel(get(), get()) }
         lockSensitiveViewModel {
             CredentialViewModel(
-                credentialRepository = get(),
+                credentialRepository = ExpiryPreservingCredentialRepository(get()),
                 tagRepository = get(),
                 folderRepository = get(),
                 passwordGenerator = get(),
@@ -233,13 +255,28 @@ object AppModule {
             )
         }
 
-        single {
-            GeneratedPasswordHandoff().also { get<VaultUiSecurityCoordinator>().registerEntrySensitiveState(it) }
-        }
+        single { RegisteredPasswordHandoff(get()) } onClose { it?.close() }
+        single { get<RegisteredPasswordHandoff>().handoff }
         // Generator
         lockSensitiveViewModel { GeneratorViewModel(get()) }
-        lockSensitiveViewModel {
-            HealthViewModel(get(), breachSource = platformBreachLookup(), offlinePicker = platformOfflineBreachPicker())
+        lockSensitiveViewModel { parameters ->
+            val catalog = getOrNull<ActiveVaultSlot>()?.currentCatalogSession()
+            val comparison = parameters.getOrNull<VaultHealthComparison>()?.load
+                ?: catalog?.let { it::compareVaultHealth }
+            lateinit var health: HealthViewModel
+            health = HealthViewModel(
+                get(),
+                breachSource = platformBreachLookup(),
+                offlinePicker = platformOfflineBreachPicker(),
+                compareVaultHealth = comparison?.let { compare ->
+                    {
+                        val state = health.state.value
+                        if (state.lastScanAt != null) catalog?.recordHealth(state.overallScore, state.totalAnalyzed)
+                        compare()
+                    }
+                },
+            )
+            health
         }
     }
 }
@@ -255,4 +292,20 @@ internal fun <T> T.attachToLockSensitiveStateRegistry(
 ): T where T : ViewModel, T : EntrySensitiveStateOwner {
     addCloseable(coordinator.registerEntrySensitiveState(this))
     return this
+}
+
+private fun <T : ViewModel> T.retire(clear: T.() -> Unit) {
+    viewModelScope.cancel()
+    clear()
+}
+
+
+private class RegisteredPasswordHandoff(coordinator: VaultUiSecurityCoordinator) {
+    val handoff = GeneratedPasswordHandoff()
+    private val registration = coordinator.registerEntrySensitiveState(handoff)
+
+    fun close() {
+        registration.close()
+        handoff.clearForLock()
+    }
 }

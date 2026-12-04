@@ -1,6 +1,7 @@
 package com.passvault.core.interchange
 
 import com.passvault.core.interchange.model.ImportPlan
+import com.passvault.core.interchange.model.InterchangeAttachment
 import com.passvault.core.interchange.model.InterchangeCustomField
 import com.passvault.core.interchange.model.InterchangeItem
 import com.passvault.core.interchange.model.InterchangeWarning
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -19,6 +21,8 @@ data class GenericCsvColumnMapping(val columns: Map<String, Int> = emptyMap(), v
         require(columns.values.distinct().size == columns.size)
     }
 }
+
+typealias CsvFieldMapping = GenericCsvColumnMapping
 
 private class CsvCursor(val input: String, val delimiter: Char) {
     var index = if (input.startsWith('\uFEFF')) 1 else 0
@@ -82,32 +86,16 @@ internal fun csvImport(input: String, mapping: GenericCsvColumnMapping): ImportP
         require(row.size == header.size)
         val used = mutableSetOf<Int>()
         fun field(vararg names: String): String? {
-            val index = mapping.columns[names.first()] ?: names.firstNotNullOfOrNull { name ->
-                header.indexOf(name).takeIf { it >= 0 }
+            val index = names.firstNotNullOfOrNull(mapping.columns::get) ?: names.firstNotNullOfOrNull { name ->
+                header.indexOf(name.lowercase()).takeIf { it >= 0 && it !in mapping.columns.values && it !in used }
             }
             return index?.let { used.add(it); row[it] }
         }
-        val type = field("type")
         val record = field("passvault_extra")
         val item = if (record != null) {
             decodeCsvRecord(record) { key -> field(key) }
         } else {
-            InterchangeItem(
-                title = requireNotNull(field("title", "name")),
-                type = InterchangeItemType.entries.find { it.name.equals(type, true) }
-                    ?: if (type == "note") InterchangeItemType.SecureNote else InterchangeItemType.Login,
-                username = field("username", "login_username"),
-                password = field("password", "login_password"),
-                urls = field("url", "website", "login_uri").orEmpty().lines().filter(String::isNotEmpty),
-                notes = field("notes", "note"),
-                totp = field("totp", "otpauth", "login_totp", "one-time password"),
-                folder = field("folder", "group")?.takeIf(String::isNotEmpty),
-                favorite = field("favorite") in setOf("1", "true"),
-                reprompt = field("reprompt")?.toIntOrNull(),
-                customFields = field("fields").orEmpty().lines().filter(String::isNotEmpty).map {
-                    InterchangeCustomField(it.substringBefore(':'), it.substringAfter(':', "").removePrefix(" "))
-                },
-            )
+            mappedItem(field("type"), ::field)
         }
         val custom = if (record == null) labels.indices.filter { it !in used }.map { index ->
             InterchangeCustomField(labels[index], row[index], hidden = true)
@@ -117,6 +105,33 @@ internal fun csvImport(input: String, mapping: GenericCsvColumnMapping): ImportP
     }
     val warnings = if (extras == 0) emptyList() else listOf(InterchangeWarning("EXTRA_COLUMNS_PRESERVED", extras))
     return ImportPlan(items, warnings = warnings)
+}
+
+private fun mappedItem(type: String?, lookup: (Array<out String>) -> String?): InterchangeItem {
+    fun field(vararg names: String) = lookup(names)
+    return InterchangeItem(
+        title = requireNotNull(field("title", "name")),
+        type = InterchangeItemType.entries.find { it.name.equals(type, true) }
+            ?: if (type == "note") InterchangeItemType.SecureNote else InterchangeItemType.Login,
+        username = field("username", "login_username"),
+        password = field("password", "login_password"),
+        urls = field("url", "website", "login_uri").orEmpty().lines().filter(String::isNotEmpty),
+        notes = field("notes", "note"),
+        totp = field("totp", "otpauth", "login_totp", "one-time password"),
+        folder = field("folder", "folderPath", "group")?.takeIf(String::isNotEmpty),
+        favorite = field("favorite") in setOf("1", "true"),
+        reprompt = field("reprompt")?.toIntOrNull(),
+        tags = field("tags").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty),
+        expiresAt = field("expiresAt", "expiresat", "expires_at")?.takeIf(String::isNotBlank)?.toLong(),
+        attachments = field("attachments")?.takeIf(String::isNotBlank)?.let {
+            Json.decodeFromJsonElement<List<InterchangeAttachment>>(boundedJson(it))
+        }.orEmpty(),
+        customFields = field("customFields")?.takeIf(String::isNotBlank)?.let {
+            Json.decodeFromJsonElement<List<InterchangeCustomField>>(boundedJson(it))
+        } ?: field("fields").orEmpty().lines().filter(String::isNotEmpty).map {
+            InterchangeCustomField(it.substringBefore(':'), it.substringAfter(':', "").removePrefix(" "))
+        },
+    )
 }
 
 private fun decodeCsvRecord(record: String, field: (String) -> String?): InterchangeItem {

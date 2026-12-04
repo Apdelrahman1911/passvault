@@ -1,6 +1,6 @@
 # PassVault V2 architecture
 
-The integrated app uses Room schema v6 and reads v1/v2/v3 backup containers. The version catalog selects Kotlin 2.4.21, Compose Multiplatform 1.12.2 and `androidx.sqlite:sqlite-bundled:2.6.2`. Issue #241 pins the driver to retain the macOS Intel JNI library. Check the distribution's module list and installed platform targets before relying on a companion feature.
+The integrated app uses Room schema v7 and reads v1/v2/v3 backup containers. The version catalog selects Kotlin 2.4.21, Compose Multiplatform 1.12.2 and `androidx.sqlite:sqlite-bundled:2.6.2`. Issue #241 pins the driver to retain the macOS Intel JNI library. Check the distribution's module list and installed platform targets before relying on a companion feature.
 
 ## From unlock to an item operation
 
@@ -23,7 +23,7 @@ The integrated app uses Room schema v6 and reads v1/v2/v3 backup containers. The
 | 8 | SSH key | 17 | Certificate |
 | 9 | API key | 18 | Custom template |
 
-These IDs are part of the stored contract. Unknown IDs remain opaque and read-only. A v6 item can carry encrypted current state and revisions attached to a credential anchor. Templates have separate encrypted records. The Room schema, item type IDs and backup container evolve independently. See [migration and compatibility](MIGRATION_AND_COMPATIBILITY.md) for each v1–v6 transition.
+These IDs are part of the stored contract. Unknown IDs remain opaque and read-only. A v6 item can carry encrypted current state and revisions attached to a credential anchor. Templates have separate encrypted records. The Room schema, item type IDs and backup container evolve independently. See [migration and compatibility](MIGRATION_AND_COMPATIBILITY.md) for each upgrade from v1–v6 to v7.
 
 ## Component boundaries
 
@@ -42,3 +42,6 @@ These IDs are part of the stored contract. Unknown IDs remain opaque and read-on
 The client addresses a namespace under `/v1/n/`. It uploads immutable, content-addressed objects before publishing a device head. Initial head creation uses a conditional create. Updates supply the previously observed strong ETag. A precondition failure requires fetching the newer head and resolving divergence.
 
 Deploy the matching server with namespace credentials, persistent object and head storage, and TLS for remote access. Check both `/healthz` and `/readyz`. Back up heads together with all referenced objects. Exercise restoration on an isolated server with an enrolled client before upgrading the live deployment. A bearer credential authorizes transport access. Clients still authenticate and decrypt the downloaded content.
+The in-app self-hosted controls currently initialize a namespace for its first device. The app has no peer grant exchange or join flow. The local adapter synchronizes portable credential and item content. Folder and tag assignments, attachment data, encrypted files, and local history stay on the originating device.
+
+Expansion state is scoped to the unlocked vault and encrypted with its vault key. Master key rotation starts a new expansion state epoch. Existing backup files retain their original backup passphrases. Recovery kit and emergency access controls are available on Desktop and Android. Desktop also reads expiry from stored X.509 certificates.

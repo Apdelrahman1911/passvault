@@ -8,9 +8,15 @@ import com.passvault.core.database.attachment.AttachmentBlobStore
 import com.passvault.core.database.attachment.LocalAttachmentBlobStore
 import java.io.File
 
-actual fun createAttachmentBlobStore(context: Any): AttachmentBlobStore {
+actual fun createAttachmentBlobStore(context: Any): AttachmentBlobStore =
+    createSlotAttachmentBlobStore(context, LEGACY_VAULT_HANDLE)
+
+internal actual fun createSlotAttachmentBlobStore(context: Any, handle: String): AttachmentBlobStore {
     val appContext = (context as Context).applicationContext
-    val root = File(appContext.noBackupFilesDir, "attachments")
+    val parent = appContext.noBackupFilesDir.canonicalFile
+    val directory = if (handle == LEGACY_VAULT_HANDLE) parent else File(parent, "vault-$handle")
+    check(directory.canonicalFile == directory)
+    val root = File(directory, "attachments")
     return LocalAttachmentBlobStore(
         rootPath = root.absolutePath,
         availableBytesProvider = { StatFs(root.absolutePath).availableBytes },

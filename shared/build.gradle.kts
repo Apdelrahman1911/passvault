@@ -39,6 +39,11 @@ kotlin {
     }
 
     sourceSets {
+        getByName("desktopMain") {
+            kotlin.srcDir("src/jvmSharedMain/kotlin")
+            dependencies { implementation(project(":core:devtools")) }
+        }
+        getByName("androidMain").kotlin.srcDir("src/jvmSharedMain/kotlin")
         val commonMain = getByName("commonMain") {
             dependencies {
                 // Compose

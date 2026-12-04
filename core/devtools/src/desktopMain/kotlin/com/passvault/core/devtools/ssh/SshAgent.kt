@@ -130,3 +130,56 @@ class SshAgent(
         }
     }
 }
+
+/** Wire adapter for a broker that keeps all signing keys and approval policy in the unlocked app. */
+class BrokeredSshAgent(
+    private val identities: () -> List<BrokeredSshIdentity>,
+    private val sign: (key: ByteArray, challenge: ByteArray) -> ByteArray,
+) {
+    fun connection(): (ByteArray) -> ByteArray = { payload ->
+        runCatching { reply(payload) }.getOrElse { byteArrayOf(5) }
+    }
+
+    private fun reply(payload: ByteArray): ByteArray {
+        require(payload.size in 1..MAX_FRAME)
+        val input = DataInputStream(payload.inputStream())
+        return when (input.readUnsignedByte()) {
+            11 -> {
+                require(input.available() == 0)
+                val keys = identities()
+                require(keys.size <= 20)
+                wire {
+                    writeByte(12)
+                    writeInt(keys.size)
+                    keys.forEach { key -> field(key.blob); field(key.comment.toByteArray()) }
+                }
+            }
+            13 -> {
+                val key = input.field()
+                val challenge = input.field()
+                require(input.readInt() == 0 && input.available() == 0)
+                requireEd25519Blob(key)
+                val signature = sign(key, challenge)
+                require(signature.size == 64)
+                wire {
+                    writeByte(14)
+                    field(wire { field(algorithm); field(signature) })
+                }
+            }
+            else -> byteArrayOf(5)
+        }
+    }
+}
+
+class BrokeredSshIdentity(val blob: ByteArray, val comment: String) {
+    init {
+        requireEd25519Blob(blob)
+        require(comment.length <= 256 && comment.all { it in ' '..'~' })
+    }
+}
+
+private fun requireEd25519Blob(blob: ByteArray) {
+    val input = DataInputStream(blob.inputStream())
+    require(input.field().contentEquals(algorithm))
+    require(input.field().size == 32 && input.available() == 0)
+}

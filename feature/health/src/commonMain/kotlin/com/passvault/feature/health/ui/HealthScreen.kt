@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -43,6 +44,7 @@ import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldLazyViewport
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
+import com.passvault.feature.health.presentation.HealthBreachSource
 import com.passvault.feature.health.presentation.HealthRemediation
 import com.passvault.feature.health.presentation.HealthViewModel
 import com.passvault.feature.health.presentation.HealthViewModel.HealthTab
@@ -206,11 +208,7 @@ private fun LazyListScope.overviewItems(
     onEvent: (HealthViewModel.HealthEvent) -> Unit,
 ) {
     item(key = "health-overview") { OverviewContent(state, onEvent) }
-    if (state.lastScanAt != null) {
-        item(key = "health-breach-coverage") {
-            Text(stringResource(Res.string.health_breach_coverage, state.breachCheckedCount))
-        }
-    }
+    healthProvenanceItems(state)
     if (state.canCheckBreaches) {
         item(key = "health-breach-action") {
             TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCheckBreaches) }) {
@@ -245,6 +243,32 @@ private fun LazyListScope.overviewItems(
                     Text(stringResource(Res.string.health_item_score, title, score))
                 }
             }
+        }
+    }
+}
+
+private fun LazyListScope.healthProvenanceItems(state: HealthViewModel.HealthState) {
+    if (state.lastScanAt != null) {
+        item(key = "health-provenance") {
+            Column {
+                Text(stringResource(Res.string.health_provenance_offline))
+                Text(stringResource(Res.string.health_provenance_heuristic))
+                val breachLabel = when (state.breachSource) {
+                    HealthBreachSource.NONE -> Res.string.health_provenance_no_breach
+                    HealthBreachSource.ONLINE_PREFIX_LOOKUP -> Res.string.health_provenance_online
+                    HealthBreachSource.OFFLINE_FILE -> Res.string.health_provenance_offline_breach
+                }
+                Text(stringResource(breachLabel))
+                Text(stringResource(Res.string.health_breach_coverage, state.breachCheckedCount))
+            }
+        }
+    }
+    if (state.vaultComparison.isNotEmpty()) {
+        item(key = "health-vault-comparison-heading") {
+            Text(stringResource(Res.string.health_vault_comparison), style = MaterialTheme.typography.titleMedium)
+        }
+        items(state.vaultComparison) { summary ->
+            Text(stringResource(Res.string.health_vault_score, summary.vaultName, summary.score, summary.itemsAnalyzed))
         }
     }
 }

@@ -29,6 +29,24 @@ interface CliSession {
     fun approve(command: List<String>, references: Map<String, FieldRef>): Boolean
     /** Separate consent to relay unmasked stdout and stderr for this exact invocation. */
     fun approveRawOutput(command: List<String>, references: Map<String, FieldRef>): Boolean = false
+    fun search(query: String): List<String> = error("Search unavailable")
+    fun totp(vault: String, item: String): CharArray = error("TOTP unavailable")
+    @Suppress("TooGenericExceptionCaught") // Wipe partially resolved values on any provider failure.
+    fun resolveInvocation(command: List<String>, references: Map<String, FieldRef>, rawOutput: Boolean):
+        Map<String, CharArray> {
+        check(approve(command, references) && (!rawOutput || approveRawOutput(command, references)))
+        val result = mutableMapOf<String, CharArray>()
+        try {
+            for ((name, ref) in references) {
+                check(canRead(ref))
+                result[name] = resolve(ref)
+            }
+            return result
+        } catch (failure: Exception) {
+            result.values.forEach { it.fill('\u0000') }
+            throw failure
+        }
+    }
     fun expirationCheck(): List<String>
     fun ssh(socket: Path): AgentTransport
     val git: GitCredentialHelper
@@ -85,12 +103,16 @@ class PassVaultCli(
                     report(JsonPrimitive(if (session == null) "locked" else "unlocked"), json)
                 }
                 "generate" -> generate(options, json)
-                "list", "get", "expiration-check", "ssh-agent", "git-credential", "run", "mcp-serve" ->
-                    if (session == null) failure("locked", 3, json) else dispatch(name, options, json, session)
+                "list", "get", "search", "totp", "expiration-check", "ssh-agent", "git-credential", "run",
+                "mcp-serve",
+                ->
+                    if (session == null) failure("locked", 4, json) else dispatch(name, options, json, session)
                 else -> failure("usage", 2, json)
             }
         } catch (_: IllegalArgumentException) {
             failure("usage", 2, json)
+        } catch (_: BrokerUnavailable) {
+            failure("unavailable", 4, json)
         } catch (_: IllegalStateException) {
             failure("denied", 4, json)
         } catch (_: Exception) {
@@ -99,15 +121,8 @@ class PassVaultCli(
     }
 
     private fun dispatch(name: String, args: List<String>, json: Boolean, vault: CliSession): Int = when (name) {
-        "run" -> {
-            require(!json)
-            runChild(vault, args)
-        }
-        "git-credential" -> {
-            require(!json && args.size == 1)
-            output.print(vault.git.execute(args.single(), boundedInput(input)))
-            0
-        }
+        "run" -> runChild(vault, args, json)
+        "git-credential" -> gitCredential(vault, args, json)
         "ssh-agent" -> {
             require(!json && args.size == 2 && args.first() == "--socket")
             vault.ssh(Path.of(args.last())).use { it.serve() }
@@ -119,6 +134,11 @@ class PassVaultCli(
             0
         }
         "get" -> get(vault, args, json)
+        "search" -> {
+            require(args.size == 1)
+            report(JsonArray(vault.search(args.single()).map(::JsonPrimitive)), json)
+        }
+        "totp" -> totp(vault, args, json)
         "list" -> {
             val filters = parsePairs(args, setOf("--vault", "--type"))
             report(JsonArray(vault.list(filters["--vault"], filters["--type"]).map(::JsonPrimitive)), json)
@@ -127,6 +147,27 @@ class PassVaultCli(
             require(args.isEmpty())
             report(JsonArray(vault.expirationCheck().map(::JsonPrimitive)), json)
         }
+    }
+
+    private fun gitCredential(vault: CliSession, args: List<String>, json: Boolean): Int {
+        require(!json && args.size == 1)
+        output.print(vault.git.execute(args.single(), gitInput(input)))
+        return 0
+    }
+
+    private fun totp(vault: CliSession, args: List<String>, json: Boolean): Int {
+        require(args.size == 1 && !json)
+        val target = args.single().trimEnd('/')
+        val segments = target.removePrefix("pv://").split('/')
+        val ref = FieldRef.parse(if (segments.size == 2) "$target/totp" else target)
+        require(ref.field == "totp")
+        val code = vault.totp(ref.vault, ref.item)
+        try {
+            output.println(code)
+        } finally {
+            code.fill('\u0000')
+        }
+        return 0
     }
 
     private fun get(vault: CliSession, args: List<String>, json: Boolean): Int {
@@ -156,7 +197,8 @@ class PassVaultCli(
         return 0
     }
 
-    private fun runChild(vault: CliSession, args: List<String>): Int {
+    private fun runChild(vault: CliSession, args: List<String>, json: Boolean): Int {
+        require(!json)
         val separator = args.indexOf("--")
         require(separator > 0)
         val options = args.take(separator)
@@ -181,15 +223,7 @@ class PassVaultCli(
             }
         }
         require(!(explicitMask && allowRaw))
-        val runtime = RuntimeEnvironment(
-            resolve = { ref ->
-                check(vault.canRead(ref))
-                vault.resolve(ref)
-            },
-            approve = { command, fields ->
-                vault.approve(command, fields) && (!allowRaw || vault.approveRawOutput(command, fields))
-            },
-        )
+        val runtime = RuntimeEnvironment(vault::resolve, vault::approve, vault::resolveInvocation)
         return runtime.run(args.drop(separator + 1), mappings, !allowRaw, output)
     }
 
@@ -250,4 +284,24 @@ private fun parsePairs(args: List<String>, allowed: Set<String>): Map<String, St
     }
     require(options.size == pairs.size)
     return options
+}
+
+private fun gitInput(input: InputStream): String {
+    val reader = input.buffered()
+    val bytes = java.io.ByteArrayOutputStream()
+    var previous = -1
+    var value = reader.read()
+    while (value >= 0 && bytes.size() < 65536) {
+        bytes.write(value)
+        if (value == 10 && previous == 10) break
+        if (value != 13) previous = value
+        value = reader.read()
+    }
+    require(bytes.size() < 65536)
+    val request = bytes.toByteArray()
+    return try {
+        request.decodeToString(throwOnInvalidSequence = true).replace("\r\n", "\n")
+    } finally {
+        request.fill(0)
+    }
 }

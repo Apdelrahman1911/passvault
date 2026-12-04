@@ -1,6 +1,7 @@
 package com.passvault.android.credentials
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.credentials.CreateCredentialResponse
@@ -8,33 +9,30 @@ import android.credentials.Credential
 import android.credentials.GetCredentialResponse
 import android.os.Bundle
 import androidx.annotation.RequiresApi
+import com.passvault.android.R
+import com.passvault.android.autofill.AndroidTargetVerifier
 import com.passvault.android.autofill.OfflineAssetLinks
+import com.passvault.android.autofill.isolateProviderLabel
 import com.passvault.android.autofill.promptVaultPassword
 import com.passvault.core.database.repository.VaultSessionManager
-import org.json.JSONObject
-import java.net.URI
+import com.passvault.core.domain.provider.RevocationGenerationTracker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.security.cert.CertificateFactory
-
-/** Adapter contract for the vault-scoped passkey engine. The hash is already SHA-256, not clientDataJSON. */
-internal interface AndroidPasskeyPort {
-    suspend fun transact(ceremony: AndroidCeremony): String
-}
-
-internal class AndroidCeremony(
-    val creating: Boolean, val origin: String, val rpId: String, val requestJson: String,
-    val clientDataHash: ByteArray?, val session: String, val operationId: String,
-)
+import kotlin.coroutines.resume
 
 @RequiresApi(34)
 internal class AndroidPasskeys(
     private val app: Context,
     private val vault: VaultSessionManager,
     private val port: AndroidPasskeyPort,
+    private val generations: RevocationGenerationTracker,
 ) {
     suspend fun get(
         activity: Activity, ticket: CredentialTicket, caller: CredentialCaller, data: Bundle,
-    ): GetCredentialResponse {
-        val response = invoke(activity, ticket, caller, data)
+    ): GetCredentialResponse? {
+        val response = invoke(activity, ticket, caller, data) ?: return null
         return GetCredentialResponse(Credential(PUBLIC_KEY, Bundle().apply {
             putString("androidx.credentials.BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON", response)
         }))
@@ -42,8 +40,8 @@ internal class AndroidPasskeys(
 
     suspend fun create(
         activity: Activity, ticket: CredentialTicket, caller: CredentialCaller, data: Bundle,
-    ): CreateCredentialResponse {
-        val response = invoke(activity, ticket, caller, data)
+    ): CreateCredentialResponse? {
+        val response = invoke(activity, ticket, caller, data) ?: return null
         return CreateCredentialResponse(Bundle().apply {
             putString("androidx.credentials.BUNDLE_KEY_REGISTRATION_RESPONSE_JSON", response)
         })
@@ -51,25 +49,44 @@ internal class AndroidPasskeys(
 
     private suspend fun invoke(
         activity: Activity, ticket: CredentialTicket, caller: CredentialCaller, data: Bundle,
-    ): String {
+    ): String? {
+        require(ticket.session.isNotEmpty())
+        val generation = generations.generation
         val raw = requireNotNull(data.getString("androidx.credentials.BUNDLE_KEY_REQUEST_JSON"))
-        require(raw.length in 1..65536)
-        val json = JSONObject(raw)
-        require(!json.optBoolean("crossOrigin"))
+        val request = AndroidPasskeyRequest.parse(raw, ticket.creating)
         val origin = requireNotNull(caller.origin)
-        val rp = if (ticket.creating) json.getJSONObject("rp").getString("id") else json.getString("rpId")
-        require(rp.length in 1..253 && rp.matches(Regex("[a-z0-9.-]+")))
         val hash = clientDataHash(data)
-        if (origin.startsWith("https://")) {
-            val host = requireNotNull(URI(origin).host)
-            require(hash != null && (host == rp || host.endsWith(".$rp")))
+        val associatedRp = if (origin.startsWith("https://")) {
+            require(hash != null && caller.installed in AndroidTargetVerifier.browserPins)
+            require(browserRpMatches(origin, request.rp))
+            null
         } else {
-            require(origin == caller.installed.nativeOrigin() && authorizedDal(rp, caller))
+            require(hash == null && origin == caller.installed.nativeOrigin())
+            require(withContext(Dispatchers.IO) { authorizedDal(request.rp, caller) })
+            request.rp
         }
-        val password = requireNotNull(promptVaultPassword(activity, "Verify for $rp"))
+        val rpLabel = isolateProviderLabel(request.rp)
+        val password = promptVaultPassword(activity, activity.getString(R.string.provider_verify_rp, rpLabel))
+            ?: return null
         try { require(vault.matchesMasterPassword(password)) } finally { password.clear() }
-        return port.transact(AndroidCeremony(ticket.creating, origin, rp, raw, hash, ticket.session, ticket.handle))
+        return port.transact(request, request.ceremony(origin, hash, associatedRp), ticket.session, generation) {
+            choosePasskey(activity, rpLabel, it)
+        }
     }
+
+    private suspend fun choosePasskey(activity: Activity, rpLabel: String, users: List<ByteArray>): Int? =
+        suspendCancellableCoroutine { continuation ->
+            val entries = users.map {
+                activity.getString(R.string.provider_passkey_account, isolateProviderLabel(encode(it)))
+            }.toTypedArray()
+            val dialog = AlertDialog.Builder(activity)
+                .setTitle(activity.getString(R.string.provider_select_passkey, rpLabel))
+                .setItems(entries) { _, index -> continuation.resume(index) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> continuation.resume(null) }
+                .setOnCancelListener { continuation.resume(null) }
+                .show()
+            continuation.invokeOnCancellation { activity.runOnUiThread { dialog.dismiss() } }
+        }
 
     private fun authorizedDal(rp: String, caller: CredentialCaller): Boolean = runCatching {
         val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES)

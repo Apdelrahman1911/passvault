@@ -316,6 +316,7 @@ class VaultBackupService(
                 validateSnapshot(snapshot.validationEntities())
                 Result.success(
                     BackupInspection(
+                        vaultId = snapshot.metadata.vaultId,
                         credentialCount = snapshot.credentials.size,
                         folderCount = snapshot.folders.size,
                         tagCount = snapshot.tags.size,
@@ -382,6 +383,7 @@ class VaultBackupService(
 
             Result.success(
                 BackupInspection(
+                    vaultId = entities.metadata.vaultId,
                     credentialCount = entities.credentials.size,
                     folderCount = entities.folders.size,
                     tagCount = entities.tags.size,
@@ -1133,6 +1135,17 @@ class VaultBackupService(
             (startsWith(CUSTOM_CREDENTIAL_PREFIX) &&
                 removePrefix(CUSTOM_CREDENTIAL_PREFIX).isValidIdentifier())
 
+    suspend fun localVaultGeneration(vaultId: String): Long? =
+        database?.let { BackupGenerationAnchor(it).latest(vaultId) }
+
+    /** Null means this archive or this installation has no comparable generation. */
+    suspend fun isOlderThanLocal(inspection: BackupInspection): Boolean? {
+        val vault = inspection.vaultId
+        val generation = inspection.backupGeneration
+        return if (vault == null || generation == null) null
+        else localVaultGeneration(vault)?.let { generation < it }
+    }
+
     data class BackupInspection(
         val credentialCount: Int,
         val folderCount: Int,
@@ -1140,6 +1153,9 @@ class VaultBackupService(
         val attachmentCount: Int,
         val warnings: List<BackupWarning>,
         val passkeys: PasskeyBackupCounts = PasskeyBackupCounts(),
+        val vaultId: String? = null,
+        val backupGeneration: Long? = null,
+        val exportedAtEpochMs: Long? = null,
     )
 
     enum class BackupWarning {

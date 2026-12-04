@@ -1,6 +1,6 @@
 # Testing
 
-Last reviewed: 2026-09-03
+Last reviewed 2026-12-03.
 
 Use JDK 17 and the checked-in Gradle wrapper. `gradlew test` is a repository-owned aggregate task that depends on all
 Desktop/JVM and Android host-test tasks; it must not be replaced by Gradle's ambiguous unqualified selector.
@@ -12,6 +12,7 @@ Desktop/JVM and Android host-test tasks; it must not be replaced by Gradle's amb
 ./gradlew detekt
 ./gradlew verifyStaticAnalysisCoverage
 ./scripts/run-security-analysis.sh
+bash scripts/validate-docs-parity.sh
 ./gradlew check
 ./gradlew check -x detekt
 ./gradlew verifyDependencies
@@ -91,20 +92,32 @@ or lowering any coverage floor.
 Shared fakes must deep-copy sensitive arrays/models and represent failure/lock behavior. Tests should assert domain
 behavior rather than private implementation detail.
 
-## Evidence limits
+## Test evidence and qualification
 
-The repository-owned `test` aggregate currently contains 1,277 tests: 702 Desktop/JVM and 575 Android tests (554
-shared Android-host tests plus 21 application tests). The complete clean `check` result set adds 554 iOS simulator
-tests, for 1,831 tests total with no failures, errors, or skips.
+The current Room schema is v7. For candidate verification, cover each supported v1–v6 upgrade to v7, fresh install
+against the exported v7 schema, query-plan expectations, data preservation and injected-failure rollback.
+The 2026-09-03 v1–v5 test results are recorded in the [audit ledger](PRODUCTION_READINESS_AUDIT.md#verification-command-log).
 
-Android host tests exercise portable and Android-compilation behavior on the JVM, but do not prove lifecycle,
-IME, screenshot, file-picker, accessibility, or native device integration. Those need an emulator/device. The iOS
-framework and SwiftUI host build on macOS/Xcode, but interactive backup/attachment pickers, viewers/share sheets,
-biometrics, lifecycle behavior, and layouts still need device/simulator validation. A Desktop release is not
-startup-verified by `:app-desktop:run`: build
-`:app-desktop:createReleaseDistributable` and run the packaged-release smoke script. The release workflow uses this
-guard before uploading Windows artifacts. The final Windows image remained running for 30 seconds, while
-visual/focus/file-dialog behavior still needs an interactive human graphical session.
+The native UI workflow pins `ui-test-actions` to `v5.0.0` (`9216597542a100c0e504a99c3082cb90eb6661e4`).
+It runs on Android, iOS, macOS ARM64, macOS Intel, Windows and Linux. Android installs an APK on a disposable
+emulator, iOS installs an unsigned simulator build, and Desktop launches the packaged release app image. The
+workflow validates the client's outcome and saves per-row JUnit and sanitized UI evidence. PRs run smoke mode,
+scheduled runs use full mode, and manual dispatch can select the mode and platform.
+
+| Date | Evidence | Scope |
+|---|---|---|
+| 2026-09-03 | Repository test aggregates | 1,277 Desktop/JVM and Android host tests. The recorded clean `check` added 554 iOS simulator tests, for 1,831 total without failures, errors or skips. |
+| 2026-12-03 | Main CI at `3c207d54` | Baseline build and test jobs included Android builds, Desktop compilation/unsigned macOS packaging, iOS framework link and dependency verification. [CI run](https://github.com/Apdelrahman1911/passvault/actions/runs/47087005630) |
+| 2026-12-03 | Companion CI at `cd5706bd` | Browser, native messaging and sync-server fixture/process suites. The browser smoke used a fixture broker. [Companion run](https://github.com/Apdelrahman1911/passvault/actions/runs/47079232356) |
+| 2026-12-03 | Native UI at `cd5706bd` | All six UI rows passed with `ui-test-actions` v4.5.4 on installed mobile test builds and Desktop app images. [Native UI run](https://github.com/Apdelrahman1911/passvault/actions/runs/47079232373) |
+| 2026-12-03 | Native UI workflow source review | The v5.0.0 pin and six rows are present. Candidate-matched installed v5.0.0 reports remain to be recorded. |
+
+Host, unit, fixture and artifact build results cover the tested code and inputs. Installed UI evidence covers the
+executed scenarios and exact test artifacts. Validate signed candidate installer upgrade/uninstall, store builds,
+browser registration and physical hardware separately. A Desktop launch from Gradle exercises the development
+runtime. Verify the release launcher from `:app-desktop:createReleaseDistributable` using the platform package
+smoke path. The 2026-07-29 Windows release image remained running for 30 seconds. Interactive focus and
+file-dialog behavior still require a graphical session.
 
 `verifyAndroidR8Policy` ensures that the IonSpin package is the only PassVault-specific keep boundary and rejects its
 former package-wide warning suppression. It does not prove JNA linkage. Before narrowing that conservative rule, run
@@ -146,11 +159,17 @@ intended required check. Treat that difference as externally managed
 configuration drift; reviewing this file does not prove that the settings
 still match, and changing them requires repository-owner authorization.
 
-Dependabot vulnerability alerts are enabled, but GitHub secret scanning, push protection, and Dependabot security
-updates were disabled at that inspection. The in-repository OpenGrep gate is complementary and does not substitute
-for enabling those repository controls.
+### Repository security settings verified 2026-12-03
 
-These limits must remain explicit in the audit ledger.
+| Control | Verified state |
+|---|---|
+| Dependabot vulnerability alerts | Enabled. `GET /repos/Apdelrahman1911/passvault/vulnerability-alerts` returned HTTP 204. |
+| Dependabot automatic security PRs | Disabled. `automated-security-fixes.enabled=false`. |
+| Dependabot scheduled version PRs | Disabled. `.github/dependabot.yml` is absent. |
+
+GitHub secret scanning and push protection were disabled in the same repository settings inspection. The owner
+controls them under [#232](https://github.com/Apdelrahman1911/passvault/issues/232). The OpenGrep gate runs inside
+the repository and complements these GitHub controls.
 
 Do not disable tests, add `|| true`, accept flaky retries as success, or use a static-analysis baseline to hide new
 findings. Never place real credentials or backups in fixtures or test output.

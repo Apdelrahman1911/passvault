@@ -68,7 +68,6 @@ for (const family of ['chrome', 'edge', 'firefox', 'safari']) {
         assert.deepEqual(m.permissions.sort(), [
             'activeTab',
             'alarms',
-            'clipboardWrite',
             'nativeMessaging',
             'storage',
             'webNavigation',

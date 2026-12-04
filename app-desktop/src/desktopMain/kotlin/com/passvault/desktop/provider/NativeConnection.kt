@@ -1,9 +1,6 @@
 package com.passvault.desktop.provider
 
-import java.io.InputStream
 import java.io.OutputStream
-import java.nio.channels.Channels
-import java.nio.channels.SocketChannel
 import java.security.KeyPair
 import java.util.Base64
 import java.util.concurrent.ScheduledExecutorService
@@ -20,24 +17,26 @@ internal class NativeConnection(
         NoiseResponder(identity, registration.family, registration.extensionId, it)
     },
 ) {
-    fun authenticate(socket: SocketChannel): NativeSession {
+    fun authenticate(socket: BrokerPeer): NativeSession =
+        authenticate(socket, { NativeEnvelope.read(socket.input) }, { socket.isOpen })
+
+    fun authenticate(socket: BrokerPeer, receive: () -> String, connected: () -> Boolean): NativeSession {
         val pin = trust.currentPin(registration)
         val timeout = if (pin == null) window.consume(registration) else TimeUnit.SECONDS.toNanos(60)
         val started = System.nanoTime()
         val deadline = timer.schedule({ socket.close() }, timeout, TimeUnit.NANOSECONDS)
         try {
-            val input = Channels.newInputStream(socket)
-            val output = Channels.newOutputStream(socket)
+            val output = socket.output
             responder(pin).use { handshake ->
-                write(output, "noise", handshake.respond(read(input, "noise")))
-                val peer = handshake.finishHandshake(read(input, "noise"))
+                write(output, "noise", handshake.respond(read(receive(), "noise")))
+                val peer = handshake.finishHandshake(read(receive(), "noise"))
                 check(pin != null || trust.compare(registration, handshake.words()))
-                check(socket.isOpen && System.nanoTime() - started < timeout)
+                check(connected() && System.nanoTime() - started < timeout)
                 write(output, "approval", handshake.approve())
-                val session = handshake.acceptApproval(read(input, "approval"))
+                val session = handshake.acceptApproval(read(receive(), "approval"))
                 var accepted = false
                 try {
-                    check(socket.isOpen && System.nanoTime() - started < timeout)
+                    check(connected() && System.nanoTime() - started < timeout)
                     check(trust.confirmPin(registration, pin, peer))
                     accepted = true
                     return session
@@ -50,8 +49,7 @@ internal class NativeConnection(
         }
     }
 
-    private fun read(input: InputStream, expected: String): ByteArray {
-        val message = NativeEnvelope.read(input)
+    private fun read(message: String, expected: String): ByteArray {
         val forward = typeFirst.matchEntire(message)
         val data = if (forward != null) {
             require(forward.groupValues[1] == expected)

@@ -26,6 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.generated.resources.Res
@@ -96,7 +99,7 @@ internal fun SettingsItem(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
         shape = com.passvault.core.designsystem.theme.VaultShapes.Card,
         color = Color.Transparent,
     ) {

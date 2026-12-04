@@ -17,6 +17,7 @@ internal class ManifestCodec(
     private val membership: SyncMembership,
     private val identity: DeviceIdentity,
     private val keys: SyncKeyHierarchy,
+    private val fingerprints: Map<String, String>? = null,
 ) {
     private val context = ObjectContext(membership.vaultId, "manifest", membership.epoch,
         SyncDeltaOperation.UPSERT_FOLDER)
@@ -62,6 +63,9 @@ internal class ManifestCodec(
             SyncWire.decode<SignedHead>(wire)
         }
         require(signed.author in membership.active)
+        if (fingerprints != null) {
+            require(fingerprints.getValue(signed.author) == identity.fingerprint(signed.author))
+        }
         val bytes = requireNotNull(signed.body.decodeBase64()).toByteArray()
         val manifest = try {
             val signature = requireNotNull(signed.signature.decodeBase64()).toByteArray()

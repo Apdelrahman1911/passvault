@@ -1,5 +1,7 @@
 package com.passvault.core.interchange
 
+import com.passvault.core.crypto.CryptoEngine
+
 import com.passvault.core.interchange.model.ImportPlan
 import com.passvault.core.interchange.model.InterchangeFormat
 import kotlinx.serialization.json.Json
@@ -44,6 +46,7 @@ object FormatDetector {
     fun detect(bytes: ByteArray, filename: String = ""): InterchangeFormat = withRedactedErrors {
         require(bytes.size <= MAX_BYTES)
         when {
+            EncryptedCsv.matches(bytes) -> InterchangeFormat.PASSVAULT_ENCRYPTED_CSV
             bytes.prefix(3, 217, 162, 154) || filename.endsWith(".kdbx", true) -> InterchangeFormat.KEEPASS_KDBX
             bytes.prefix(80, 75, 3, 4) -> InterchangeFormat.ONEPASSWORD_1PUX
             bytes.prefix(80, 86, 66, 65, 67, 75) -> InterchangeFormat.PASSVAULT_ENCRYPTED_BACKUP
@@ -63,6 +66,7 @@ object FormatDetector {
     private fun detectJson(start: String): InterchangeFormat {
         val root = boundedJson(start) as? JsonObject
         return when {
+            root?.str("format") == "PassVaultInterchange" -> InterchangeFormat.PASSVAULT_JSON
             root?.str("format") == "PassVaultEncryptedJSON" || root?.containsKey("ciphertext") == true ->
                 InterchangeFormat.PASSVAULT_ENCRYPTED_BACKUP
             root?.containsKey("encrypted") == true || root?.objects("items")?.firstOrNull()?.containsKey("login")
@@ -87,6 +91,20 @@ object FormatDetector {
 
 
 object InterchangeImporter {
+    suspend fun parseEncryptedCsv(
+        bytes: ByteArray,
+        password: ByteArray,
+        crypto: CryptoEngine,
+        mapping: CsvFieldMapping = CsvFieldMapping(),
+    ): ImportPlan {
+        val plain = EncryptedCsv.open(bytes, password, crypto)
+        return try {
+            parse(plain, format = InterchangeFormat.GENERIC_CSV, mapping = mapping)
+        } finally {
+            crypto.secureWipe(plain)
+        }
+    }
+
     /** Takes ownership of the source and enforces admission before materializing the bounded document. */
     fun parse(
         source: Source,
@@ -111,21 +129,32 @@ object InterchangeImporter {
         mapping: GenericCsvColumnMapping = GenericCsvColumnMapping(),
     ): ImportPlan = withRedactedErrors {
         require(bytes.size <= MAX_BYTES)
-        val detected = format ?: if (mapping != GenericCsvColumnMapping()) InterchangeFormat.GENERIC_CSV
-            else FormatDetector.detect(bytes, filename)
+        val detected = format ?: when {
+            EncryptedCsv.matches(bytes) -> InterchangeFormat.PASSVAULT_ENCRYPTED_CSV
+            mapping != GenericCsvColumnMapping() -> InterchangeFormat.GENERIC_CSV
+            else -> FormatDetector.detect(bytes, filename)
+        }
         when (detected) {
             InterchangeFormat.KEEPASS_KDBX -> openKdbx(bytes, requireNotNull(password))
             InterchangeFormat.ONEPASSWORD_1PUX -> openArchive(bytes)
             InterchangeFormat.PASSVAULT_ENCRYPTED_BACKUP -> error("Use backup recovery")
-            else -> {
-                val text = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
-                when (detected) {
-                    InterchangeFormat.GENERIC_JSON -> genericJson(boundedJson(text))
-                    InterchangeFormat.BITWARDEN_JSON -> bitwarden(boundedJson(text) as JsonObject)
-                    InterchangeFormat.KEEPASS_XML -> keepassXml(text)
-                    else -> csvImport(text, mapping)
-                }
-            }
+            InterchangeFormat.PASSVAULT_ENCRYPTED_CSV -> error("Use parseEncryptedCsv")
+            else -> parseText(bytes, detected, mapping)
         }
+    }
+}
+
+private fun parseText(bytes: ByteArray, format: InterchangeFormat, mapping: CsvFieldMapping): ImportPlan {
+    val text = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
+    return when (format) {
+        InterchangeFormat.GENERIC_JSON -> genericJson(boundedJson(text))
+        InterchangeFormat.PASSVAULT_JSON -> {
+            val root = boundedJson(text) as JsonObject
+            require(root.str("format") == "PassVaultInterchange" && root.str("version") == "1")
+            genericJson(root)
+        }
+        InterchangeFormat.BITWARDEN_JSON -> bitwarden(boundedJson(text) as JsonObject)
+        InterchangeFormat.KEEPASS_XML -> keepassXml(text)
+        else -> csvImport(text, mapping)
     }
 }

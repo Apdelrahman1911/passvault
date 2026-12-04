@@ -167,7 +167,13 @@ internal fun createDesktopShutdownCoordinator(koin: Koin): DesktopShutdownCoordi
     return DesktopShutdownCoordinator(
         scope = koin.get(),
         operations = DesktopShutdownOperations(
-            closeDeveloperTools = koin.get<DesktopDeveloperToolsHost>()::close,
+            closeDeveloperTools = {
+                try {
+                    koin.get<com.passvault.desktop.provider.DesktopBrowserProvider>().revoke()
+                } finally {
+                    koin.get<DesktopDeveloperToolsHost>().close()
+                }
+            },
             cancelBiometricPrompt = biometricHost::cancelActive,
             lockVault = { lockVaultForShutdown(vaultRepository) },
             clearClipboard = { clearClipboardForShutdown(clipboardService) },

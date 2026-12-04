@@ -810,6 +810,8 @@ tasks.named("check") {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":core:passkeys"))
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.room.runtime)
 
     testImplementation(libs.kotlin.test.junit)

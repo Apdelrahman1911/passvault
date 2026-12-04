@@ -5,6 +5,7 @@ import com.passvault.core.sync.crypto.ManifestCodec
 import com.passvault.core.sync.crypto.ObjectContext
 import com.passvault.core.sync.crypto.SyncKeyHierarchy
 import com.passvault.core.sync.crypto.SyncWire
+import com.passvault.core.sync.model.AuthenticatedEpochKeyring
 import com.passvault.core.sync.model.DeviceIdentity
 import com.passvault.core.sync.model.Fields
 import com.passvault.core.sync.model.Merged
@@ -38,8 +39,13 @@ class SyncEngine(
     private val identity: DeviceIdentity,
     private val keys: SyncKeyHierarchy,
     private val transport: SyncTransport,
+    private val epochKeyring: AuthenticatedEpochKeyring? = null,
 ) {
-    private val codec = ManifestCodec(membership, identity, keys)
+    private val codec = epochKeyring?.codec(membership, identity, keys) ?: ManifestCodec(membership, identity, keys)
+
+    init {
+        epochKeyring?.requireCurrent(membership)
+    }
     private val mutex = Mutex()
 
     suspend fun sync(checkpoint: SyncCheckpoint?, local: Map<String, Fields>, now: Long,
@@ -129,19 +135,48 @@ class SyncEngine(
     private suspend fun verifyCheckpoint(pin: SyncCheckpoint?, remote: SyncVaultManifest?, hash: String?) {
         if (pin != null) {
             require(remote != null && remote.epoch >= pin.epoch && remote.manifestRevision >= pin.revision)
-            if (remote.manifestRevision == pin.revision) require(pin.headHash == hash)
+            if (remote.manifestRevision == pin.revision) require(pin.headHash == hash && remote.epoch == pin.epoch)
             var parent: SyncVaultManifest = remote
             var remaining = remote.manifestRevision - pin.revision
             while (remaining > 1) {
                 val previous = requireNotNull(parent.previousHash)
                 val bytes = requireNotNull(transport.getObject(previous))
                 require(bytes.digest() == previous)
-                val ancestor = codec.decode(bytes)
+                val ancestor = decodeAncestor(bytes, parent, pin.epoch)
                 require(ancestor.manifestRevision == parent.manifestRevision - 1)
                 parent = ancestor
                 remaining--
             }
-            if (remaining == 1L) require(parent.previousHash == pin.headHash)
+            if (remaining == 1L) {
+                require(parent.previousHash == pin.headHash)
+                verifyEpochEdge(parent, pin.epoch)
+            }
+        }
+    }
+
+    private suspend fun decodeAncestor(bytes: ByteArray, child: SyncVaultManifest, floor: Long): SyncVaultManifest {
+        val current = if (child.epoch == membership.epoch) codec else historicalCodec(child.epoch)
+        val ancestor = try {
+            current.decode(bytes)
+        } catch (failure: IllegalArgumentException) {
+            if (child.epoch <= floor || epochKeyring == null) throw failure
+            historicalCodec(child.epoch - 1).decode(bytes)
+        }
+        verifyEpochEdge(child, ancestor.epoch)
+        return ancestor
+    }
+
+    private fun historicalCodec(epoch: Long): ManifestCodec =
+        requireNotNull(epochKeyring).codec(epoch, identity, keys)
+
+    private fun verifyEpochEdge(child: SyncVaultManifest, parentEpoch: Long) {
+        if (child.epoch == parentEpoch) return
+        if (epochKeyring == null) {
+            // Compatibility for an already pinned direct rotation.
+            require(child.epoch > parentEpoch)
+        } else {
+            require(child.epoch - parentEpoch == 1L)
+            require(epochKeyring.mayRotate(parentEpoch, child.author))
         }
     }
 

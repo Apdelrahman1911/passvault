@@ -2,6 +2,13 @@ package com.passvault.feature.settings.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performClick
@@ -42,6 +49,14 @@ class AdvancedSecurityTest {
                         }
                     }
                 }
+                val breach = onNodeWithTag("security.breachMonitoring")
+                breach.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+                breach.assertTextContains(
+                    if (arabic) "مراقبة التسريبات (متوقفة افتراضيًا)" else "Breach monitoring (off by default)",
+                )
+                breach.assertIsOff().performClick()
+                assertEquals<SecurityCommand>(SecurityCommand.Monitor(true), events.single())
+                events.clear()
                 onNodeWithText(if (arabic) "لم يتم التحقق من السلسلة" else "Chain unverified").assertExists()
                 onNodeWithText(if (arabic) "تدوير مفتاح تشفير الخزنة" else "Rotate vault encryption key")
                     .performClick()

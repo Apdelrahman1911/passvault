@@ -51,7 +51,11 @@ interface SyncDeviceActions {
 }
 
 @Composable
-fun SyncAndDevicesScreen(state: SyncDeviceState, actions: SyncDeviceActions?) {
+fun SyncAndDevicesScreen(
+    state: SyncDeviceState,
+    actions: SyncDeviceActions?,
+    onOpenEncryptedSharing: (() -> Unit)? = null,
+) {
     var selected by remember(state.provider) { mutableStateOf(state.provider) }
     Choice(selected, SyncProvider.entries, { it.title() }) { selected = it }
     val available = selected in state.supported
@@ -71,6 +75,7 @@ fun SyncAndDevicesScreen(state: SyncDeviceState, actions: SyncDeviceActions?) {
     }
     Text(stringResource(Res.string.exp_envelope))
     Text(stringResource(if (state.envelopeSealed) Res.string.exp_sealed else Res.string.exp_idle))
+    onOpenEncryptedSharing?.let { Action(Res.string.settings_encrypted_sharing, click = it) }
 }
 
 @Composable

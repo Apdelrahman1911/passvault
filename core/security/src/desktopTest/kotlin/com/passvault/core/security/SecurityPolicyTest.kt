@@ -46,7 +46,7 @@ class SecurityPolicyTest {
     @Test
     fun offlineReaderRejectsOversizedRecordsBeforeReadingTheRemainder() {
         val reader = java.io.StringReader("A".repeat(1024))
-        assertFails { OfflineBreachIndex.read(reader) {} }
+        assertFails { OfflineBreachIndex.read(reader::read) {} }
         assertEquals('A'.code, reader.read())
     }
 

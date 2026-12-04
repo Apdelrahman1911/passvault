@@ -107,6 +107,7 @@ private fun DataSettingsContent(
             eyebrow = stringResource(Res.string.action_settings),
             title = stringResource(Res.string.ui_data_management),
         )
+        expansionLinks()
         DataActionCard(
             icon = Icons.Default.Upload,
             title = stringResource(Res.string.ui_export_vault),
@@ -137,7 +138,6 @@ private fun DataSettingsContent(
             actionModifier = Modifier.testTag("backup.center"),
             outlined = true,
         )
-        expansionLinks()
         VaultInfoCard(state)
         state.errorMessage?.let { SettingsError(it.resolve()) }
     }

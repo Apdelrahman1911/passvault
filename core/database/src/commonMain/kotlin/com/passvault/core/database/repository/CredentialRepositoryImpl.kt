@@ -99,12 +99,26 @@ class CredentialRepositoryImpl(
     // ==================== Domain Model Serialization ====================
 
     @Serializable
+    private data class Routing(
+        val vault: String,
+        val type: String,
+        val folder: String?,
+        val favorite: Boolean,
+        val createdAt: Long,
+        val updatedAt: Long,
+        val lastUsedAt: Long?,
+    ) {
+        override fun toString() = "Routing([REDACTED])"
+    }
+
+    @Serializable
     private data class SummaryPayload(
         val title: String,
         val usernameHint: String?,
         val emailHint: String?,
         val passwordHealth: SerializedPasswordHealth = SerializedPasswordHealth(),
         val expiresAtEpochMillis: Long? = null,
+        val routing: Routing? = null,
     ) {
         override fun toString(): String = "SummaryPayload([REDACTED])"
     }
@@ -236,11 +250,13 @@ class CredentialRepositoryImpl(
                             valueTransform = { TagId(it.tagId) },
                         )
                 }
+                val vault = if (projections.isEmpty()) null else credentialDao.routingVaultId()
                 projections.map { projection ->
                     decryptSummary(
                         projection = projection,
                         vek = vek,
                         tagIds = tagsByCredential[projection.id].orEmpty().toSet(),
+                        vault = vault,
                     )
                 }
             }
@@ -322,33 +338,15 @@ class CredentialRepositoryImpl(
         }
     }
 
-    override suspend fun updateFavorite(id: CredentialId, isFavorite: Boolean): Result<Unit> {
-        return repositoryResult {
-            sessionManager.withUnlockedSession {
-                id.value.requireRecordIdentifier("Credential ID")
-                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
-                sessionData().invalidate(id.value)
-                credentialDao.updateFavorite(id.value, isFavorite)
-            }
-        }
-    }
+    override suspend fun updateFavorite(id: CredentialId, isFavorite: Boolean): Result<Unit> =
+        updateRouting(id) { it.copy(isFavorite = isFavorite) }
 
-    override suspend fun moveToFolder(id: CredentialId, folderId: FolderId?): Result<Unit> {
-        return repositoryResult {
-            sessionManager.withUnlockedSession {
-                id.value.requireRecordIdentifier("Credential ID")
-                folderId?.value?.requireRecordIdentifier("Folder ID")
-                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
-                if (folderId != null) {
-                    require(folderDao.exists(folderId.value)) {
-                        "Credential folder does not exist"
-                    }
-                }
-                sessionData().invalidate(id.value)
-                credentialDao.updateFolderAndCrossReference(id.value, folderId?.value)
-            }
+    override suspend fun moveToFolder(id: CredentialId, folderId: FolderId?): Result<Unit> =
+        updateRouting(id) {
+            folderId?.value?.requireRecordIdentifier("Folder ID")
+            require(folderId == null || folderDao.exists(folderId.value))
+            it.copy(folderId = folderId?.value)
         }
-    }
 
     override suspend fun addTag(id: CredentialId, tagId: TagId): Result<Unit> {
         return repositoryResult {
@@ -381,13 +379,49 @@ class CredentialRepositoryImpl(
         }
     }
 
-    override suspend fun recordUsage(id: CredentialId, timestamp: Instant): Result<Unit> {
-        return repositoryResult {
-            sessionManager.withUnlockedSession {
-                id.value.requireRecordIdentifier("Credential ID")
-                require(credentialDao.legacyExists(id.value)) { "Credential not found" }
-                sessionData().invalidate(id.value)
-                credentialDao.updateLastUsed(id.value, timestamp.toEpochMilliseconds())
+    override suspend fun recordUsage(id: CredentialId, timestamp: Instant): Result<Unit> =
+        updateRouting(id) { it.copy(lastUsedAt = timestamp.toEpochMilliseconds()) }
+
+    private suspend fun updateRouting(
+        id: CredentialId,
+        transform: suspend (CredentialRecordEntity) -> CredentialRecordEntity,
+    ): Result<Unit> = repositoryResult {
+        sessionManager.withUnlockedSession { vek ->
+            id.value.requireRecordIdentifier("Credential ID")
+            val entity = requireNotNull(credentialDao.getById(id.value))
+            require(entity.type != "pv6:item")
+            val updated = transform(entity)
+            val vault = credentialDao.healthVaultId()
+            val key = deriveRecordKey(vek, "record:${entity.id}")
+            try {
+                val aad = credentialAssociatedData(entity.id, "summary")
+                val plain = decryptPayload(entity.summaryPayload, entity.summaryNonce, key, aad)
+                val summary = try {
+                    json.decodeFromString<SummaryPayload>(plain.decodeUtf8Strict())
+                } finally {
+                    plain.fill(0)
+                }
+                verifyRouting(summary.routing, entity.routing(vault))
+                val bytes = json.encodeToString(summary.copy(routing = updated.routing(vault))).encodeToByteArray()
+                try {
+                    val encrypted = PaddedPayload.encrypt(
+                        cryptoEngine, bytes, key, aad, MAX_CREDENTIAL_PLAINTEXT_BYTES,
+                    ).getOrThrow()
+                    try {
+                        credentialDao.replaceCredentialRouting(
+                            updated.copy(
+                                summaryPayload = CryptoEnvelope.encode(encrypted), summaryNonce = encrypted.nonce,
+                            ),
+                        )
+                        sessionData().invalidate(id.value)
+                    } finally {
+                        encrypted.clear()
+                    }
+                } finally {
+                    bytes.fill(0)
+                }
+            } finally {
+                key.fill(0)
             }
         }
     }
@@ -619,6 +653,7 @@ class CredentialRepositoryImpl(
             )
             val summary = json.decodeFromString<SummaryPayload>(summaryJson.decodeUtf8Strict())
             validateSummaryPayload(summary)
+            verifyEntityRouting(summary, entity)
             updatedJson = json.encodeToString(
                 summary.copy(passwordHealth = health.toSerialized()),
             ).encodeToByteArray()
@@ -766,6 +801,7 @@ class CredentialRepositoryImpl(
         vek: ByteArray,
         now: Instant,
         passwordChangedAtEpochMillis: Long?,
+        storageType: String = credential.type.toSerializedString(),
     ): CredentialRecordEntity {
         val recordKey = deriveRecordKey(vek, "record:${credential.id.value}")
         var summaryJson: ByteArray? = null
@@ -773,7 +809,12 @@ class CredentialRepositoryImpl(
         var encryptedSummary: EncryptedData? = null
         var encryptedSecret: EncryptedData? = null
         try {
-            summaryJson = json.encodeToString(credential.toSummaryPayload()).encodeToByteArray()
+            val routing = Routing(
+                credentialDao.healthVaultId(), storageType, credential.folderId?.value, credential.isFavorite,
+                credential.createdAt.toEpochMilliseconds(), now.toEpochMilliseconds(),
+                credential.lastUsedAt?.toEpochMilliseconds(),
+            )
+            summaryJson = json.encodeToString(credential.toSummaryPayload().copy(routing = routing)).encodeToByteArray()
             require(summaryJson.size <= MAX_CREDENTIAL_PLAINTEXT_BYTES)
             val summary = PaddedPayload.encrypt(
                 cryptoEngine = cryptoEngine,
@@ -801,7 +842,7 @@ class CredentialRepositoryImpl(
                 encryptedSummary = summary,
                 encryptedSecret = secret,
                 updatedAt = now,
-            )
+            ).copy(type = storageType)
         } finally {
             summaryJson?.let { cryptoEngine.secureWipe(it) }
             secretJson?.let { cryptoEngine.secureWipe(it) }
@@ -891,6 +932,7 @@ class CredentialRepositoryImpl(
             )
             val summary = json.decodeFromString<SummaryPayload>(summaryJson.decodeUtf8Strict())
             validateSummaryPayload(summary)
+            verifyEntityRouting(summary, entity)
 
             secretJson = decryptPayload(
                 ciphertext = entity.secretPayload,
@@ -1029,6 +1071,7 @@ class CredentialRepositoryImpl(
             )
             val summary = json.decodeFromString<SummaryPayload>(summaryJson.decodeUtf8Strict())
             validateSummaryPayload(summary)
+            verifyEntityRouting(summary, entity)
             secretJson = decryptPayload(
                 ciphertext = entity.secretPayload,
                 nonce = entity.secretNonce,
@@ -1091,6 +1134,7 @@ class CredentialRepositoryImpl(
             )
             val summary = json.decodeFromString<SummaryPayload>(summaryJson.decodeUtf8Strict())
             validateSummaryPayload(summary)
+            verifyEntityRouting(summary, entity)
             secretJson = decryptPayload(
                 ciphertext = entity.secretPayload,
                 nonce = entity.secretNonce,
@@ -1156,10 +1200,11 @@ class CredentialRepositoryImpl(
         (input.type as? CredentialType.Custom)?.id?.requireRecordIdentifier("Custom credential type ID")
     }
 
-    private suspend fun decryptSummary(
+    internal suspend fun decryptSummary(
         projection: CredentialSummaryProjection,
         vek: ByteArray,
         tagIds: Set<TagId>,
+        vault: String? = null,
     ): CredentialSummary.Decrypted {
         projection.id.requireRecordIdentifier("Credential ID")
         projection.folderId?.requireRecordIdentifier("Folder ID")
@@ -1176,6 +1221,15 @@ class CredentialRepositoryImpl(
             )
             val summary = json.decodeFromString<SummaryPayload>(summaryJson.decodeUtf8Strict())
             validateSummaryPayload(summary)
+            if (summary.routing != null) {
+                verifyRouting(
+                    summary.routing,
+                    Routing(
+                        vault ?: credentialDao.healthVaultId(), projection.type, projection.folderId,
+                        projection.isFavorite, projection.createdAt, projection.updatedAt, projection.lastUsedAt,
+                    ),
+                )
+            }
 
             CredentialSummary.Decrypted(
                 id = CredentialId(projection.id),
@@ -1195,6 +1249,13 @@ class CredentialRepositoryImpl(
             summaryJson?.let { cryptoEngine.secureWipe(it) }
             cryptoEngine.secureWipe(recordKey)
         }
+    }
+
+    internal suspend fun listAttachmentsUnlocked(
+        id: CredentialId,
+        vek: ByteArray,
+    ): List<AttachmentMetadata> = attachmentDao.getByCredential(id.value).map { entity ->
+        attachmentToDomainModel(entity, id.value, vek)
     }
 
     private suspend fun attachmentToDomainModel(
@@ -1458,6 +1519,23 @@ class CredentialRepositoryImpl(
         ).getOrThrow()
     }
 
+    private fun CredentialRecordEntity.routing(vault: String) =
+        Routing(vault, type, folderId, isFavorite, createdAt, updatedAt, lastUsedAt)
+
+    private suspend fun verifyEntityRouting(summary: SummaryPayload, entity: CredentialRecordEntity) {
+        val routing = summary.routing ?: return
+        verifyRouting(routing, entity.routing(credentialDao.healthVaultId()))
+    }
+
+    private suspend fun verifyRouting(authenticated: Routing?, indexed: Routing) {
+        if (authenticated == null || authenticated == indexed) return
+        // A legitimate SQLite FK cascade clears a deleted folder reference; no replacement is accepted.
+        val former = authenticated.folder
+        val removedFolder = former != null && indexed.folder == null &&
+            authenticated.copy(folder = null) == indexed && !folderDao.exists(former)
+        if (!removedFolder) throw CredentialRoutingIntegrityException()
+    }
+
     private fun credentialAssociatedData(id: String, purpose: String): ByteArray =
         "passvault:credential:$id:$purpose:v1".encodeToByteArray()
 
@@ -1547,3 +1625,6 @@ private fun String.toCredentialType(): CredentialType = when {
     }
     else -> throw IllegalArgumentException("Unsupported credential type")
 }
+
+class CredentialRoutingIntegrityException internal constructor() :
+    IllegalStateException("Credential routing metadata failed authentication")

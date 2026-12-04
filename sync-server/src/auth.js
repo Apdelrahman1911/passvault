@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-const VALID_SCOPES = new Set(['read', 'write']);
+export const SHARED_HEAD_ID = 'passvault_shared_head_v1';
+export const VALID_SCOPES = Object.freeze(['read', 'write', 'write:shared-head']);
+
+export function canPublishHead(auth, deviceId) {
+  return !!auth && (deviceId === SHARED_HEAD_ID ? auth.canPublishSharedHead === true : auth.principalId === deviceId);
+}
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
@@ -28,10 +33,10 @@ export class TokenAuthenticator {
         throw new Error('Invalid token expiry');
       }
       const scopes = new Set(
-        Array.isArray(record.scopes) ? record.scopes.filter((s) => VALID_SCOPES.has(s)) : ['read', 'write'],
+        Array.isArray(record.scopes) ? record.scopes.filter((s) => VALID_SCOPES.includes(s)) : ['read', 'write'],
       );
       if (scopes.size === 0) {
-        throw new Error(`Token record ${record.id} must have at least one valid scope (read, write)`);
+        throw new Error(`Token record ${record.id} must have at least one valid scope`);
       }
       return {
         id: record.id.trim(),
@@ -104,6 +109,6 @@ export class TokenAuthenticator {
     if (!matched.scopes.has(requiredScope)) {
       return { ok: false, status: 403, code: 'scope_forbidden' };
     }
-    return { ok: true, principalId: matched.id };
+    return { ok: true, principalId: matched.id, canPublishSharedHead: matched.scopes.has('write:shared-head') };
   }
 }

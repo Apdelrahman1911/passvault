@@ -4,13 +4,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +35,7 @@ import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.feature.health.presentation.HealthViewModel
 import com.passvault.feature.health.presentation.HealthViewModel.HealthTab
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HealthTabSelector(
     state: HealthViewModel.HealthState,
@@ -63,8 +64,12 @@ internal fun HealthTabSelector(
                     }
                 }
             } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    items(HealthTab.entries, key = HealthTab::name) { tab ->
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    HealthTab.entries.forEach { tab ->
                         HealthTabButton(
                             tab = tab,
                             count = state.countFor(tab),

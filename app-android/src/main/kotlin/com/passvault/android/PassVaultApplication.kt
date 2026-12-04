@@ -7,6 +7,7 @@ import com.passvault.android.di.androidModule
 import com.passvault.android.lifecycle.AndroidLifecycleLockCoordinator
 import com.passvault.android.security.AndroidScreenshotProtection
 import com.passvault.shared.di.AppModule
+import com.passvault.provider.providerModule
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -71,7 +72,7 @@ class PassVaultApplication : Application() {
         startKoin {
             androidLogger(if (BuildConfig.DEBUG) Level.DEBUG else Level.ERROR)
             androidContext(this@PassVaultApplication)
-            modules(AppModule.getAllModules(androidModule))
+            modules(AppModule.getLiveModules(androidModule, providerModule))
         }
     }
 

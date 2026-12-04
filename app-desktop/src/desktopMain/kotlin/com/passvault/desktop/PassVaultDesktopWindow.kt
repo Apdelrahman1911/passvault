@@ -31,7 +31,9 @@ import com.passvault.core.security.ClipboardService
 import com.passvault.core.security.VaultUiSecurityCoordinator
 import com.passvault.desktop.components.DesktopMenuBar
 import com.passvault.desktop.components.KeyboardShortcuts
+import com.passvault.desktop.provider.DesktopBrowserProvider
 import com.passvault.desktop.quickaccess.QuickAccessController
+import com.passvault.desktop.security.DesktopSystemSessionObserver
 import com.passvault.desktop.security.DesktopWindowProtection
 import com.passvault.desktop.security.biometric.DesktopBiometricHost
 import com.passvault.desktop.tray.DesktopSystemTray
@@ -45,6 +47,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 import com.passvault.feature.vault.presentation.VaultViewModel
+import com.passvault.shared.di.activeVaultGraph
 import java.awt.AWTEvent
 import java.awt.event.AWTEventListener
 import java.awt.event.WindowEvent
@@ -154,11 +157,14 @@ private fun DesktopApplicationWindow(
         },
     ) {
         val owner = window
-        if (getOperatingSystem() != OperatingSystem.WINDOWS) {
-            LaunchedEffect(owner) {
-                val browser = GlobalContext.get().get<com.passvault.desktop.provider.DesktopBrowserProvider>()
-                runCatching { browser.listen(owner) }
-            }
+        DisposableEffect(owner) {
+            val expansion = GlobalContext.get().get<DesktopExpansionProvider>()
+            expansion.owner = owner
+            onDispose { expansion.owner = null }
+        }
+        LaunchedEffect(owner) {
+            val browser = GlobalContext.get().get<DesktopBrowserProvider>()
+            runCatching { browser.listen(owner) }
         }
         BindDesktopNativeWindow(windowProtection, systemTray, biometricHost)
         BindDesktopQuickAccess(sessionState, windowProtection, commandDispatcher, systemTray, trayStrings, requestClose)
@@ -236,7 +242,11 @@ private fun FrameWindowScope.BindDesktopQuickAccess(
 ) {
     val owner = window
     val currentSession by rememberUpdatedState(sessionState)
-    val vault = remember { GlobalContext.get().get<VaultViewModel>() }
+    val vault = remember(sessionState) {
+        if (sessionState is VaultSessionState.Unlocked) {
+            GlobalContext.get().activeVaultGraph()?.getOrNull<VaultViewModel>()
+        } else null
+    }
     val controller = remember(owner, dispatcher, windowProtection) {
         QuickAccessController(
             restoreWindow = windowProtection::restoreWindow,
@@ -249,25 +259,25 @@ private fun FrameWindowScope.BindDesktopQuickAccess(
         generateSequence(candidate) { it.owner }.any { it === owner }
 
     fun dismissAndLock() {
-        vault.onEvent(VaultViewModel.VaultEvent.QuickAccess(false))
+        vault?.onEvent(VaultViewModel.VaultEvent.QuickAccess(false))
         windowProtection.lock()
     }
 
     // A queued search command can arrive after an external focus-loss notification.
     LaunchedEffect(owner, vault) {
-        vault.state.map { it.quickAccessOpen }.distinctUntilChanged().collect { open ->
+        vault?.state?.map { it.quickAccessOpen }?.distinctUntilChanged()?.collect { open ->
             if (open && !owns(KeyboardFocusManager.getCurrentKeyboardFocusManager().focusedWindow)) {
                 dismissAndLock()
             }
         }
     }
-    DisposableEffect(owner, controller) {
+    DisposableEffect(owner, controller, vault) {
         // Compose dialogs may own native focus while the main frame is inactive.
         val listener = AWTEventListener { event ->
             if (event !is WindowEvent || event.id != WindowEvent.WINDOW_LOST_FOCUS) return@AWTEventListener
             if (owns(event.window) && !owns(event.oppositeWindow)) {
                 controller.cancel()
-                if (vault.state.value.quickAccessOpen) dismissAndLock()
+                if (vault?.state?.value?.quickAccessOpen == true) dismissAndLock()
             }
         }
         val toolkit = Toolkit.getDefaultToolkit()
@@ -302,6 +312,7 @@ private fun DesktopWindowEffects(
     biometricHost: DesktopBiometricHost,
 ) {
     BindBiometricPromptFocusPolicy(windowProtection, biometricHost)
+    BindSystemSessionLock(windowProtection)
     val canAutoLock = areDesktopSessionActionsEnabled(sessionState)
     LaunchedEffect(canAutoLock, windowProtection) {
         windowProtection.configureAutoLock(
@@ -322,6 +333,7 @@ private fun DesktopWindowEffects(
         biometricHost,
     ) {
         val lockListener = {
+            revokeDesktopCompanions()
             biometricHost.cancelActive()
             securityScope.launch {
                 val contentSecured = lockClearAndAwaitUiSecurity(
@@ -344,6 +356,24 @@ private fun DesktopWindowEffects(
             windowProtection.setLockListener(null)
         }
     }
+}
+
+@Composable
+private fun BindSystemSessionLock(windowProtection: DesktopWindowProtection) {
+    DisposableEffect(windowProtection) {
+        val observer = DesktopSystemSessionObserver.install {
+            revokeDesktopCompanions()
+            if (SwingUtilities.isEventDispatchThread()) windowProtection.lock()
+            else SwingUtilities.invokeLater(windowProtection::lock)
+        }
+        onDispose(observer::close)
+    }
+}
+
+private fun revokeDesktopCompanions() {
+    val koin = GlobalContext.get()
+    runCatching { koin.get<DesktopBrowserProvider>().revoke() }
+    runCatching { koin.get<DesktopDeveloperToolsHost>().disable() }
 }
 
 @Composable
@@ -427,11 +457,16 @@ private fun FrameWindowScope.DesktopWindowMenu(
             val session = sessionState as? VaultSessionState.Unlocked
             if (session != null) menuScope.launch {
                 val koin = GlobalContext.get()
-                configureLocalApi(window, session, koin.get(), koin.get())
+                val graph = koin.activeVaultGraph() ?: return@launch
+                val operations = graph.get<DesktopVaultOperations>()
+                val audit = withContext(Dispatchers.IO) {
+                    runCatching { koin.get<com.passvault.core.devtools.AuditTrail>().snapshot().size }.getOrNull()
+                }
+                configureLocalApi(window, session, koin.get(), graph.get(), operations, auditEntries = audit)
             }
         },
         onPairBrowser = {
-            GlobalContext.get().get<com.passvault.desktop.provider.DesktopBrowserProvider>().configure(window)
+            GlobalContext.get().get<DesktopBrowserProvider>().configure(window)
         },
         onToggleDarkMode = { commandDispatcher.dispatch(AppCommand.TOGGLE_THEME) },
         onToggleFullscreen = {

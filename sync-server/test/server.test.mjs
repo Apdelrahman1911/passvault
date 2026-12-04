@@ -41,7 +41,7 @@ describe('PassVault Self-Hosted Zero-Knowledge Sync Server', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-sync-test-'));
     const authenticator = new TokenAuthenticator([
       {
-        id: 'device-rw',
+        id: 'dev_11223344556677889900aabbcc',
         tokenSha256: TokenAuthenticator.hashToken(rwToken),
         namespaces: [ns],
         scopes: ['read', 'write'],

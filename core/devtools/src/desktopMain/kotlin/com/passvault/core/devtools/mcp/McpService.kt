@@ -25,6 +25,7 @@ class McpService(
     private val audit: AuditTrail,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    private var negotiated = false
     private var initialized = false
 
     fun serve(input: InputStream, output: PrintStream) {
@@ -42,21 +43,29 @@ class McpService(
                 audit.record(AuditEvent.MCP, false)
                 return
             }
-            output.println(dispatch(bytes.toString(Charsets.UTF_8)))
-            output.flush()
+            dispatch(bytes.toString(Charsets.UTF_8))?.let { response ->
+                output.println(response)
+                output.flush()
+            }
         }
     }
 
     @Synchronized
-    fun dispatch(line: String): JsonObject {
+    fun dispatch(line: String): JsonObject? {
         var id: JsonElement = JsonNull
         return try {
-            require(line.length <= 65536 && policy.tools(client).isNotEmpty())
-            require(policy.budget.admit(client, clock.millis()))
+            require(line.length <= 65536)
             val rpc = parseBoundedJson(line)
-            require(rpc["jsonrpc"] == JsonPrimitive("2.0"))
-            require(rpc.keys.all { it in setOf("id", "method", "params", "jsonrpc") })
+            val method = rpc["method"] as? JsonPrimitive
+            val valid = rpc["jsonrpc"] == JsonPrimitive("2.0") && method?.isString == true
+            if ("id" !in rpc && valid) {
+                if (rpc["method"] == JsonPrimitive("notifications/initialized") && negotiated) initialized = true
+                return null
+            }
+            require(valid && rpc.keys.all { it in setOf("id", "method", "params", "jsonrpc") })
             id = requireNotNull(rpc["id"]).jsonPrimitive
+            require(id != JsonNull && policy.tools(client).isNotEmpty())
+            require(policy.budget.admit(client, clock.millis()))
             val result = route(rpc)
             audit.record(AuditEvent.MCP, true)
             envelope(id, "result", result)
@@ -68,22 +77,26 @@ class McpService(
 
     private fun route(rpc: JsonObject): JsonObject {
         val method = rpc["method"]?.jsonPrimitive?.content
-        require(initialized || method == "initialize")
+        require(initialized || method in setOf("initialize", "ping"))
         return when (method) {
             "initialize" -> {
-                require(!initialized)
-                initialized = true
+                require(!negotiated)
+                val params = rpc["params"]?.jsonObject
+                val offered = params?.get("protocolVersion")?.jsonPrimitive?.content
+                val version = if (offered in supportedVersions) requireNotNull(offered) else supportedVersions.last()
+                negotiated = true
                 buildJsonObject {
-                    put("protocolVersion", "2025-11-25")
+                    put("protocolVersion", version)
                     put("capabilities", buildJsonObject { put("tools", JsonObject(emptyMap())) })
                     put("serverInfo", buildJsonObject { put("name", "PassVault"); put("version", "1") })
                 }
             }
+            "ping" -> buildJsonObject {}
             "tools/list" -> buildJsonObject {
                 put("tools", JsonArray(policy.tools(client).map { name ->
                     buildJsonObject {
                         put("name", name)
-                        put("inputSchema", buildJsonObject { put("type", "object") })
+                        put("inputSchema", toolSchema())
                     }
                 }))
             }
@@ -115,6 +128,22 @@ class McpService(
         return buildJsonObject {
             put("content", JsonArray(listOf(buildJsonObject { put("type", "text"); put("text", text) })))
         }
+    }
+
+    private fun toolSchema() = buildJsonObject {
+        put("type", "object")
+        put("properties", buildJsonObject {
+            for (name in listOf("vault", "item")) put(name, buildJsonObject {
+                put("type", "string")
+                put("pattern", "^[A-Za-z0-9_-]{1,128}$")
+            })
+        })
+        put("required", JsonArray(listOf(JsonPrimitive("vault"), JsonPrimitive("item"))))
+        put("additionalProperties", false)
+    }
+
+    private companion object {
+        val supportedVersions = listOf("2024-11-05", "2025-11-25")
     }
 
     private fun envelope(id: JsonElement, key: String, value: JsonElement) = buildJsonObject {
