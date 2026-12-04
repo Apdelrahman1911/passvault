@@ -370,15 +370,53 @@ class UI:
             target = self.target(field)
             try:
                 if row == "ios":
-                    # Native AXe typing appends. text.clear handles Compose refusing Select All.
-                    if attempt > 0:
-                        self.cmd("element.click", **target)
-                        time.sleep(0.3)
+                    from e2e.selectors import PASSWORD_KEYS
+                    if attempt == 0:
+                        # Native AXe typing appends. text.clear handles Compose refusing Select All.
+                        self.cmd("text.clear", **target)
                         field = self.wait(key, "textbox", enabled=True)
-                        target = self.target(field)
-                    self.cmd("text.clear", **target)
-                    field = self.wait(key, "textbox", enabled=True)
-                    self.cmd("text.insert", **self.target(field), text=value, method="native")
+                        self.cmd("text.insert", **self.target(field), text=value, method="native")
+                    elif attempt == 1:
+                        # Fallback for Compose modal dialogs (e.g. AlertDialog) where a second focus
+                        # tap or AXe HID read-back fails: focus once, wait for dialog/keyboard shift,
+                        # and paste atomically via simulator clipboard.
+                        b = field.get("bounds") or {}
+                        if (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+                            self.cmd(
+                                "pointer.click",
+                                x=int(b["x"] + max(16, min(48, b["width"] // 4))),
+                                y=int(b["y"] + b["height"] // 2),
+                            )
+                        else:
+                            self.cmd("element.click", **target)
+                        time.sleep(0.5)
+                        self.cmd("text.insert", text=value, method="clipboard", replace=True)
+                        time.sleep(0.35)
+                        if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
+                            self.cmd("clipboard.set", text="")
+                        else:
+                            after = resolve(self.nodes(), key, self.language, "textbox")
+                            observed = (after.get("value") or after.get("text") or "") if after else ""
+                            self.diag.append(
+                                f"ios_fill_clip={key} matched={value in observed} "
+                                f"obs_len={len(observed)} exp_len={len(value)}"
+                            )
+                            if value not in observed and attempt < attempts - 1:
+                                continue
+                    else:
+                        self.cmd("element.click", **target)
+                        time.sleep(0.5)
+                        self.cmd("text.insert", text=value, method="native", verify_text=False)
+                        time.sleep(0.35)
+                        if key not in PASSWORD_KEYS and (field.get("properties") or {}).get("password") is not True:
+                            after = resolve(self.nodes(), key, self.language, "textbox")
+                            observed = (after.get("value") or after.get("text") or "") if after else ""
+                            self.diag.append(
+                                f"ios_fill_unscoped={key} matched={value in observed} "
+                                f"obs_len={len(observed)} exp_len={len(value)}"
+                            )
+                            if value not in observed and attempt < attempts - 1:
+                                continue
                     self.dismiss_mobile_keyboard()
                 elif row == "android":
                     if attempt == 0:
@@ -475,6 +513,11 @@ class UI:
                 ) and attempt < attempts - 1:
                     if row in ("android", "ios"):
                         if error.code == "text_mismatch":
+                            details = getattr(error, "details", None) or {}
+                            self.diag.append(
+                                f"ios_fill_err={key} attempt={attempt} reason={details.get('reason')} "
+                                f"bounds={field.get('bounds')} vp={self.last_snapshot.get('viewport')}"
+                            )
                             time.sleep(0.4)
                             continue
                         try:
