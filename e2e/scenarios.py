@@ -231,7 +231,7 @@ class UI:
                         if cur_bounds and cur_bounds == prev_bounds:
                             break
                         prev_bounds = cur_bounds
-                dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "ui_open_password_health", "action_settings"}
+                dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "action_settings"}
                 top_bar_keys = {
                     "action_back", "ui_go_back", "ui_close_search", "ui_search_credentials",
                     "ui_lock_vault", "ui_edit_credential", "ui_delete_credential", "action_save",
@@ -271,7 +271,7 @@ class UI:
                             node = self.wait(key, **opts)
                         except ClientError:
                             break
-            dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "ui_open_password_health", "action_settings"}
+            dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "action_settings"}
             if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
                 bounds = node.get("bounds") or {}
                 dock_top = desktop_dock_top(self)
@@ -320,6 +320,16 @@ class UI:
                 self.cmd("element.click", **self.target(node))
                 return
             except ClientError as error:
+                if error.code.endswith("outcome_unknown"):
+                    time.sleep(0.6)
+                    still_there = resolve(
+                        self.nodes(), key, self.language, opts.get("role"),
+                        opts.get("literal", False), opts.get("substitution"), unique=False,
+                    )
+                    if not still_there or (opts.get("enabled") is True and still_there.get("enabled") is False):
+                        return
+                    if attempt < 2:
+                        continue
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
                     if os.environ["PV_ROW"] in ("android", "ios"):
                         try:

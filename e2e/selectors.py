@@ -149,6 +149,21 @@ else:
                 (n.get("bounds") or {}).get("y", 10**9),
                 (n.get("bounds") or {}).get("x", 10**9),
             ))]
+        if len(matches) > 1 and key in {
+            "health_tab_overview", "health_tab_weak", "health_tab_duplicates", "health_tab_old",
+        } and role == "tab":
+            # PasswordHealthScreen renders its tab selector above summary cards and credential strength badges
+            # (e.g. "Weak" appears both as a tab and as a password strength label). On macOS AX, selectable
+            # tabs may not expose AXTab, so narrow to interactive controls if any and pick the top-most match.
+            controls = [
+                n for n in matches
+                if role_matches(n, "tab") or role_matches(n, "radio") or role_matches(n, "button")
+            ]
+            pool = controls or matches
+            matches = [min(pool, key=lambda n: (
+                (n.get("bounds") or {}).get("y", 10**9),
+                (n.get("bounds") or {}).get("x", 10**9),
+            ))]
         if len(matches) > 1 and key == "item_trash" and role == "button":
             # ExpansionPage.AdvancedSecurity renders TrashControls above BulkControls; both expose a "Trash" button.
             matches = [min(matches, key=lambda n: (
