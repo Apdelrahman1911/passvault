@@ -235,11 +235,11 @@ class UI:
                 for _ in range(3):
                     bounds = node.get("bounds") or {}
                     vp = self.last_snapshot.get("viewport") or {}
-                    vp_h = vp.get("height") or 0
+                    d_top = desktop_dock_top(self) if key not in dock_keys else 0
+                    vp_h = vp.get("height") or (d_top + 84 if d_top else 0)
                     vp_w = vp.get("width") or 320
                     h = bounds.get("height") or 0
                     y = bounds.get("y", 0)
-                    d_top = desktop_dock_top(self) if key not in dock_keys else 0
                     bottom_limit = min(int(vp_h * 0.80), d_top - 12) if (vp_h and d_top) else int(vp_h * 0.80)
                     top_clipped = bool(bounds and vp_h and (y < vp_h * 0.10 or (y < vp_h * 0.25 and h < 24)))
                     bottom_clipped = bool(bounds and vp_h and (y + h > bottom_limit or (y > vp_h * 0.65 and h < 24)))
@@ -302,7 +302,7 @@ class UI:
                             y=int(min(bounds["y"] + max(8, (bounds.get("height") or 16) // 4), dock_top - 12)),
                         )
                         return
-                if (attempt > 0 or overlaps_dock) and os.environ["PV_ROW"] not in ("android", "ios"):
+                if (attempt > 0 or overlaps_dock) and os.environ["PV_ROW"] not in ("android", "ios", "linux"):
                     if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
                         click_x = int(bounds["x"] + (min(60, bounds["width"] // 4) if bounds["width"] > 260 else bounds["width"] // 2))
                         self.cmd(
@@ -1152,6 +1152,10 @@ def exercise(client, evidence, screenshots, diag=None):
             time.sleep(0.5)
     ui.click(second_name, role=None, literal=True)
     ui.click("exp_confirm")
+    if os.environ["PV_ROW"] == "linux":
+        time.sleep(0.4)
+        if resolve(ui.nodes(), "exp_confirm", ui.language, "button", unique=False):
+            ui.click("exp_confirm")
     ui.wait("ui_master_password", "textbox")
     ui.fill("ui_master_password", second_password)
     ui.click("ui_unlock_vault")
