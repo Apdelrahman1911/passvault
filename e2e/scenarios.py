@@ -232,16 +232,22 @@ class UI:
                             break
                         prev_bounds = cur_bounds
                 dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "ui_open_password_health", "action_settings"}
+                top_bar_keys = {
+                    "action_back", "ui_go_back", "ui_close_search", "ui_search_credentials",
+                    "ui_lock_vault", "ui_edit_credential", "ui_delete_credential", "action_save",
+                }
                 for _ in range(3):
+                    if key in dock_keys or key in top_bar_keys:
+                        break
                     bounds = node.get("bounds") or {}
                     vp = self.last_snapshot.get("viewport") or {}
-                    d_top = desktop_dock_top(self) if key not in dock_keys else 0
+                    d_top = desktop_dock_top(self)
                     vp_h = vp.get("height") or (d_top + 84 if d_top else 0)
                     vp_w = vp.get("width") or 320
                     h = bounds.get("height") or 0
                     y = bounds.get("y", 0)
                     bottom_limit = min(int(vp_h * 0.80), d_top - 12) if (vp_h and d_top) else int(vp_h * 0.80)
-                    top_clipped = bool(bounds and vp_h and (y < vp_h * 0.10 or (y < vp_h * 0.25 and h < 24)))
+                    top_clipped = bool(bounds and vp_h and y < vp_h * 0.25 and h < 24)
                     bottom_clipped = bool(bounds and vp_h and (y + h > bottom_limit or (y > vp_h * 0.65 and h < 24)))
                     if not (top_clipped or bottom_clipped):
                         break
