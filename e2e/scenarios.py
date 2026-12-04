@@ -670,21 +670,22 @@ def open_credential_detail(ui, title, username):
                 time.sleep(0.3)
                 continue
             raise
-        if ui.optional("ui_edit_credential", role="button"):
-            ui.wait(username, literal=True, unique=False)
-            return
-        if ui.optional("action_edit", role="button"):
-            ui.wait("ui_username", unique=False)
-            ui.wait("action_show", "button", unique=False)
+        if ui.optional("ui_edit_credential", role="button") or ui.optional("action_edit", role="button"):
+            if resolve(ui.nodes(), "action_show", ui.language, "button", unique=False):
+                ui.wait("ui_username", unique=False)
+                ui.wait("action_show", "button", unique=False)
+            else:
+                ui.wait(username, literal=True, unique=False)
             return
         if attempt < 3:
             focus_desktop_window(ui)
             time.sleep(0.25)
-    if ui.optional("action_edit", role="button"):
+    if not ui.optional("action_edit", role="button"):
+        ui.wait("ui_edit_credential", "button")
+    if resolve(ui.nodes(), "action_show", ui.language, "button", unique=False):
         ui.wait("ui_username", unique=False)
         ui.wait("action_show", "button", unique=False)
     else:
-        ui.wait("ui_edit_credential", "button")
         ui.wait(username, literal=True, unique=False)
 
 
@@ -1089,6 +1090,8 @@ def exercise(client, evidence, screenshots, diag=None):
         if pending_unlock and pending_unlock.get("enabled") is True:
             ui.click("ui_unlock_vault")
     ui.click("ui_home")
+    if resolve(ui.nodes(), "action_back", ui.language, "button"):
+        ui.click("action_back")
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
@@ -1128,6 +1131,8 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.wait("exp_security", "button")
         ui.click("ui_go_back")
         ui.click("ui_home")
+        if resolve(ui.nodes(), "action_back", ui.language, "button"):
+            ui.click("action_back")
         open_credential_detail(ui, title, username)
         evidence.finish()
 
@@ -1171,6 +1176,8 @@ def exercise(client, evidence, screenshots, diag=None):
 
     evidence.begin("multi-vault")
     ui.click("ui_home")
+    if resolve(ui.nodes(), "action_back", ui.language, "button"):
+        ui.click("action_back")
     if not ui.optional("item_vault_create", role="button"):
         evidence.finish("unsupported")
         return
