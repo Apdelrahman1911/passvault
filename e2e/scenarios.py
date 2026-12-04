@@ -119,7 +119,7 @@ class UI:
                         return node
                 top_bar_keys = {
                     "action_save", "action_back", "ui_go_back", "ui_edit_credential",
-                    "ui_title", "ui_password", "ui_passphrase", "ui_new", "action_copy",
+                    "ui_lock_vault", "ui_title", "ui_password", "ui_passphrase", "ui_new", "action_copy",
                 }
                 if not (os.environ["PV_ROW"] in ("android", "ios") and key in top_bar_keys):
                     try:
@@ -1047,12 +1047,20 @@ def exercise(client, evidence, screenshots, diag=None):
 
     evidence.begin("migration")
     ui.click("ui_data_management")
+    ui.wait("ui_export_vault", unique=False)
     ui.click("exp_migration")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        time.sleep(0.5)
+        if resolve(ui.nodes(), "ui_export_vault", ui.language, unique=False):
+            ui.click("exp_migration")
+    ui.wait_absent("ui_export_vault")
     ui.wait("exp_migration")
     ui.wait("ui_go_back", "button")
     capture("migration")
     ui.click("ui_go_back")
+    ui.wait("ui_export_vault", unique=False)
     ui.click("ui_go_back")
+    ui.wait_absent("ui_export_vault")
     evidence.finish()
 
     evidence.begin("lock-cooldown")
@@ -1097,11 +1105,16 @@ def exercise(client, evidence, screenshots, diag=None):
         evidence.finish("unsupported")
     else:
         ui.click("exp_security")
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            time.sleep(0.5)
+            if resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False):
+                ui.click("exp_security")
         ui.click("item_trash")
         ui.wait(title, literal=True, unique=False)
         ui.click("item_restore")
         ui.wait_absent(title)
         ui.click("ui_go_back")
+        ui.wait("exp_security", "button")
         ui.click("ui_go_back")
         ui.click("ui_home")
         open_credential_detail(ui, title, username)
@@ -1113,6 +1126,10 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("action_settings")
         ui.click("ui_security_settings")
         ui.click("exp_security")
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            time.sleep(0.5)
+            if resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False):
+                ui.click("exp_security")
         ui.click("item_trash")
         ui.wait(title, literal=True, unique=False)
         capture("trash")
@@ -1127,12 +1144,17 @@ def exercise(client, evidence, screenshots, diag=None):
             ui.click("action_settings")
             ui.click("ui_security_settings")
             ui.click("exp_security")
+            if os.environ["PV_ROW"] in ("android", "ios"):
+                time.sleep(0.5)
+                if resolve(ui.nodes(), "ui_auto_lock", ui.language, "slider", unique=False):
+                    ui.click("exp_security")
             ui.click("item_trash")
             ui.absent(title)
             status = "pass"
         else:
             status = "unsupported"
         ui.click("ui_go_back")
+        ui.wait("exp_security", "button")
         ui.click("ui_go_back")
         evidence.finish(status)
 
