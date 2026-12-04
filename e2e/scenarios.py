@@ -351,7 +351,8 @@ class UI:
     def fill(self, key, value):
         from agent import ClientError
         row = os.environ["PV_ROW"]
-        for attempt in range(3):
+        attempts = 4 if row == "ios" else 3
+        for attempt in range(attempts):
             field = self.wait(key, "textbox", enabled=True)
             if row in ("android", "ios"):
                 bounds = field.get("bounds") or {}
@@ -370,6 +371,11 @@ class UI:
             try:
                 if row == "ios":
                     # Native AXe typing appends. text.clear handles Compose refusing Select All.
+                    if attempt > 0:
+                        self.cmd("element.click", **target)
+                        time.sleep(0.3)
+                        field = self.wait(key, "textbox", enabled=True)
+                        target = self.target(field)
                     self.cmd("text.clear", **target)
                     field = self.wait(key, "textbox", enabled=True)
                     self.cmd("text.insert", **self.target(field), text=value, method="native")
@@ -463,8 +469,14 @@ class UI:
                             continue
                 return
             except ClientError as error:
-                if (error.code in {"stale_snapshot", "element_not_actionable"} or row == "windows") and attempt < 2:
+                if (
+                    error.code in {"stale_snapshot", "element_not_actionable", "text_mismatch"}
+                    or row == "windows"
+                ) and attempt < attempts - 1:
                     if row in ("android", "ios"):
+                        if error.code == "text_mismatch":
+                            time.sleep(0.4)
+                            continue
                         try:
                             self.dismiss_mobile_keyboard()
                         except ClientError:
