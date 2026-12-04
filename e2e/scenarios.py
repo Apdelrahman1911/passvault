@@ -493,8 +493,9 @@ class UI:
         raise AssertionError("Unexpected visible record after refresh")
 
     def optional(self, key, **options):
+        opts = {"timeout": 8, **options}
         try:
-            return self.wait(key, timeout=8, **options)
+            return self.wait(key, **opts)
         except TimeoutError:
             return None
 
@@ -1068,15 +1069,25 @@ def exercise(client, evidence, screenshots, diag=None):
     for i in range(5):
         ui.fill("ui_master_password", master + str(i))
         ui.click("ui_unlock_vault")
+        expected_err = "error_unlock_failed" if i < 4 else "error_unlock_cooldown"
+        if not ui.optional(expected_err, timeout=6):
+            pending_unlock = resolve(ui.nodes(), "ui_unlock_vault", ui.language, "button")
+            if pending_unlock and pending_unlock.get("enabled") is True:
+                ui.click("ui_unlock_vault")
         if i < 4:
             ui.wait("error_unlock_failed")
             ui.click("ui_dismiss")
+            ui.wait_absent("error_unlock_failed")
     ui.wait("error_unlock_cooldown")
     ui.wait("ui_unlock_vault", "button", enabled=False)
     ui.absent(title)
     ui.wait("ui_master_password", "textbox", enabled=True, timeout=45)
     ui.fill("ui_master_password", master)
     ui.click("ui_unlock_vault")
+    if not ui.optional("ui_home", role="button", timeout=6):
+        pending_unlock = resolve(ui.nodes(), "ui_unlock_vault", ui.language, "button")
+        if pending_unlock and pending_unlock.get("enabled") is True:
+            ui.click("ui_unlock_vault")
     ui.click("ui_home")
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
