@@ -556,11 +556,7 @@ def desktop_dock_top(ui):
         b = (node or {}).get("bounds") or {}
         if (b.get("y") or 0) > 200:
             ys.append(b["y"])
-    if ys:
-        return min(ys)
-    max_y = max(((n.get("bounds") or {}).get("y", 0) + (n.get("bounds") or {}).get("height", 0)
-                 for n in ui.last_nodes if n.get("bounds")), default=0)
-    return int(max_y * 0.82) if max_y > 300 else 0
+    return min(ys) if ys else 0
 
 
 def slider_track_bounds(ui, slider):

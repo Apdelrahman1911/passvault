@@ -149,6 +149,12 @@ else:
                 (n.get("bounds") or {}).get("y", 10**9),
                 (n.get("bounds") or {}).get("x", 10**9),
             ))]
+        if len(matches) > 1 and key == "item_trash" and role == "button":
+            # ExpansionPage.AdvancedSecurity renders TrashControls above BulkControls; both expose a "Trash" button.
+            matches = [min(matches, key=lambda n: (
+                (n.get("bounds") or {}).get("y", 10**9),
+                (n.get("bounds") or {}).get("x", 10**9),
+            ))]
         if len(matches) > 1 and key in {"ui_add_credential", "ui_password_generator", "action_settings"}:
             # Expanded layouts expose the same actions in header, empty state, and navigation dock/rail.
             # Scope to the navigation dock row (horizontal) or rail column (vertical) containing Home.
