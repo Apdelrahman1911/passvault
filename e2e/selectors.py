@@ -219,6 +219,32 @@ else:
                         (n.get("bounds") or {}).get("y", 10**9),
                         (n.get("bounds") or {}).get("x", 10**9),
                     ))]
+        if len(matches) > 1 and not tagged:
+            exact = [
+                n for n in matches
+                if any(
+                    isinstance(v, str) and v == label
+                    for v in (n.get("name"), n.get("label"), n.get("text"), n.get("value"))
+                )
+            ]
+            if exact:
+                matches = exact
+        if len(matches) > 1 and not tagged:
+            match_ids = {n["id"] for n in matches if "id" in n}
+
+            def has_matched_ancestor(node):
+                cur = by_id.get(node.get("parent_id"))
+                seen = {node.get("id")}
+                while cur and cur.get("id") not in seen:
+                    if cur.get("id") in match_ids:
+                        return True
+                    seen.add(cur.get("id"))
+                    cur = by_id.get(cur.get("parent_id"))
+                return False
+
+            collapsed = [n for n in matches if not has_matched_ancestor(n)]
+            if collapsed:
+                matches = collapsed
         if len(matches) > 1 and unique:
             raise ValueError("Ambiguous UI selector")
         return matches[0] if matches else None

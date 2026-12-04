@@ -857,7 +857,7 @@ def exercise(client, evidence, screenshots, diag=None):
 
     evidence.begin("favorites-search")
     ui.click("action_favorite")
-    ui.wait("action_unfavorite")
+    ui.wait("action_unfavorite", "button")
     ui.click("nav_favorites")
     ui.wait(title, literal=True, unique=False)
     ui.click("ui_search_credentials")

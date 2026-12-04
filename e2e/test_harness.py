@@ -89,6 +89,12 @@ class SelectorTests(unittest.TestCase):
         hdr_gen = {"id": "g2", "role": "push button", "name": labels("en")["ui_password_generator"],
                    "bounds": {"x": 600, "y": 20, "width": 80, "height": 40}}
         self.assertIs(resolve([home, rail_gen, hdr_gen], "ui_password_generator", "en", "button"), rail_gen)
+        unfav_label = labels("en")["action_unfavorite"]
+        merged_row = {"id": "row", "role": "XCUIElementTypeButton", "name": f"Title, user, {unfav_label}"}
+        fav_btn = {"id": "fav", "parent_id": "row", "role": "XCUIElementTypeButton", "name": unfav_label}
+        fav_icon = {"id": "ico", "parent_id": "fav", "role": "XCUIElementTypeImage", "name": unfav_label}
+        self.assertIs(resolve([merged_row, fav_btn, fav_icon], "action_unfavorite", "en", "button"), fav_btn)
+        self.assertIs(resolve([merged_row, fav_btn, fav_icon], "action_unfavorite", "en"), fav_btn)
 
     def test_scenario_strings_exist_in_both_locales(self):
         tree = ast.parse((ROOT / "e2e/scenarios.py").read_text())
