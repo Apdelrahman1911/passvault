@@ -322,8 +322,7 @@ private fun ObserveCredentialEffects(
     val uriHandler = LocalUriHandler.current
     LaunchedEffect(viewModel, token, uriHandler) {
         viewModel.effect.collect { effect ->
-            val requireResumed = effect !is CredentialViewModel.CredentialEffect.NavigateBack
-            if (!context.navigator.isCurrent(token, requireResumed = requireResumed)) return@collect
+            if (!context.navigator.isCurrent(token)) return@collect
             when (effect) {
                 CredentialViewModel.CredentialEffect.NavigateBack -> onNavigateBack()
                 is CredentialViewModel.CredentialEffect.SaveCompleted -> onSaveCompleted(effect.credentialId)

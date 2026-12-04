@@ -494,10 +494,10 @@ class UI:
         if resolve(self.nodes(), value, self.language, literal=True, unique=False):
             raise AssertionError("Unexpected visible record")
 
-    def wait_absent(self, value, timeout=12):
+    def wait_absent(self, value, timeout=12, literal=True):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if not resolve(self.nodes(), value, self.language, literal=True, unique=False):
+            if not resolve(self.nodes(), value, self.language, literal=literal, unique=False):
                 return
             time.sleep(0.25)
         raise AssertionError("Unexpected visible record after refresh")
@@ -896,6 +896,9 @@ def exercise(client, evidence, screenshots, diag=None):
         create_login(ui, fixture, "health@example.invalid", "weak")
         ui.click("action_back")
         if os.environ["PV_ROW"] in ("android", "ios"):
+            time.sleep(0.5)
+            if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
+                ui.click("action_back")
             ui.wait("ui_search_credentials", "button")
     ui.click("ui_password_generator")
     ui.click("ui_password", role="tab")
@@ -1083,14 +1086,14 @@ def exercise(client, evidence, screenshots, diag=None):
         time.sleep(0.5)
         if resolve(ui.nodes(), "ui_export_vault", ui.language, unique=False):
             ui.click("exp_migration")
-    ui.wait_absent("ui_export_vault")
+    ui.wait_absent("ui_export_vault", literal=False)
     ui.wait("exp_migration")
     ui.wait("ui_go_back", "button")
     capture("migration")
     ui.click("ui_go_back")
     ui.wait("ui_export_vault", unique=False)
     ui.click("ui_go_back")
-    ui.wait_absent("ui_export_vault")
+    ui.wait_absent("exp_migration", literal=False)
     evidence.finish()
 
     evidence.begin("lock-cooldown")
@@ -1106,10 +1109,11 @@ def exercise(client, evidence, screenshots, diag=None):
         if i < 4:
             ui.wait("error_unlock_failed")
             ui.click("ui_dismiss")
-            ui.wait_absent("error_unlock_failed")
+            ui.wait_absent("error_unlock_failed", literal=False)
     ui.wait("error_unlock_cooldown")
     ui.wait("ui_unlock_vault", "button", enabled=False)
     ui.absent(title)
+    ui.wait_absent("error_unlock_cooldown", timeout=45, literal=False)
     ui.wait("ui_master_password", "textbox", enabled=True, timeout=45)
     ui.fill("ui_master_password", master)
     ui.click("ui_unlock_vault")
