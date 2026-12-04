@@ -689,6 +689,19 @@ def open_credential_detail(ui, title, username):
         ui.wait(username, literal=True, unique=False)
 
 
+def return_to_vault_home(ui):
+    ui.click("ui_home")
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        nodes = ui.nodes()
+        if resolve(nodes, "ui_search_credentials", ui.language, "button", unique=False):
+            return
+        if resolve(nodes, "action_back", ui.language, "button", unique=False):
+            ui.click("action_back")
+            return
+        time.sleep(0.25)
+
+
 def move_to_trash(ui):
     if resolve(ui.nodes(), "ui_delete_credential", ui.language, "button", unique=False):
         ui.click("ui_delete_credential")
@@ -1089,9 +1102,7 @@ def exercise(client, evidence, screenshots, diag=None):
         pending_unlock = resolve(ui.nodes(), "ui_unlock_vault", ui.language, "button")
         if pending_unlock and pending_unlock.get("enabled") is True:
             ui.click("ui_unlock_vault")
-    ui.click("ui_home")
-    if resolve(ui.nodes(), "action_back", ui.language, "button"):
-        ui.click("action_back")
+    return_to_vault_home(ui)
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
@@ -1130,9 +1141,7 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("ui_go_back")
         ui.wait("exp_security", "button")
         ui.click("ui_go_back")
-        ui.click("ui_home")
-        if resolve(ui.nodes(), "action_back", ui.language, "button"):
-            ui.click("action_back")
+        return_to_vault_home(ui)
         open_credential_detail(ui, title, username)
         evidence.finish()
 
@@ -1175,9 +1184,7 @@ def exercise(client, evidence, screenshots, diag=None):
         evidence.finish(status)
 
     evidence.begin("multi-vault")
-    ui.click("ui_home")
-    if resolve(ui.nodes(), "action_back", ui.language, "button"):
-        ui.click("action_back")
+    return_to_vault_home(ui)
     if not ui.optional("item_vault_create", role="button"):
         evidence.finish("unsupported")
         return
