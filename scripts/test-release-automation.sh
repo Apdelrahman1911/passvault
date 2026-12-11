@@ -2862,7 +2862,7 @@ grep -Fq 'package-desktop-macos:' .github/workflows/ci.yml
 grep -Fq 'scripts/apple-linux/package-macos-desktop.sh' .github/workflows/ci.yml
 grep -Fq 'ios-linux/ios-on-linux/actions/package-macos@bf589e022a304c62ffaff4effac2a841eefa084c' \
     .github/workflows/ci.yml
-grep -Fq "--exclude '**/libpassvault_biometric.dylib'" scripts/apple-linux/package-macos-desktop.sh
+grep -Fq -e "--exclude '**/libpassvault_biometric.dylib'" scripts/apple-linux/package-macos-desktop.sh
 grep -Fq 'Bundle signing changed the checksum-bound biometric bridge.' \
     scripts/apple-linux/package-macos-desktop.sh
 grep -Fq 'verifyMacOsCrossImage' app-desktop/build.gradle.kts

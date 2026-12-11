@@ -1,0 +1,231 @@
+"""Inspect Apple code signatures on Linux (the codesign --display checks PassVault relies on).
+
+    python3 -I verify-macos-signature.py --adhoc [--require-runtime] --tree PassVault.app
+    python3 -I verify-macos-signature.py --identity "Developer ID Application: N (TEAMID)" \
+        --team TEAMID --require-runtime --require-timestamp \
+        [--tree PassVault.app] [--file F ...] [--dmg PassVault.dmg [--require-ticket]] [--report JSON]
+
+Every Mach-O slice must carry an embedded signature superblob with a CodeDirectory.
+--adhoc requires an empty CMS blob (ad-hoc). Otherwise the CMS signature must hold the
+identity's certificate, the CodeDirectory team must match --team, and with
+--require-timestamp the signer must carry an RFC 3161 timestamp token. --require-runtime
+checks the hardened-runtime flag. Entitlements that weaken the hardened runtime are
+refused. For a UDIF disk image the signature comes from the koly trailer, and
+--require-ticket asks for a stapled notarization ticket. Cryptographic validity is
+`rcodesign verify`'s job; this script checks the policy that codesign --display showed.
+"""
+import argparse
+import json
+import os
+import plistlib
+import struct
+import sys
+from pathlib import Path
+
+CSMAGIC_EMBEDDED_SIGNATURE = 0xFADE0CC0
+CSMAGIC_CODEDIRECTORY = 0xFADE0C02
+CSMAGIC_EMBEDDED_ENTITLEMENTS = 0xFADE7171
+CSMAGIC_BLOBWRAPPER = 0xFADE0B01
+CSSLOT_CODEDIRECTORY = 0
+CSSLOT_ENTITLEMENTS = 5
+CSSLOT_SIGNATURESLOT = 0x10000
+CSSLOT_TICKETSLOT = 0x10002
+CS_RUNTIME = 0x10000
+CS_ADHOC = 0x2
+LC_CODE_SIGNATURE = 0x1D
+MH_MAGIC_64 = 0xFEEDFACF
+FAT_MAGIC = 0xCAFEBABE
+FAT_MAGIC_64 = 0xCAFEBABF
+# DER of id-smime-aa-timeStampToken (1.2.840.113549.1.9.16.2.14).
+TIMESTAMP_OID = bytes.fromhex("060b2a864886f70d010910020e")
+FORBIDDEN_TRUE = (
+    "com.apple.security.get-task-allow",
+    "com.apple.security.cs.allow-unsigned-executable-memory",
+    "com.apple.security.cs.disable-library-validation",
+)
+
+
+class Failure(Exception):
+    pass
+
+
+def superblob(blob, where):
+    if len(blob) < 12:
+        raise Failure(f"{where}: truncated code signature")
+    magic, length, count = struct.unpack_from(">III", blob, 0)
+    if magic != CSMAGIC_EMBEDDED_SIGNATURE or length > len(blob) or count > 64:
+        raise Failure(f"{where}: invalid embedded signature superblob")
+    slots = {}
+    for index in range(count):
+        slot, offset = struct.unpack_from(">II", blob, 12 + index * 8)
+        if offset + 8 > length:
+            raise Failure(f"{where}: signature slot outside the superblob")
+        blob_magic, blob_length = struct.unpack_from(">II", blob, offset)
+        if blob_length < 8 or offset + blob_length > length:
+            raise Failure(f"{where}: invalid signature blob length")
+        slots.setdefault(slot, (blob_magic, blob[offset:offset + blob_length]))
+    return slots
+
+
+def describe(slots, where):
+    if CSSLOT_CODEDIRECTORY not in slots or slots[CSSLOT_CODEDIRECTORY][0] != CSMAGIC_CODEDIRECTORY:
+        raise Failure(f"{where}: CodeDirectory is missing")
+    directory = slots[CSSLOT_CODEDIRECTORY][1]
+    version, flags = struct.unpack_from(">II", directory, 8)
+    ident_offset = struct.unpack_from(">I", directory, 20)[0]
+    identifier = directory[ident_offset:directory.index(b"\0", ident_offset)].decode()
+    team = None
+    if version >= 0x20200 and len(directory) >= 52:
+        team_offset = struct.unpack_from(">I", directory, 48)[0]
+        if team_offset:
+            team = directory[team_offset:directory.index(b"\0", team_offset)].decode()
+    cms = b""
+    if CSSLOT_SIGNATURESLOT in slots:
+        magic, wrapper = slots[CSSLOT_SIGNATURESLOT]
+        if magic != CSMAGIC_BLOBWRAPPER:
+            raise Failure(f"{where}: unexpected CMS wrapper")
+        cms = wrapper[8:]
+    entitlements = {}
+    if CSSLOT_ENTITLEMENTS in slots:
+        magic, blob = slots[CSSLOT_ENTITLEMENTS]
+        if magic != CSMAGIC_EMBEDDED_ENTITLEMENTS:
+            raise Failure(f"{where}: unexpected entitlements blob")
+        entitlements = plistlib.loads(blob[8:])
+    return {
+        "identifier": identifier,
+        "team": team,
+        "flags": flags,
+        "runtime": bool(flags & CS_RUNTIME),
+        "adhoc": bool(flags & CS_ADHOC) or not cms,
+        "cms": cms,
+        "ticket": CSSLOT_TICKETSLOT in slots,
+        "entitlements": entitlements,
+    }
+
+
+def macho_signatures(path):
+    data = path.read_bytes()
+    magic_be = struct.unpack_from(">I", data, 0)[0]
+    slices = []
+    if magic_be in (FAT_MAGIC, FAT_MAGIC_64):
+        count = struct.unpack_from(">I", data, 4)[0]
+        wide = magic_be == FAT_MAGIC_64
+        for index in range(count):
+            if wide:
+                _, _, offset, size, _, _ = struct.unpack_from(">iiQQII", data, 8 + index * 32)
+            else:
+                _, _, offset, size, _ = struct.unpack_from(">iiIII", data, 8 + index * 20)
+            slices.append((offset, size))
+    else:
+        slices.append((0, len(data)))
+    results = []
+    for offset, size in slices:
+        if struct.unpack_from("<I", data, offset)[0] != MH_MAGIC_64:
+            raise Failure(f"{path}: not a 64-bit Mach-O slice")
+        ncmds = struct.unpack_from("<I", data, offset + 16)[0]
+        cursor = offset + 32
+        signature = None
+        for _ in range(ncmds):
+            cmd, cmdsize = struct.unpack_from("<II", data, cursor)
+            if cmd == LC_CODE_SIGNATURE:
+                dataoff, datasize = struct.unpack_from("<II", data, cursor + 8)
+                signature = data[offset + dataoff:offset + dataoff + datasize]
+            cursor += cmdsize
+        if signature is None:
+            raise Failure(f"{path}: unsigned Mach-O (no LC_CODE_SIGNATURE)")
+        results.append(describe(superblob(signature, str(path)), str(path)))
+    return results
+
+
+def dmg_signature(path):
+    with path.open("rb") as handle:
+        handle.seek(-512, os.SEEK_END)
+        koly = handle.read(512)
+        if koly[:4] != b"koly":
+            raise Failure(f"{path}: not a UDIF disk image")
+        offset, size = struct.unpack_from(">QQ", koly, 296)
+        if not size:
+            raise Failure(f"{path}: the disk image is unsigned")
+        handle.seek(offset)
+        blob = handle.read(size)
+    return describe(superblob(blob, str(path)), str(path))
+
+
+def is_macho(path):
+    with path.open("rb") as handle:
+        head = handle.read(4)
+    return len(head) == 4 and (struct.unpack("<I", head)[0] == MH_MAGIC_64 or
+                               struct.unpack(">I", head)[0] in (FAT_MAGIC, FAT_MAGIC_64))
+
+
+def check(info, where, args, code=True):
+    if args.adhoc:
+        if info["cms"]:
+            raise Failure(f"{where}: expected an ad-hoc signature")
+    else:
+        if info["adhoc"] or not info["cms"]:
+            raise Failure(f"Unexpected signer on nested code: {where} (ad-hoc)")
+        if args.identity.encode() not in info["cms"]:
+            raise Failure(f"Unexpected signer on nested code: {where}")
+        if code and info["team"] != args.team:
+            raise Failure(f"Unexpected Apple team on nested code: {where}")
+        if args.require_timestamp and TIMESTAMP_OID not in info["cms"]:
+            raise Failure(f"Secure timestamp is missing from nested code: {where}")
+    if code and args.require_runtime and not info["runtime"]:
+        raise Failure(f"Hardened Runtime is missing from nested code: {where}")
+    for key in FORBIDDEN_TRUE:
+        if info["entitlements"].get(key) is True:
+            raise Failure(f"Forbidden macOS hardened-runtime exception on: {where} ({key})")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--adhoc", action="store_true")
+    parser.add_argument("--identity")
+    parser.add_argument("--team")
+    parser.add_argument("--require-runtime", action="store_true")
+    parser.add_argument("--require-timestamp", action="store_true")
+    parser.add_argument("--tree", type=Path, action="append", default=[])
+    parser.add_argument("--file", type=Path, action="append", default=[])
+    parser.add_argument("--dmg", type=Path)
+    parser.add_argument("--require-ticket", action="store_true")
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    if args.adhoc == bool(args.identity):
+        parser.error("give exactly one of --adhoc or --identity")
+    if args.identity and (not args.identity.startswith("Developer ID Application:") or
+                          not args.team or f"({args.team})" not in args.identity):
+        parser.error("--identity must be a Developer ID Application identity ending in (--team)")
+    report = {"macho": [], "dmg": None}
+    try:
+        files = list(args.file)
+        for tree in args.tree:
+            if not tree.is_dir() or tree.is_symlink():
+                raise Failure(f"{tree}: a real directory is required")
+            found = [path for path in sorted(tree.rglob("*"))
+                     if path.is_file() and not path.is_symlink() and is_macho(path)]
+            if not found:
+                raise Failure(f"{tree}: contains no Mach-O code")
+            files += found
+        for path in files:
+            for info in macho_signatures(path):
+                check(info, str(path), args)
+                report["macho"].append({"path": str(path), "identifier": info["identifier"],
+                                        "team": info["team"], "runtime": info["runtime"],
+                                        "adhoc": info["adhoc"]})
+        if args.dmg:
+            info = dmg_signature(args.dmg)
+            check(info, str(args.dmg), args, code=False)
+            if args.require_ticket and not info["ticket"]:
+                raise Failure(f"{args.dmg}: no stapled notarization ticket")
+            report["dmg"] = {"path": str(args.dmg), "ticket": info["ticket"], "adhoc": info["adhoc"]}
+    except (Failure, OSError, ValueError, struct.error) as error:
+        sys.exit(f"macOS signature verification failed: {error}")
+    if args.report:
+        args.report.write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Verified {len(report['macho'])} signed Mach-O slice(s)"
+          + (" and the disk image signature" if args.dmg else "") + ".")
+
+
+if __name__ == "__main__":
+    main()

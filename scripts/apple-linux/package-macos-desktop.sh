@@ -5,9 +5,8 @@
 #
 # Requires APPLE_XCODE_APP and LLVM_HOME (.github/actions/apple-linux-setup), rcodesign on
 # PATH and the pinned Temurin JDKs in APPLE_TOOLS (scripts/apple-linux/install-tools.sh).
-# Without MACOS_SIGN_P12_FILE the image is ad-hoc signed with the hardened-runtime flag, like
-# the unsigned macOS candidate. With MACOS_SIGN_P12_FILE and MACOS_SIGN_P12_PASSWORD_FILE it
-# is signed with that Developer ID Application identity and a secure timestamp.
+# The image is the unsigned candidate: ad-hoc signed with the hardened-runtime flag. Release
+# signing re-signs the promoted image (scripts/package-promoted-macos-app.sh).
 #
 # The biometric bridge is signed before Gradle stages it: the runtime loader accepts an
 # ad-hoc bridge only when its bytes match the staged SHA-256 manifest, so the bundle signing
@@ -30,19 +29,9 @@ out=$(cd "$out" && pwd)
 rm -rf "$out/bridge" "$out/image"
 mkdir -p "$out/bridge"
 
-sign_args=()
-if [[ -n ${MACOS_SIGN_P12_FILE:-} ]]; then
-  [[ -n ${MACOS_SIGN_P12_PASSWORD_FILE:-} ]] || {
-    echo "MACOS_SIGN_P12_FILE requires MACOS_SIGN_P12_PASSWORD_FILE" >&2; exit 1; }
-  sign_args=(--p12-file "$MACOS_SIGN_P12_FILE" --p12-password-file "$MACOS_SIGN_P12_PASSWORD_FILE")
-  echo "Signing with the Developer ID Application identity."
-else
-  echo "Ad-hoc signing (unsigned candidate)."
-fi
-
 bridge="$out/bridge/libpassvault_biometric.dylib"
 bash "$root/scripts/apple-linux/build-macos-biometric-bridge.sh" "$target" "$bridge"
-rcodesign sign "${sign_args[@]}" --code-signature-flags runtime "$bridge" >/dev/null
+rcodesign sign --code-signature-flags runtime "$bridge" >/dev/null
 
 gradle_properties=(
   "-Ppassvault.desktop.crossTarget=$target"
@@ -61,14 +50,10 @@ app="$out/image/PassVault.app"
 bridge_sha=$(sha256sum "$bridge" | cut -d' ' -f1)
 macos_resources="$root/app-desktop/resources/macos"
 # Unscoped flags reach every nested Mach-O. The JIT-only runtime entitlements cover the
-# launcher and the Java runtime; Developer ID builds give the launcher the production set.
-app_entitlements="$macos_resources/PassVault.runtime.entitlements"
-if [[ ${#sign_args[@]} -gt 0 ]]; then
-  app_entitlements="$macos_resources/PassVault.entitlements"
-fi
-rcodesign sign "${sign_args[@]}" \
+# launcher and the Java runtime; the restricted production set needs a Developer ID profile.
+rcodesign sign \
   --code-signature-flags runtime \
-  --entitlements-xml-file "Contents/MacOS/PassVault:$app_entitlements" \
+  --entitlements-xml-file "Contents/MacOS/PassVault:$macos_resources/PassVault.runtime.entitlements" \
   --entitlements-xml-file "Contents/runtime:$macos_resources/PassVault.runtime.entitlements" \
   --exclude '**/libpassvault_biometric.dylib' \
   "$app" >/dev/null
@@ -81,6 +66,9 @@ staged=$(find "$app/Contents/app/resources" -name libpassvault_biometric.dylib -
 
 python3 -I "$root/scripts/apple-linux/verify-macho.py" --arch "$arch" --platform macos \
   --max-minos 11.0 --require-signature --tree "$app" --report "$out/macho-report.json"
+python3 -I "$root/scripts/apple-linux/verify-macos-signature.py" --adhoc --require-runtime \
+  --tree "$app" --report "$out/signature-report.json"
+rcodesign verify "$app/Contents/MacOS/PassVault"
 (cd "$root" && ./gradlew :app-desktop:verifyMacOsCrossImage "${gradle_properties[@]}" --stacktrace)
 
 rm -f "$out/PassVault-$target.zip"
