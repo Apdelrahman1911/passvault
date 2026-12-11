@@ -24,7 +24,7 @@ class UI:
         from agent import ClientError
         if os.environ["PV_ROW"] == "ios" and command in ("clipboard.get", "clipboard.set"):
             # The ui-test-actions x86sim backend has no pasteboard commands; use the
-            # same device's x86sim pasteboard (see e2e/x86sim.py).
+            # same device's x86sim pasteboard (see e2e/x86sim.py; ui-test-actions#130).
             from e2e import x86sim
             if command == "clipboard.set":
                 x86sim.pbcopy(params["text"])
@@ -397,7 +397,7 @@ class UI:
                             self.diag.append(f"ios_replace_fallback={key}")
                             field = self.wait(key, "textbox", enabled=True)
                     if not replaced:
-                        # ui-test-actions refuses secure-field entry on x86sim. Focus the field
+                        # ui-test-actions refuses secure-field entry on x86sim (ui-test-actions#130). Focus the field
                         # through the session, then type into the native first responder.
                         b = field.get("bounds") or {}
                         if attempt and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:

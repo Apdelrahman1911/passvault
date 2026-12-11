@@ -1091,8 +1091,10 @@ kotlin {
                 implementation(project(":core:passkeys"))
                 implementation(
                     when (desktopCrossTarget) {
-                        "macos-arm64" -> compose.desktop.macos_arm64
-                        "macos-x64" -> compose.desktop.macos_x64
+                        // The named Compose accessors are deprecated; name the artifact directly.
+                        "macos-arm64", "macos-x64" ->
+                            "org.jetbrains.compose.desktop:desktop-jvm-$desktopCrossTarget:" +
+                                libs.versions.compose.multiplatform.get()
                         else -> compose.desktop.currentOs
                     },
                 )
@@ -1609,5 +1611,5 @@ if (desktopCrossTarget != null) {
         description = "Runs the installed-image verifiers against the macOS image assembled on Linux."
         dependsOn(verifyCrossLegal, verifyCrossRuntime, verifyCrossBridge)
     }
-    stageMacOsCrossAppContent.configure { mustRunAfter(stageDesktopBiometricBridge) }
+    stageMacOsCrossAppContent.configure { mustRunAfter(requireNotNull(stageDesktopBiometricBridge)) }
 }

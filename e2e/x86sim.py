@@ -5,6 +5,7 @@ pasteboard commands and, by design, refuses to type into secure fields. The harn
 those two gaps on the same preselected device with the x86sim CLI the session uses:
 `pbcopy`/`pbpaste` for the clipboard checks and `type --clear` into the native first
 responder that the session focused. Values are synthetic CI data. They are never logged.
+Tracked upstream: https://github.com/ui-test-actions/ui-test-actions/issues/130
 """
 import json
 import os
