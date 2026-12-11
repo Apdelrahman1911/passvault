@@ -155,9 +155,9 @@ jobs:
     needs: dependency-verification
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -350,12 +350,16 @@ jobs:
 
   ios-simulator-compile:
     name: iOS Compile and Unsigned Release Link
-    # Exercise the actual release host/compiler and optimized device framework
-    # before signing or uploading. This replaces, rather than adds, a CI job.
-    runs-on: macos-26-intel
-    # 50-minute native batch plus runner setup and cleanup headroom.
-    timeout-minutes: 60
+    # Linux-hosted Apple build (docs/APPLE_ON_LINUX_CI.md): the kotlin-linux-apple overlay
+    # compiles the simulator sources (Room KSP, libsodium cinterop) and links the optimized
+    # iPhoneOS release framework against the private Xcode 27.2 SDK, on ubuntu-24.04.
+    runs-on: ubuntu-24.04
+    # Runner setup plus two separate 50-minute-bounded native batches.
+    timeout-minutes: 120
     needs: dependency-verification
+    permissions:
+      contents: read
+      packages: read
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -373,13 +377,63 @@ jobs:
         with:
           cache-disabled: true
 
-      - name: Compile simulator sources and link unsigned iOS release framework
+      - name: Verify iOS Development and Store identities
+        shell: bash
+        run: ./scripts/validate-ios-build-identities.sh
+
+      - name: Prepare Linux Apple toolchains
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          targets: ios_simulator_arm64 ios_arm64
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+
+      # Memory hygiene: compile and KSP/cinterop first in their own JVM, then release it.
+      - name: Compile iOS simulator sources (Room KSP and libsodium cinterop)
+        run: >
+          scripts/apple-linux/run-ios-gradle.sh ios_simulator_arm64
+          --require :core:crypto:cinteropRawSodiumIosSimulatorArm64
+          --require :core:database:kspKotlinIosSimulatorArm64
+          --require :core:database:compileKotlinIosSimulatorArm64
+          --require :core:crypto:compileKotlinIosSimulatorArm64
+          --require :shared:compileKotlinIosSimulatorArm64
+          --
+          --max-workers=1
+          :core:crypto:cinteropRawSodiumIosSimulatorArm64
+          :shared:compileKotlinIosSimulatorArm64
+          --stacktrace
+
+      - name: Stop Gradle before the release link
+        run: ./gradlew --stop
+
+      - name: Link unsigned iOS release framework
         env:
           PASSVAULT_CI_IOS_RELEASE_LINK: 'true'
-        run: ./gradlew :shared:compileKotlinIosSimulatorArm64 :shared:linkReleaseFrameworkIosArm64 --stacktrace
+        run: |
+          scripts/apple-linux/run-ios-gradle.sh ios_arm64 \
+            --require :core:crypto:cinteropRawSodiumIosArm64 \
+            --require :core:database:kspKotlinIosArm64 \
+            --require :shared:compileKotlinIosArm64 \
+            --require :shared:linkReleaseFrameworkIosArm64 \
+            -- \
+            --no-daemon --max-workers=1 \
+            '-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8' \
+            -Pkotlin.native.disableCompilerDaemon=true \
+            "-Pkotlin.native.jvmArgs=-Xmx5g -XX:ErrorFile=$RUNNER_TEMP/passvault-link-%p.log" \
+            :shared:linkReleaseFrameworkIosArm64 --stacktrace
+          python3 -I scripts/apple-linux/verify-ios-framework.py \
+            shared/build/bin/iosArm64/releaseFramework/PassVaultShared.framework ios
 
-      - name: Verify iOS Development and Store identities
-        run: ./scripts/validate-ios-build-identities.sh
+      - name: Report runner memory after a failure
+        if: failure()
+        shell: bash
+        run: |
+          for crash in "$RUNNER_TEMP"/passvault-link-*.log; do
+            [[ -f $crash ]] || continue
+            grep -m1 -E '^#  (SIG[A-Z]+|Internal Error|Out of Memory Error)' "$crash" || true
+          done
+          free -h; swapon --show; df -h / /mnt
+          sudo journalctl -k -b --no-pager --grep='Out of memory|oom-kill|Killed process' || true
 
       - name: Upload compact verification evidence
         if: always()
@@ -388,6 +442,106 @@ jobs:
           name: ios-simulator-compile-evidence
           path: .ci-evidence/
           include-hidden-files: true
+          retention-days: 3
+
+  ios-simulator-tests:
+    name: iOS Simulator Tests (x86sim)
+    # Real arm64 iOS Simulator binaries, executed in x86sim on ubuntu-24.04 x86_64:
+    # app boot/relaunch with crash-report checks and Kotlin/Native test executables.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    needs: dependency-verification
+    permissions:
+      contents: read
+      packages: read
+    env:
+      X86SIM_DATA: /mnt/x86sim/data
+      X86SIM_CACHE: /mnt/x86sim/cache
+      X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+      X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_AOT_AUTOUPDATE: '0'
+      X86SIM_APP_AOT: '0'
+      X86SIM_OCR: '0'
+      A64_BOOTWATCH: '0'
+      A64_DROP: com.apple.PosterBoard
+      PV_IOS_DEVICE: passvault-ci
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+
+      - name: Prepare Linux Apple toolchains and x86sim
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          targets: ios_simulator_arm64
+          simulator: 'true'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+
+      - name: Build the iOS Simulator app with xtool
+        run: scripts/apple-linux/build-ios-app.sh simulator "$RUNNER_TEMP/ios-sim"
+
+      - name: Link Kotlin/Native simulator test executables
+        run: >
+          scripts/apple-linux/run-ios-gradle.sh ios_simulator_arm64
+          --require :core:crypto:linkDebugTestIosSimulatorArm64
+          --require :core:database:linkDebugTestIosSimulatorArm64
+          --require :core:security:linkDebugTestIosSimulatorArm64
+          --require :shared:linkDebugTestIosSimulatorArm64
+          --
+          --max-workers=1
+          '-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8'
+          -Pkotlin.native.disableCompilerDaemon=true
+          '-Pkotlin.native.jvmArgs=-Xmx5g'
+          :core:crypto:linkDebugTestIosSimulatorArm64
+          :core:database:linkDebugTestIosSimulatorArm64
+          :core:security:linkDebugTestIosSimulatorArm64
+          :shared:linkDebugTestIosSimulatorArm64
+          --stacktrace
+
+      - name: Boot an iPhone 17 Pro (iOS 27.2) in x86sim
+        run: |
+          ./gradlew --stop
+          scripts/apple-linux/x86sim-boot.sh "$PV_IOS_DEVICE" "$RUNNER_TEMP/ios-evidence"
+
+      - name: Boot PassVault and check for crash reports
+        run: >
+          scripts/apple-linux/x86sim-app-check.sh "$PV_IOS_DEVICE"
+          "$RUNNER_TEMP/ios-sim/PassVault.app" com.passvault.ios.debug "$RUNNER_TEMP/ios-evidence"
+
+      - name: Run Kotlin/Native tests inside x86sim
+        run: >
+          scripts/apple-linux/x86sim-kexe-tests.sh "$PV_IOS_DEVICE" "$RUNNER_TEMP/ios-evidence"
+          core/crypto core/database core/security shared
+
+      - name: Stop x86sim and scrub Apple inputs
+        if: always()
+        run: |
+          x86sim stop "$PV_IOS_DEVICE" >/dev/null 2>&1 || true
+          rm -rf -- "$RUNNER_TEMP/apple-inputs" "$X86SIM_APPLESIM"
+
+      - name: Upload simulator evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-simulator-tests-evidence
+          path: |
+            ${{ runner.temp }}/ios-evidence/
+            ${{ runner.temp }}/ios-sim/bundle-verification.json
+            ${{ runner.temp }}/ios-sim/xtool-receipt.json
+          if-no-files-found: warn
           retention-days: 3
 
   ci-gate:
@@ -404,6 +558,7 @@ jobs:
       - test
       - shared-compile
       - ios-simulator-compile
+      - ios-simulator-tests
     steps:
       - name: Require every CI job to pass
         env:
@@ -415,11 +570,12 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           SHARED_RESULT: ${{ needs.shared-compile.result }}
           IOS_RESULT: ${{ needs.ios-simulator-compile.result }}
+          IOS_SIMULATOR_RESULT: ${{ needs.ios-simulator-tests.result }}
         run: |
           for result in \
             "$VALIDATE_RESULT" "$DEPENDENCY_RESULT" "$ANDROID_RESULT" \
             "$DESKTOP_RESULT" "$MACOS_PACKAGE_RESULT" "$TEST_RESULT" \
-            "$SHARED_RESULT" "$IOS_RESULT"; do
+            "$SHARED_RESULT" "$IOS_RESULT" "$IOS_SIMULATOR_RESULT"; do
             if [[ "$result" != success ]]; then
               echo "A required CI job did not pass (result: $result)." >&2
               exit 1

@@ -7,7 +7,7 @@ on:
     inputs:
       platform:
         type: choice
-        options: [all, android, ios, macos-arm64, macos-intel, windows, linux]
+        options: [all, android, ios, windows, linux]
         default: all
       mode:
         type: choice
@@ -30,8 +30,7 @@ jobs:
         run: |
           import json, os
           runners = {
-              "android": "ubuntu-24.04", "ios": "macos-26",
-              "macos-arm64": "macos-15", "macos-intel": "macos-15-intel",
+              "android": "ubuntu-24.04", "ios": "ubuntu-24.04",
               "windows": "windows-2025", "linux": "ubuntu-24.04",
           }
           rows = [dict(row=row, runner=runner, target=row.split("-")[0])

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Pull, authenticate, decrypt and unpack the private Apple input store on ubuntu-24.04.
+#
+#   GH_TOKEN=${{ github.token }} APPLE_INPUTS_AGE_IDENTITY=${{ secrets.APPLE_INPUTS_AGE_IDENTITY }} \
+#     scripts/apple-linux/fetch-apple-inputs.sh DEST [sdk] [simulator-resources]
+#
+# DEST/Xcode.app                      slim Xcode tree (with "sdk")
+# DEST/XcodeSystemResources.pkg       x86sim support package (with "simulator-resources")
+# Exports APPLE_XCODE_APP / APPLE_SYSTEM_RESOURCES_PKG to $GITHUB_ENV when present.
+# Requires age and oras on PATH (scripts/apple-linux/install-tools.sh DEST age oras).
+set -euo pipefail
+umask 077
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# shellcheck source=../../ci/apple-linux/inputs.lock
+source "$root/ci/apple-linux/inputs.lock"
+dest=${1:?usage: fetch-apple-inputs.sh DEST [sdk] [simulator-resources]}
+shift
+want_sdk=false
+want_resources=false
+for part in "${@:-sdk}"; do
+  case "$part" in
+    sdk) want_sdk=true ;;
+    simulator-resources) want_resources=true ;;
+    *) echo "Unknown part $part" >&2; exit 2 ;;
+  esac
+done
+
+if [[ -z ${APPLE_INPUTS_AGE_IDENTITY:-} ]]; then
+  echo '::error::APPLE_INPUTS_AGE_IDENTITY is unavailable (fork pull requests do not receive secrets). Apple jobs require a same-repository branch.' >&2
+  exit 78
+fi
+: "${GH_TOKEN:?GH_TOKEN with packages:read is required}"
+[[ "$APPLE_INPUTS_REF" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$ ]]
+
+mkdir -p "$dest"
+dest=$(cd "$dest" && pwd)
+work=$(mktemp -d "$dest/.receive.XXXXXX")
+cleanup() { rm -rf -- "$work"; }
+trap cleanup EXIT
+printf '%s\n' "$APPLE_INPUTS_AGE_IDENTITY" > "$work/identity.txt"
+unset APPLE_INPUTS_AGE_IDENTITY
+
+start=$(date +%s)
+printf '%s' "$GH_TOKEN" | oras login --registry-config "$work/registry.json" \
+  --username "${GITHUB_ACTOR:-oauth2}" --password-stdin ghcr.io >/dev/null
+unset GH_TOKEN
+oras pull --registry-config "$work/registry.json" --no-tty --output "$work" "$APPLE_INPUTS_REF" >/dev/null
+rm -f "$work/registry.json"
+printf '%s  %s\n' "$APPLE_INPUTS_CIPHERTEXT_SHA256" "$work/apple-inputs.zip.age" | sha256sum -c - >/dev/null
+if ! age --decrypt --identity "$work/identity.txt" --output "$work/apple-inputs.zip" "$work/apple-inputs.zip.age"; then
+  echo '::error::Apple input authentication/decryption failed.' >&2
+  exit 74
+fi
+rm -f "$work/identity.txt" "$work/apple-inputs.zip.age"
+
+members=(manifest.json)
+$want_sdk && members+=(xcode-sdk-input.tar.zst sdk.sha256)
+$want_resources && members+=(XcodeSystemResources.pkg package.sha256)
+(cd "$work" && unzip -q apple-inputs.zip "${members[@]}" && rm apple-inputs.zip)
+python3 -I - "$work/manifest.json" "$APPLE_INPUTS_SDK_SHA256" "$APPLE_INPUTS_PACKAGE_SHA256" \
+  "$APPLE_INPUTS_XCODE_VERSION" "$APPLE_INPUTS_XCODE_BUILD" <<'PY'
+import json, sys
+manifest = json.load(open(sys.argv[1]))
+expected = dict(sdk_sha256=sys.argv[2], package_sha256=sys.argv[3],
+                xcode_version=sys.argv[4], xcode_build=sys.argv[5])
+for key, value in expected.items():
+    if manifest.get(key) != value:
+        sys.exit(f"Apple input manifest mismatch for {key}")
+if manifest.get("xctrunner_included") is not True:
+    sys.exit("Apple input store lacks XCTRunner.app")
+PY
+
+if $want_sdk; then
+  grep -Ex '[0-9a-f]{64}  (\./)?xcode-sdk-input\.tar\.zst' "$work/sdk.sha256" | (cd "$work" && sha256sum -c - >/dev/null)
+  printf '%s  %s\n' "$APPLE_INPUTS_SDK_SHA256" "$work/xcode-sdk-input.tar.zst" | sha256sum -c - >/dev/null
+  rm -rf "$dest/Xcode.app"
+  mkdir "$dest/Xcode.app"
+  tar --warning=no-unknown-keyword --zstd -xf "$work/xcode-sdk-input.tar.zst" -C "$dest/Xcode.app"
+  rm -f "$work/xcode-sdk-input.tar.zst"
+  for platform in iPhoneOS iPhoneSimulator MacOSX; do
+    test -d "$dest/Xcode.app/Contents/Developer/Platforms/$platform.platform/Developer/SDKs"
+  done
+  [[ -n ${GITHUB_ENV:-} ]] && echo "APPLE_XCODE_APP=$dest/Xcode.app" >> "$GITHUB_ENV"
+fi
+if $want_resources; then
+  grep -Ex '[0-9a-f]{64}  (\./)?XcodeSystemResources\.pkg' "$work/package.sha256" | (cd "$work" && sha256sum -c - >/dev/null)
+  mv "$work/XcodeSystemResources.pkg" "$dest/XcodeSystemResources.pkg"
+  [[ -n ${GITHUB_ENV:-} ]] && echo "APPLE_SYSTEM_RESOURCES_PKG=$dest/XcodeSystemResources.pkg" >> "$GITHUB_ENV"
+fi
+echo "apple_inputs_ref=$APPLE_INPUTS_REF xcode=$APPLE_INPUTS_XCODE_VERSION($APPLE_INPUTS_XCODE_BUILD) receive_seconds=$(( $(date +%s) - start ))"

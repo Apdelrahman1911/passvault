@@ -34,3 +34,18 @@ KOTLIN_LINUX_APPLE_COMMIT=b4708e034408ce8e4909f09e1df6590d632bc148
 XCODE_VERSION=27.2
 XCODE_BUILD=27B52
 APPLE_SDK_VERSION=27.2
+
+# Swift 6.4.3 for ubuntu-24.04 (builds the x86sim actool used by xtool's asset catalogs).
+# Verified by SHA-256 and by the Swift 6.x release key (ci/apple-linux/swift-6-release-key.asc).
+SWIFT_VERSION=6.4.3
+SWIFT_UBUNTU2404_SHA256=9456e95bcbf73849dde44c90e94c6e4f747f72b35f70891eb7ea8562a2aea202
+SWIFT_RELEASE_KEY_FINGERPRINT=52BB7E3DE28A71BE22EC05FFEF80A866B47A981F
+# ios-linux/x86sim source for tools/dev/actool (qualified with xtool-280c93a8c).
+X86SIM_SOURCE_COMMIT=e11e03e41dfecf069e951119f25bdf472d0e645f
+
+# Eclipse Temurin 17 (cross-jlink of the macOS desktop runtime on Linux; jlink and the
+# macOS jmods must be the same JDK build).
+TEMURIN_RELEASE=jdk-17.0.21.1+2
+TEMURIN_LINUX_X64_SHA256=0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
+TEMURIN_MAC_AARCH64_SHA256=2a88ccb044a8fb00957be93245da6357c11b55717511509d147cbcc5d93b2109
+TEMURIN_MAC_X64_SHA256=63a1469b52a8063a9f70e539f815093f3a33ef71e6f901b5f43545dbe4e72858

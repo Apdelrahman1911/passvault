@@ -1,0 +1,80 @@
+name: PassVault Apple-on-Linux setup
+description: >
+  Prepare an ubuntu-24.04 runner for PassVault iOS work without macOS: swap, LLVM 20,
+  pinned xtool/x86sim/age/oras, the private age-encrypted Xcode 27.2 inputs from GHCR,
+  the pinned kotlin-linux-apple overlay, and one prepared Kotlin/Native toolchain per
+  requested Konan target. See docs/APPLE_ON_LINUX_CI.md.
+inputs:
+  targets:
+    description: Space-separated Konan targets to prepare (ios_simulator_arm64, ios_arm64)
+    required: true
+  simulator:
+    description: Also install x86sim, stage XcodeSystemResources.pkg and build actool (true/false)
+    default: 'false'
+  app:
+    description: Build actool for xtool app bundles (true/false)
+    default: 'false'
+  swap-gib:
+    description: Extra swap file size in GiB
+    default: '8'
+  age-identity:
+    description: The APPLE_INPUTS_AGE_IDENTITY Actions secret
+    required: true
+  token:
+    description: GITHUB_TOKEN with packages:read
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Prepare the Linux runner
+      shell: bash
+      env:
+        SIMULATOR: ${{ inputs.simulator }}
+        APP: ${{ inputs.app }}
+        SWAP_GIB: ${{ inputs.swap-gib }}
+      run: |
+        set -euo pipefail
+        steps=(free-disk "swap=$SWAP_GIB" llvm)
+        if [[ $APP == true || $SIMULATOR == true ]]; then steps+=(swift); fi
+        if [[ $SIMULATOR == true ]]; then steps+=(x86sim-host); fi
+        bash scripts/apple-linux/setup-runner.sh "${steps[@]}"
+        {
+          echo "APPLE_LINUX_ROOT=$RUNNER_TEMP/apple-linux"
+          echo "LLVM_HOME=/usr/lib/llvm-20"
+        } >> "$GITHUB_ENV"
+    - name: Install pinned Apple-on-Linux tools
+      shell: bash
+      env:
+        SIMULATOR: ${{ inputs.simulator }}
+      run: |
+        set -euo pipefail
+        tools=(age oras xtool)
+        if [[ $SIMULATOR == true ]]; then tools+=(x86sim); fi
+        bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" "${tools[@]}"
+    - name: Build actool from pinned x86sim sources
+      if: inputs.app == 'true' || inputs.simulator == 'true'
+      shell: bash
+      run: bash scripts/apple-linux/build-actool.sh "$RUNNER_TEMP/apple-actool"
+    - name: Pull and decrypt the private Apple inputs
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        APPLE_INPUTS_AGE_IDENTITY: ${{ inputs.age-identity }}
+        SIMULATOR: ${{ inputs.simulator }}
+      run: |
+        set -euo pipefail
+        parts=(sdk)
+        if [[ $SIMULATOR == true ]]; then parts+=(simulator-resources); fi
+        bash scripts/apple-linux/fetch-apple-inputs.sh "$RUNNER_TEMP/apple-inputs" "${parts[@]}"
+    - name: Fetch the pinned kotlin-linux-apple overlay
+      shell: bash
+      run: bash scripts/apple-linux/fetch-kotlin-linux-apple.sh "$RUNNER_TEMP/kotlin-linux-apple"
+    - name: Prepare Kotlin/Native Apple targets
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        set -euo pipefail
+        for target in $TARGETS; do
+          bash scripts/apple-linux/prepare-kotlin-target.sh "$target"
+        done
