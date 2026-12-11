@@ -2,7 +2,9 @@
 # Install SHA-256 pinned tools from ci/apple-linux/tools.lock into DEST/bin.
 #
 #   scripts/apple-linux/install-tools.sh DEST TOOL...
-#   TOOL: age | oras | xtool | x86sim | rcodesign
+#   TOOL: age | oras | xtool | x86sim | rcodesign | temurin-linux | temurin-mac-aarch64 | temurin-mac-x64
+#
+# Temurin JDKs unpack to DEST/temurin-*/ (not on PATH) for the macOS Desktop cross-jlink.
 #
 # Prints nothing secret. Appends DEST/bin to $GITHUB_PATH when running in Actions.
 set -euo pipefail
@@ -112,6 +114,22 @@ WRAPPER
         "$RCODESIGN_LINUX_AMD64_SHA256" "$archive"
       tar -xzf "$archive" -C "$dest/downloads" "$name/rcodesign"
       install -m 755 "$dest/downloads/$name/rcodesign" "$dest/bin/rcodesign"
+      ;;
+    temurin-linux|temurin-mac-aarch64|temurin-mac-x64)
+      require_linux "$tool"
+      case $tool in
+        temurin-linux) asset=x64_linux sha=$TEMURIN_LINUX_X64_SHA256 ;;
+        temurin-mac-aarch64) asset=aarch64_mac sha=$TEMURIN_MAC_AARCH64_SHA256 ;;
+        temurin-mac-x64) asset=x64_mac sha=$TEMURIN_MAC_X64_SHA256 ;;
+      esac
+      release=${TEMURIN_RELEASE#jdk-}
+      archive="$dest/downloads/$tool.tar.gz"
+      fetch "https://github.com/adoptium/temurin17-binaries/releases/download/${TEMURIN_RELEASE/+/%2B}/OpenJDK17U-jdk_${asset}_hotspot_${release/+/_}.tar.gz" \
+        "$sha" "$archive"
+      rm -rf "$dest/$tool"
+      mkdir -p "$dest/$tool"
+      tar -xzf "$archive" -C "$dest/$tool" --strip-components=1
+      rm -f "$archive"
       ;;
     *) echo "Unknown tool: $tool" >&2; exit 2 ;;
   esac

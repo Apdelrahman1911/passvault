@@ -2859,7 +2859,13 @@ grep -Fq 'verify-windows-release-artifacts.ps1' .github/workflows/release.yml
 grep -Fq 'update-desktop-biometric-checksum.ps1' .github/workflows/release.yml
 grep -Fq ':app-desktop:desktopTest --stacktrace' .github/workflows/ci.yml
 grep -Fq 'package-desktop-macos:' .github/workflows/ci.yml
-grep -Fq 'runner: macos-15-intel' .github/workflows/ci.yml
+grep -Fq 'scripts/apple-linux/package-macos-desktop.sh' .github/workflows/ci.yml
+grep -Fq 'ios-linux/ios-on-linux/actions/package-macos@bf589e022a304c62ffaff4effac2a841eefa084c' \
+    .github/workflows/ci.yml
+grep -Fq "--exclude '**/libpassvault_biometric.dylib'" scripts/apple-linux/package-macos-desktop.sh
+grep -Fq 'Bundle signing changed the checksum-bound biometric bridge.' \
+    scripts/apple-linux/package-macos-desktop.sh
+grep -Fq 'verifyMacOsCrossImage' app-desktop/build.gradle.kts
 grep -Fq 'verifyDesktopInstalledBiometricBridge' app-desktop/build.gradle.kts
 grep -Fq 'adHocSignUnsignedMacOsApp' app-desktop/build.gradle.kts
 grep -Fq 'adHocSignUnsignedMacOsApp ?: "createReleaseDistributable"' app-desktop/build.gradle.kts

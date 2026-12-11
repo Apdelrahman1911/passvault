@@ -1,5 +1,4 @@
 """The client additionally requires an actionable welcome control on every target."""
-import json
 import os
 import subprocess
 from pathlib import Path
@@ -38,9 +37,8 @@ def ready():
         return any("ResumedActivity" in line and os.environ["PV_APP"] + "/" in line
                    for line in activities.splitlines())
     if row == "ios":
-        tree = subprocess.check_output([os.environ["AXE_BINARY"], "describe-ui", "--udid",
-                                        os.environ["AXE_DEVICE"]], stderr=subprocess.DEVNULL)
-        return bool(json.loads(tree)[0]["children"])
+        from e2e import x86sim
+        return x86sim.foreground(os.environ["PV_APP"])
     return Path(os.environ["PV_LAUNCHER"]).is_file() and Path(os.environ["PV_WORK"], "profile").is_dir()
 
 

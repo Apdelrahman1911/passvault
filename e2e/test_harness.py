@@ -195,8 +195,12 @@ class WorkflowTests(unittest.TestCase):
         actions = re.findall(r"(?m)^\s*-?\s*uses:\s*(.+)$", yaml)
         self.assertGreaterEqual(len(actions), 5)
         for action in actions:
+            if action == "./.github/actions/apple-linux-setup":
+                continue
             self.assertRegex(action, r"^[\w./-]+@[a-f0-9]{40} # v[\d.]+$")
-        self.assertEqual(yaml.count("9216597542a100c0e504a99c3082cb90eb6661e4"), 2)
+        self.assertEqual(yaml.count("fe84ef4268aaa4ed4c915bd8e0c0cfef1002964c"), 2)
+        self.assertNotIn("macos-", yaml)
+        self.assertIn("ios-backend: ${{ matrix.row == 'ios' && 'x86sim' || 'auto' }}", yaml)
         self.assertIn('path: ${{ env.PV_WORK }}/junit.xml', yaml)
         self.assertIn('${{ env.PV_WORK }}/evidence.json', yaml)
         self.assertIn('${{ env.PV_WORK }}/screenshots/*.png', yaml)

@@ -6,8 +6,11 @@ description: >
   requested Konan target. See docs/APPLE_ON_LINUX_CI.md.
 inputs:
   targets:
-    description: Space-separated Konan targets to prepare (ios_simulator_arm64, ios_arm64)
-    required: true
+    description: >
+      Space-separated Konan targets to prepare (ios_simulator_arm64, ios_arm64). Empty skips
+      xtool and the kotlin-linux-apple overlay (macOS Desktop packaging needs only the SDK).
+    required: false
+    default: ''
   simulator:
     description: Also install x86sim, stage XcodeSystemResources.pkg and build actool (true/false)
     default: 'false'
@@ -46,9 +49,11 @@ runs:
       shell: bash
       env:
         SIMULATOR: ${{ inputs.simulator }}
+        TARGETS: ${{ inputs.targets }}
       run: |
         set -euo pipefail
-        tools=(age oras xtool)
+        tools=(age oras)
+        if [[ -n $TARGETS ]]; then tools+=(xtool); fi
         if [[ $SIMULATOR == true ]]; then tools+=(x86sim); fi
         bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" "${tools[@]}"
     - name: Build actool from pinned x86sim sources
@@ -67,9 +72,11 @@ runs:
         if [[ $SIMULATOR == true ]]; then parts+=(simulator-resources); fi
         bash scripts/apple-linux/fetch-apple-inputs.sh "$RUNNER_TEMP/apple-inputs" "${parts[@]}"
     - name: Fetch the pinned kotlin-linux-apple overlay
+      if: inputs.targets != ''
       shell: bash
       run: bash scripts/apple-linux/fetch-kotlin-linux-apple.sh "$RUNNER_TEMP/kotlin-linux-apple"
     - name: Prepare Kotlin/Native Apple targets
+      if: inputs.targets != ''
       shell: bash
       env:
         TARGETS: ${{ inputs.targets }}

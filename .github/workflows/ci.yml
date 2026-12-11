@@ -203,18 +203,21 @@ jobs:
 
   package-desktop-macos:
     name: Package Desktop macOS (${{ matrix.architecture }})
-    runs-on: ${{ matrix.runner }}
+    # Linux-hosted macOS packaging (docs/APPLE_ON_LINUX_CI.md): the biometric bridge is
+    # cross-built against the private macOS SDK, the runtime is cross-jlinked from the pinned
+    # Temurin macOS jmods, rcodesign applies the hardened-runtime ad-hoc signature and the
+    # ios-on-linux packager writes the UDIF .dmg, all on ubuntu-24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: dependency-verification
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        include:
-          - runner: macos-15
-            architecture: arm64
-          - runner: macos-15-intel
-            architecture: x64
+        architecture: [arm64, x64]
     env:
       PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
@@ -239,14 +242,57 @@ jobs:
         with:
           cache-disabled: true
 
-      - name: Test Apple signing secret handling
-        run: ./scripts/test-apple-signing-secret-handling.sh
+      - name: Prepare the macOS SDK and LLVM
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          swap-gib: '4'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
 
-      - name: Build and verify unsigned macOS package
+      - name: Install rcodesign and the pinned Temurin JDKs
+        shell: bash
         run: >
-          ./gradlew :app-desktop:createReleaseDistributable
-          :app-desktop:packageReleaseDmg
-          --stacktrace
+          bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools"
+          rcodesign temurin-linux
+          ${{ matrix.architecture == 'arm64' && 'temurin-mac-aarch64' || 'temurin-mac-x64' }}
+
+      - name: Build, sign and verify the macOS app image
+        env:
+          APPLE_TOOLS: ${{ runner.temp }}/apple-tools
+        run: >
+          scripts/apple-linux/package-macos-desktop.sh
+          macos-${{ matrix.architecture }}
+          "$RUNNER_TEMP/macos-desktop"
+
+      - name: Install the pinned ios-on-linux macOS packaging tools
+        uses: ios-linux/ios-on-linux/actions/setup-toolchain@bf589e022a304c62ffaff4effac2a841eefa084c
+        with:
+          install_xtool: 'false'
+          install_rcodesign: 'false'
+          install_packaging_tools: 'true'
+
+      - name: Package the UDIF disk image
+        uses: ios-linux/ios-on-linux/actions/package-macos@bf589e022a304c62ffaff4effac2a841eefa084c
+        with:
+          app_name: PassVault
+          bundle_id: com.passvault.desktop
+          min_macos: '11.0'
+          app_bundle: ${{ runner.temp }}/macos-desktop/image/PassVault.app
+          sign_mode: none
+          make_dmg: 'true'
+          make_pkg: 'false'
+          out_dir: ${{ runner.temp }}/macos-desktop/dist
+
+      - name: Upload the macOS packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-desktop-macos-${{ matrix.architecture }}
+          path: |
+            ${{ runner.temp }}/macos-desktop/dist/PassVault.dmg
+            ${{ runner.temp }}/macos-desktop/PassVault-macos-${{ matrix.architecture }}.zip
+            ${{ runner.temp }}/macos-desktop/macho-report.json
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Upload compact verification evidence
         if: always()
