@@ -1,0 +1,36 @@
+# Pinned inputs for PassVault's Apple-on-Linux CI (ubuntu-24.04). Sourced by
+# scripts/apple-linux/*.sh. Every download is checked against the SHA-256 below and
+# every Git source against its full 40-character commit.
+
+# age (encryption of the private Apple input store)
+AGE_VERSION=1.4.0
+AGE_LINUX_AMD64_SHA256=63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+AGE_DARWIN_ARM64_SHA256=4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876
+
+# oras (OCI push/pull of the private Apple input store)
+ORAS_VERSION=1.4.0
+ORAS_LINUX_AMD64_SHA256=d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
+ORAS_DARWIN_ARM64_SHA256=0a7f499bb28793a97bd0939de8654607e753ff6082fd72697a700868b9cdab53
+
+# ios-linux/ios-on-linux qualified public releases (README "Public Zero-Auth Toolchain Releases")
+IOS_ON_LINUX_COMMIT=bf589e022a304c62ffaff4effac2a841eefa084c
+XTOOL_RELEASE_TAG=xtool-280c93a8c
+XTOOL_APPIMAGE=xtool-x86_64.AppImage
+XTOOL_SHA256=1284b002e34b00788b5929f49d836d69dc8c92c39ff02deb9bc387f78a15c7c2
+X86SIM_RELEASE_TAG=v0.11.0-wave-l.3
+X86SIM_APPIMAGE=x86sim-0.11.0-279-g1938d6aa-x86_64.AppImage
+X86SIM_SHA256=f367ba354f276716f21f2559b3674176104b773133eda95317026f0c9803e46b
+X86SIM_IOS_RUNTIME=24B8117
+
+# rcodesign (Mach-O/.app/.ipa signing and notarization on Linux)
+RCODESIGN_VERSION=0.29.0
+RCODESIGN_LINUX_AMD64_SHA256=dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+
+# kotlin-linux-apple overlay (ios-linux/ios-linux-qualification integrations/kotlin-linux-apple)
+KOTLIN_LINUX_APPLE_REPOSITORY=ios-linux/ios-linux-qualification
+KOTLIN_LINUX_APPLE_COMMIT=b4708e034408ce8e4909f09e1df6590d632bc148
+
+# Qualified Apple inputs
+XCODE_VERSION=27.2
+XCODE_BUILD=27B52
+APPLE_SDK_VERSION=27.2
