@@ -382,23 +382,27 @@ jobs:
           retention-days: 3
 
   desktop-macos:
+    # Linux-assembled unsigned macOS candidate (docs/APPLE_ON_LINUX_CI.md): cross-built
+    # biometric bridge, cross-jlinked Temurin runtime, rcodesign ad-hoc Hardened Runtime
+    # signature and the pinned ios-on-linux UDIF packager, on ubuntu-24.04.
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            architecture: arm64
-          - runner: macos-15-intel
-            architecture: x64
-    runs-on: ${{ matrix.runner }}
+        architecture: [arm64, x64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
     env:
       PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -406,45 +410,78 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
-      - name: Build unsigned macOS candidate
-        shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py desktop {0}
+      - name: Prepare the macOS SDK and LLVM
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          swap-gib: '4'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+      - name: Install rcodesign and the pinned Temurin JDKs
         run: >
-          ./gradlew :app-desktop:createReleaseDistributable
-          :app-desktop:packageReleaseDmg
+          bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools"
+          rcodesign temurin-linux
+          ${{ matrix.architecture == 'arm64' && 'temurin-mac-aarch64' || 'temurin-mac-x64' }}
+      - name: Install the pinned ios-on-linux macOS packaging tools
+        uses: ios-linux/ios-on-linux/actions/setup-toolchain@bf589e022a304c62ffaff4effac2a841eefa084c
+        with:
+          install_xtool: 'false'
+          install_rcodesign: 'false'
+          install_packaging_tools: 'true'
+      - name: Build unsigned macOS candidate
+        shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py macos-desktop {0}
+        env:
+          APPLE_TOOLS: ${{ runner.temp }}/apple-tools
+          PRIVATE_RUNTIME: ${{ runner.temp }}/passvault-macos-desktop
+        run: >
+          scripts/apple-linux/package-macos-desktop.sh
+          macos-${{ matrix.architecture }} "$PRIVATE_RUNTIME"
           -Ppassvault.versionName=${{ needs.prepare.outputs.version }}
+      - name: Package the candidate UDIF disk image
+        uses: ios-linux/ios-on-linux/actions/package-macos@bf589e022a304c62ffaff4effac2a841eefa084c
+        with:
+          app_name: PassVault
+          bundle_id: com.passvault.desktop
+          version: ${{ needs.prepare.outputs.version }}
+          min_macos: '11.0'
+          app_bundle: ${{ env.PASSVAULT_RELEASE_OUTPUT }}/app/PassVault.app
+          sign_mode: none
+          make_dmg: 'true'
+          make_pkg: 'false'
+          out_dir: ${{ runner.temp }}/passvault-macos-dmg
       - name: Give the architecture an unambiguous asset name
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py plain {0}
         run: |
-          dmg_count="$(find "$PASSVAULT_RELEASE_OUTPUT/dmg" \
-            -type f -name '*.dmg' | wc -l | tr -d ' ')"
-          if [[ "$dmg_count" != 1 ]]; then
-            echo "The candidate build must produce exactly one DMG; found $dmg_count." >&2
+          dmg="$RUNNER_TEMP/passvault-macos-dmg/PassVault.dmg"
+          if [[ ! -f "$dmg" || -L "$dmg" ]]; then
+            echo "The candidate build must produce exactly one DMG." >&2
             exit 1
           fi
-          dmg="$(find "$PASSVAULT_RELEASE_OUTPUT/dmg" \
-            -type f -name '*.dmg' -print)"
           cp "$dmg" "$PASSVAULT_RELEASE_OUTPUT/PassVault-${{ needs.prepare.outputs.version }}-macos-${{ matrix.architecture }}.dmg"
       - name: Freeze the macOS candidate app image for production signing
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py plain {0}
         run: |
           app_path="$PASSVAULT_RELEASE_OUTPUT/app/PassVault.app"
+          archive="$PASSVAULT_RELEASE_OUTPUT/PassVault-${{ needs.prepare.outputs.version }}-macos-${{ matrix.architecture }}-app-image.zip"
           if [[ ! -d "$app_path" || -L "$app_path" ]]; then
             echo "The tested macOS app image is missing or unsafe." >&2
             exit 1
           fi
-          ditto -c -k --sequesterRsrc --keepParent "$app_path" \
-            "$PASSVAULT_RELEASE_OUTPUT/PassVault-${{ needs.prepare.outputs.version }}-macos-${{ matrix.architecture }}-app-image.zip"
+          (cd "$(dirname "$app_path")" && zip -qry "$archive" PassVault.app)
           rm -rf -- "$app_path"
-          ditto -x -k \
-            "$PASSVAULT_RELEASE_OUTPUT/PassVault-${{ needs.prepare.outputs.version }}-macos-${{ matrix.architecture }}-app-image.zip" \
-            "$(dirname "$app_path")"
+          (cd "$(dirname "$app_path")" && unzip -q "$archive")
           if [[ ! -d "$app_path" || -L "$app_path" ]]; then
             echo "The frozen macOS candidate app image could not be restored safely." >&2
             exit 1
           fi
-      - name: Smoke test the frozen macOS candidate app image
-        shell: bash --noprofile --norc {0}
-        run: bash scripts/ci-python.sh scripts/release-build.py smoke
+      - name: Verify the frozen macOS candidate app image
+        # A macOS app cannot launch on Linux; the restored image is checked structurally.
+        shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py plain {0}
+        run: |
+          app_path="$PASSVAULT_RELEASE_OUTPUT/app/PassVault.app"
+          python3 -I scripts/apple-linux/verify-macho.py --arch ${{ matrix.architecture }} \
+            --platform macos --max-minos 11.0 --require-signature --tree "$app_path"
+          python3 -I scripts/apple-linux/verify-macos-signature.py --adhoc --require-runtime \
+            --tree "$app_path"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -308,14 +308,14 @@ cp scripts/verify-ios-release-signing.sh "$apple_verifier_fixture"
 ruby -e '
   path = ARGV.fetch(0)
   source = File.read(path, encoding: "UTF-8")
-  start_marker = "          printf \x27%s\\n\x27 \"$certificate_password\" |\n"
+  start_marker = "          identity_report=\"$(printf \x27%s\\n\x27 \"$certificate_password\" |\n"
   end_marker = "          certificate_password=\"\"\n"
   start_index = source.index(start_marker)
   end_index = source.index(end_marker, start_index || 0)
   abort("missing certificate-import fixture") unless start_index && end_index
   source[start_index...end_index] =
-    "          security import \"$certificate_path\" -k \"$keychain_path\" " \
-    "-P \"$certificate_password\"\n"
+    "          openssl pkcs12 -in \"$certificate_path\" -noout " \
+    "-passin pass:\"$certificate_password\"\n"
   File.write(path, source)
 ' "$apple_release_fixture"
 if ruby scripts/validate-apple-signing-secret-boundary.rb \
@@ -331,14 +331,14 @@ ruby -e '
   path = ARGV.fetch(0)
   source = File.read(path, encoding: "UTF-8")
   abort("missing notary API-key fixture") unless
-    source.sub!("            --key \"$notary_key_path\" \\\n",
-      "            --password \"$certificate_password\" \\\n")
+    source.sub!("\"$ASC_ISSUER_ID\" \"$ASC_KEY_ID\" \"$notary_key_path\" >/dev/null\n",
+      "\"$ASC_ISSUER_ID\" \"$ASC_KEY_ID\" \"$notary_key_path\" --p12-password \"$certificate_password\" >/dev/null\n")
   File.write(path, source)
 ' "$apple_release_fixture"
 if ruby scripts/validate-apple-signing-secret-boundary.rb \
     "$apple_release_fixture" "$apple_mobile_fixture" "$apple_importer_fixture" \
     "$apple_verifier_fixture" >/dev/null 2>&1; then
-    echo "Apple signing policy accepted a notarization password argument." >&2
+    echo "Apple signing policy accepted an rcodesign password argument." >&2
     exit 1
 fi
 
@@ -346,7 +346,7 @@ cp .github/workflows/release.yml "$apple_release_fixture"
 ruby -e '
   path = ARGV.fetch(0)
   source = File.read(path, encoding: "UTF-8")
-  block = /\n      - name: Require isolated GitHub-hosted macOS runner\n.*?\n(?=      - name: Checkout)/m
+  block = /\n      - name: Require isolated GitHub-hosted runner\n.*?\n(?=      - name: Checkout)/m
   abort("missing hosted-runner guard fixture") unless source.sub!(block, "\\n")
   File.write(path, source)
 ' "$apple_release_fixture"
@@ -2312,7 +2312,8 @@ expected_order = {
     "Download receipt-verified macOS candidate app image",
     "Verify the exact tested macOS app image",
     "Require macOS signing and notarization",
-    "Sign and package the promoted macOS app image",
+    "Sign the promoted macOS app image",
+    "Package the signed app into a UDIF disk image",
   ],
 }
 expected_order.each do |job_name, step_names|
@@ -2346,7 +2347,9 @@ candidate_jobs = candidate_workflow.fetch("jobs")
   ],
   "desktop-macos" => [
     "Freeze the macOS candidate app image for production signing",
-    "Smoke test the frozen macOS candidate app image",
+    # Linux runners cannot launch a macOS app; the frozen image is verified structurally
+    # (Mach-O slices, install names, bundle identity) before production signing.
+    "Verify the frozen macOS candidate app image",
   ],
 }.each do |job_name, step_names|
   actual_names = candidate_jobs.fetch(job_name).fetch("steps").map { |step| step["name"] }.compact
@@ -2490,7 +2493,8 @@ done
 grep -Fq 'runtimeEntitlementsFile.set(macRuntimeEntitlementsFile)' app-desktop/build.gradle.kts
 grep -Fq 'Forbidden macOS hardened-runtime exception on:' scripts/verify-macos-release-artifact.sh
 grep -Fq 'MACOS_PROVISIONING_PROFILE_BASE64' .github/workflows/release.yml
-grep -Fq 'MACOS_JPACKAGE_JAVA_HOME=$JAVA_HOME' .github/workflows/release.yml
+# The production macOS image is signed and packaged without jpackage on Linux (rcodesign + UDIF).
+grep -Fq './scripts/package-promoted-macos-app.sh' .github/workflows/release.yml
 grep -Fq 'MACOS_PROVISIONING_PROFILE_BASE64' scripts/configure-github-mobile-release.sh
 grep -Fq ':app-android:verifyReleasePackageContents' \
     .github/workflows/mobile-store-release.yml
@@ -2524,7 +2528,7 @@ if grep -Eq '^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER[[:space:]]*=' \
     echo "The common Xcode configuration overrides the two application identities." >&2
     exit 1
 fi
-grep -Fq -- '-configuration Release' .github/workflows/store-screenshots.yml
+grep -Fq 'scripts/apple-linux/build-ios-app.sh store-simulator' .github/workflows/store-screenshots.yml
 grep -Fq 'readiness-manifest.json' .github/workflows/production-release.yml
 grep -Fq 'Candidate Readiness must run from testing.' .github/workflows/candidate-readiness.yml
 if grep -Fq 'production-signing-validation.yml' .github/workflows/candidate-readiness.yml; then
@@ -2652,35 +2656,34 @@ def logical_commands(script)
   commands
 end
 
-archive_count = 0
-export_count = 0
+# Linux-hosted App Store signing (docs/APPLE_ON_LINUX_CI.md): the device build and its
+# distribution signature must name the exact certificate, profile and team explicitly.
+build_count = 0
+sign_count = 0
 Dir[".github/workflows/*.{yml,yaml}"].sort.each do |path|
   document = YAML.safe_load(File.read(path, encoding: "UTF-8"), aliases: true)
   each_run_script(document) do |script|
     logical_commands(script).each do |command|
-      if command.match?(/\bxcodebuild\s+archive\b/)
-        archive_count += 1
-        required = %w[
-          CODE_SIGN_STYLE=Manual
-          CODE_SIGN_IDENTITY=
-          DEVELOPMENT_TEAM=
-          PROVISIONING_PROFILE_SPECIFIER=
-        ]
-        missing = required.reject { |setting| command.include?(setting) }
-        abort("iOS archive is not explicitly manual-signed in #{path}: #{missing.join(', ')}") \
-          unless missing.empty?
-      elsif command.match?(/\bxcodebuild\s+-exportArchive\b/)
-        export_count += 1
-        unless command.include?("-exportOptionsPlist") &&
-               script.include?("Add :signingStyle string manual")
-          abort("iOS export is not explicitly manual-signed in #{path}")
+      abort("#{path} still invokes xcodebuild") if command.match?(/\bxcodebuild\b/)
+      if command.match?(%r{scripts/apple-linux/build-ios-app\.sh\s+device\b}) &&
+         script.include?("PASSVAULT_IOS_BUNDLE_ID=")
+        build_count += 1
+      elsif command.match?(%r{scripts/apple-linux/sign-ios-ipa\.sh\b})
+        sign_count += 1
+        unless command.include?('IOS_SIGNING_SHA1="$CODESIGN_IDENTITY"') &&
+               command.include?("profile.mobileprovision")
+          abort("iOS distribution signing is not pinned to the staged identity and profile in #{path}")
         end
       end
     end
   end
 end
-abort("No iOS archive workflow was checked") if archive_count.zero?
-abort("No iOS export workflow was checked") if export_count.zero?
+abort("No iOS store build workflow was checked") if build_count.zero?
+abort("No iOS distribution signing workflow was checked") if sign_count.zero?
+signer = File.read("scripts/apple-linux/sign-ios-ipa.sh", encoding: "UTF-8")
+%w[--p12-password-file --team-name --entitlements-xml-file embedded.mobileprovision].each do |fragment|
+  abort("sign-ios-ipa.sh is missing #{fragment}") unless signer.include?(fragment)
+end
 RUBY
 grep -Fq 'TESTFLIGHT_DISTRIBUTION_MODE' fastlane/Fastfile
 if grep -Eq '(^[[:space:]]*-[[:space:]]+public-link[[:space:]]*$|default:[[:space:]]*public-link|TESTFLIGHT_DISTRIBUTION_MODE:[[:space:]]*public-link)' \
@@ -2688,7 +2691,7 @@ if grep -Eq '(^[[:space:]]*-[[:space:]]+public-link[[:space:]]*$|default:[[:spac
     echo "The automated external-testing workflow still exposes the incomplete public-link mode." >&2
     exit 1
 fi
-grep -Fq 'runs-on: macos-26' .github/workflows/mobile-store-release.yml
+grep -Fq 'runs-on: ubuntu-24.04' .github/workflows/mobile-store-release.yml
 grep -Fq 'Require Xcode 26 or newer' .github/workflows/mobile-store-release.yml
 grep -Fq 'gem "multi_json", ">= 1.15", "< 2.0"' Gemfile
 test "$(tr -d '\r\n' < .ruby-version)" = "3.3"
@@ -2971,7 +2974,10 @@ RUBY
 grep -Fq 'Remove-Item -LiteralPath $pfxPath -Force -ErrorAction SilentlyContinue' \
     .github/workflows/release.yml
 # shellcheck disable=SC2016
-grep -Fq 'rm -f -- "$RUNNER_TEMP/passvault-developer-id.p12"' \
+grep -Fq 'rm -f -- "$certificate_path"' \
+    .github/workflows/release.yml
+# shellcheck disable=SC2016
+grep -Fq 'rm -rf -- "$private_root"' \
     .github/workflows/release.yml
 # shellcheck disable=SC2016
 grep -Fq 'rm -f -- "$RUNNER_TEMP/play-closed-testers.txt"' \

@@ -48,7 +48,8 @@ canonical floor in `version.properties` and within Android's supported range. Th
 signing secrets are absent. Desktop packages produced by CI are explicitly unsigned verification artifacts until
 publisher signing/notarization is configured.
 
-Run the Desktop package task only on its target OS. macOS notarization and iOS validation require a macOS runner.
+Run the Desktop package task only on its target OS. CI builds, signs and notarizes the Apple artifacts on Linux; see
+[Apple on Linux CI](docs/APPLE_ON_LINUX_CI.md).
 Release readiness also requires an actual license, verified owner/support/security contact, store metadata, and an
 independent security review; the repository cannot invent these.
 

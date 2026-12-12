@@ -85,8 +85,53 @@ workflows.
 | CI / *iOS Compile and Unsigned Release Link* | `validate-ios-build-identities.sh` (pbxproj resolution, no Xcode); `iosSimulatorArm64` compile with Room KSP and libsodium cinterop; `./gradlew --stop`; `linkReleaseFrameworkIosArm64` with `--no-daemon --max-workers=1`, a 2 GiB Gradle heap and an out-of-process 5 GiB Kotlin/Native linker, plus swap; structural framework check. Every required task must execute: `SKIPPED` fails the job ([`run-ios-gradle.sh`](../scripts/apple-linux/run-ios-gradle.sh)). |
 | CI / *iOS Simulator Tests (x86sim)* | xtool Debug simulator app; Kotlin/Native `test.kexe` links; x86sim boot; two launches with crash-report checks; `.kexe` tests via `x86sim spawn`. |
 | CI / *Package Desktop macOS* | Cross-`jlink` `.app` for arm64 and x64, ad-hoc signed with `rcodesign`, shipped as `.zip` and verified structurally. |
+| CI / *iOS Device IPA (xtool, unsigned)* | Release `ios_arm64` link and xtool iPhoneOS build of the unsigned `.ipa`, dSYM and linker map; live libsodium symbols in the map; `.xcarchive` layout assembled with a placeholder team. |
 | Native UI tests / *UI / ios* | ui-test-actions `ios-backend: x86sim` drives the xtool-built app (smoke and `mode=full`). |
-| Release workflows | Device `.ipa` from xtool, `rcodesign` signing, App Store Connect REST API upload; macOS `.app` signing and notarization with `rcodesign`. Live signing and uploads stay gated exactly as before. |
+| Testing Release / *desktop-macos* | Unsigned arm64/x64 candidate `.app` and UDIF DMG; the frozen app image is verified structurally (Mach-O slices, minimum OS, ad-hoc Hardened Runtime signature), not launched. |
+| Release / *build-desktop-macos* | Developer ID signing of the promoted image with `rcodesign`, UDIF DMG, notarization through the App Store Connect API key, stapling. |
+| Mobile Store Release / *ios* | Store-identity xtool build, App Store signing, `.xcarchive` assembly, artifact verification, REST upload, TestFlight distribution (below). |
+| Mobile Store Release / *promote-ios* | TestFlight/App Store promotion and store assets through the App Store Connect API (fastlane, no Apple tooling). |
+| Store Screenshots / *ios* | Store-simulator build captured on x86sim iPhone 17 Pro Max and iPad Pro 13-inch (M5), `fidelity high`, in `en-US` and `ar-SA`. |
+
+### iOS App Store build and upload
+
+1. The runner guard rejects self-hosted runners and hosts with less than 15 GiB of RAM.
+   `stage-apple-signing-identity.sh` stages the Apple Distribution PKCS#12. The password
+   arrives on standard input, never argv. The staged certificate SHA-1 must equal
+   `IOS_DISTRIBUTION_CERTIFICATE_SHA1`. The App Store profile is unwrapped with
+   `openssl cms`, and its team, application identifier, `get-task-allow=false`,
+   `beta-reports-active=true`, expiry and `DeveloperCertificates` are checked.
+2. `build-ios-app.sh device` builds the Release iPhoneOS app with xtool. The marketing
+   version, build number, bundle ID and `ITSAppUsesNonExemptEncryption` come from the
+   candidate (`ios_settings.py`).
+3. `sign-ios-ipa.sh` derives entitlements from the reviewed set
+   (`iosApp/iosApp/iosApp.entitlements`) plus the profile's application and team
+   identifiers. Each key must be granted by the profile. The script embeds the profile,
+   signs with `rcodesign` (no timestamp, as in Xcode's iOS distribution export) and
+   checks every Mach-O.
+4. `assemble-ios-xcarchive.py` writes the `.xcarchive`: the signed app, dSYM and
+   `ApplicationProperties`. `verify-ios-exported-artifact.sh` then runs the same artifact
+   checks as the Xcode export path: signer certificate, team, profile UUID, versions,
+   entitlements, export compliance, and LC_UUID agreement between archive, IPA and dSYM.
+5. `upload-ios-build-to-app-store-connect.rb` creates a `buildUploads` record and uploads
+   the IPA parts it is given. It then commits the MD5 checksum and polls until
+   `COMPLETE`. `fastlane ios internal` runs with `distribute_only: true` because fastlane's
+   binary upload needs Apple's Transporter, which has no Linux build.
+
+### What Linux cannot prove
+
+Read these limits before a production release:
+
+* **First live runs.** The App Store Connect Build Uploads request and response shapes,
+  production `rcodesign` signatures accepted by App Store processing, and Developer ID
+  notarization were all implemented from Apple's documentation and synthetic fixtures. The
+  first protected run is their first live proof.
+* **Gatekeeper.** `spctl` assessment of the notarized DMG needs macOS. Check it by hand on
+  a Mac before publication.
+* **macOS UI.** No macOS Desktop UI automation exists on Linux.
+* **Screenshot sizes.** The store-screenshot job enforces App Store pixel sizes. If x86sim
+  rejects a device model, the job prints `x86sim device models`.
+* **Physical devices.** Physical iPhone checks remain tracked in #35 and #132.
 
 ### Runtime attestation
 

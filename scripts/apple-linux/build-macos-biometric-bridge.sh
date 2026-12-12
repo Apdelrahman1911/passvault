@@ -35,5 +35,5 @@ mkdir -p "$(dirname "$out")"
   -o "$out" "$source_dir/src/macos/passvault_biometric_macos.mm"
 
 python3 -I "$(dirname "$0")/verify-macho.py" --arch "${target#macos-}" --platform macos --max-minos 11.0 \
-  --dylib "$out"
+  --dylib "$out" --install-name @loader_path/libpassvault_biometric.dylib
 echo "built $out ($triple, SDK $(basename "$sdk"))"

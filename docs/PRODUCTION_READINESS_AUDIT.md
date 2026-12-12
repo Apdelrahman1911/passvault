@@ -169,9 +169,9 @@ screen-reader sweeps remain platform gates and are not falsely marked as automat
 | GATE-008 | S2 | Gradle 10 Kotlin DSL and `kotlinx.datetime.Instant` deprecation migration | warning-mode configuration and full regression | VERIFIED |
 | GATE-009 | S2 | zero-baseline Detekt and fail-closed security analysis after all remediation | successful coverage inventory, detection canary, OpenGrep scan, and `gradlew detekt`; no ignored failure | VERIFIED |
 | GATE-010 | S1 | mobile biometric runtime behavior | physical Android and iPhone tests for success, cancel, lockout, backgrounding, process recreation, and enrollment invalidation | EXTERNAL |
-| GATE-011 | S0 | real production-signing assurance without publication | protected `production-signing-validation` run using publisher credentials, Accepted macOS notarization, verified/stapled Gatekeeper state, valid iOS archive/IPA, and timestamped Windows signatures, all bound to one approved candidate | EXTERNAL |
+| GATE-011 | S0 | real production-signing assurance without publication | protected `production-signing-validation` run using publisher credentials, Accepted macOS notarization with a stapled ticket (Gatekeeper assessment needs a Mac and is checked by hand), valid iOS archive/IPA, and timestamped Windows signatures, all bound to one approved candidate | EXTERNAL |
 | GATE-012 | S1 | Owner-managed GitHub secret scanning and push protection | Read back the settings after authorized changes under [#232](https://github.com/Apdelrahman1911/passvault/issues/232) | EXTERNAL. Both were disabled on 2026-12-03. |
-| GATE-013 | S1 | Candidate-matched native UI qualification | Dated `ui-test-actions` v5.0.0 reports for Android, iOS, macOS ARM64, macOS Intel, Windows and Linux | OPEN. The 2026-12-03 passing six-row run used v4.5.4 at `cd5706bd`. |
+| GATE-013 | S1 | Candidate-matched native UI qualification | Dated `ui-test-actions` v5.4.1 reports for Android, iOS (x86sim), Windows and Linux, plus structural macOS package verification | OPEN. The 2026-12-03 passing six-row run used v4.5.4 at `cd5706bd`; the matrix moved to four Linux/Windows-hosted rows on 2026-12-12. |
 
 `GATE-008` was resolved without warning suppression. The only warning left by `help --warning-mode all` is that an
 iOS simulator test cannot run on a Windows host; compile-only iOS simulator tasks pass.
@@ -282,6 +282,7 @@ synchronous persistence failure; the KTX helper discards that Boolean result.
 | 2026-12-03 | Independent CLI/core and companion probes | PASS within their tested fixture scope: 14 JVM CLI/core tests, 28 native launcher tests, 18 Node sync-server tests and 78 extension tests. The baseline review also recorded broker and packaging gaps. |
 | 2026-12-03 | Companion and native UI CI at `cd5706bd` | PASS: hosted companion suites and all six installed/package UI rows. This UI run used `ui-test-actions` v4.5.4. [Companion run](https://github.com/Apdelrahman1911/passvault/actions/runs/47079232356), [native UI run](https://github.com/Apdelrahman1911/passvault/actions/runs/47079232373) |
 | 2026-12-03 | Native UI workflow source | SOURCE: both workflow pins use `ui-test-actions` v5.0.0. Candidate-bound v5.0.0 reports remain open. [Testing](TESTING.md#test-evidence-and-qualification) |
+| 2026-12-12 | Apple pipeline on Linux | SOURCE: `.github/workflows/` has no `macos-*` runner. iOS builds use xtool and x86sim, desktop and iOS signing use `rcodesign`, and uploads use the App Store Connect REST API, with `ui-test-actions` v5.4.1. [Apple on Linux CI](APPLE_ON_LINUX_CI.md) |
 | 2026-12-03 | GitHub Dependabot settings and config | VERIFIED: vulnerability alerts returned HTTP 204 (enabled), `automated-security-fixes.enabled=false` (automatic security PRs disabled), and `.github/dependabot.yml` was absent (scheduled version PRs disabled). |
 | 2026-12-03 | GitHub secret scanning and push protection | EXTERNAL: both disabled. Owner-managed through #232. |
 

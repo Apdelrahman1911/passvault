@@ -1,18 +1,21 @@
 """Structurally verify a Linux-built PassVault iOS bundle (no Apple host tools needed).
 
-    python3 -I scripts/apple-linux/verify-ios-bundle.py simulator|device PATH/PassVault.app
+    python3 -I scripts/apple-linux/verify-ios-bundle.py simulator|device|store-simulator PATH/PassVault.app
 
-Checks the bundle identity and versions against the Xcode project settings, that the
-main executable is a real arm64 Mach-O for the expected platform (iOS Simulator for
-x86sim, iPhoneOS for device), the iOS deployment floor, and the compiled resources.
+Checks the bundle identity and versions against the Xcode project settings (or the store
+release overrides in ios_settings.py), that the main executable is a real arm64 Mach-O for
+the expected platform (iOS Simulator for x86sim, iPhoneOS for device), the iOS deployment
+floor, and the compiled resources.
 Prints a JSON summary.
 """
 import json
 import plistlib
-import re
 import struct
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ios_settings import settings  # noqa: E402
 
 LC_BUILD_VERSION = 0x32
 LC_VERSION_MIN_IPHONEOS = 0x25
@@ -57,31 +60,29 @@ def macho(path):
 
 def main():
     kind, raw_path = sys.argv[1:]
-    need(kind in ("simulator", "device"), "kind must be simulator or device")
+    need(kind in ("simulator", "device", "store-simulator"),
+         "kind must be simulator, device or store-simulator")
     bundle = Path(raw_path)
     need(bundle.is_dir() and bundle.name == "PassVault.app", "expected PassVault.app")
-    root = Path(__file__).resolve().parents[2]
-    xcconfig = dict(
-        (k.strip(), v.strip()) for k, v in
-        (line.split("=", 1) for line in (root / "iosApp/Configuration/Config.xcconfig").read_text().splitlines()
-         if "=" in line and not line.lstrip().startswith("//")))
-    floor, = set(re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);",
-                            (root / "iosApp/iosApp.xcodeproj/project.pbxproj").read_text()))
+    expected = settings({"simulator": "debug", "device": "release"}.get(kind, kind))
+    floor = expected["floor"]
+    simulator = kind != "device"
     info = plistlib.loads((bundle / "Info.plist").read_bytes())
-    expected_id = "com.passvault.ios.debug" if kind == "simulator" else "com.passvault.ios"
+    expected_id = expected["bundle_id"]
     need(info.get("CFBundleIdentifier") == expected_id, f"CFBundleIdentifier {info.get('CFBundleIdentifier')}")
     need(info.get("CFBundleExecutable") == "PassVault", "CFBundleExecutable")
-    need(info.get("CFBundleShortVersionString") == xcconfig["MARKETING_VERSION"], "marketing version")
-    need(info.get("CFBundleVersion") == xcconfig["CURRENT_PROJECT_VERSION"], "build version")
+    need(info.get("CFBundleShortVersionString") == expected["marketing"], "marketing version")
+    need(info.get("CFBundleVersion") == expected["build"], "build version")
     need(info.get("MinimumOSVersion") == floor, f"MinimumOSVersion {info.get('MinimumOSVersion')} != {floor}")
-    expected_platform = "iPhoneSimulator" if kind == "simulator" else "iPhoneOS"
+    expected_platform = "iPhoneSimulator" if simulator else "iPhoneOS"
     need(expected_platform in info.get("CFBundleSupportedPlatforms", []), "CFBundleSupportedPlatforms")
     need(info.get("UILaunchStoryboardName"), "UILaunchStoryboardName")
-    if kind == "device":
-        need(info.get("ITSAppUsesNonExemptEncryption") is False, "ITSAppUsesNonExemptEncryption must be NO")
+    if kind != "simulator":
+        need(info.get("ITSAppUsesNonExemptEncryption") is expected["non_exempt_encryption"],
+             "ITSAppUsesNonExemptEncryption does not match the approved export compliance")
     executable = macho(bundle / "PassVault")
     need(executable["filetype"] == 2, "main executable is not MH_EXECUTE")
-    need(executable["platform"] == ("iossimulator" if kind == "simulator" else "ios"),
+    need(executable["platform"] == ("iossimulator" if simulator else "ios"),
          f"executable platform {executable['platform']}")
     need(executable["minos"] and executable["minos"].rstrip(".0") == floor.rstrip(".0"),
          f"executable minos {executable['minos']} != {floor}")

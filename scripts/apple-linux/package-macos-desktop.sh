@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build, sign and verify the PassVault macOS Desktop app image on a Linux runner.
 #
-#   scripts/apple-linux/package-macos-desktop.sh macos-arm64|macos-x64 OUT_DIR
+#   scripts/apple-linux/package-macos-desktop.sh macos-arm64|macos-x64 OUT_DIR [GRADLE_ARG...]
 #
 # Requires APPLE_XCODE_APP and LLVM_HOME (.github/actions/apple-linux-setup), rcodesign on
 # PATH and the pinned Temurin JDKs in APPLE_TOOLS (scripts/apple-linux/install-tools.sh).
@@ -16,6 +16,7 @@ set -euo pipefail
 
 target=${1:?usage: package-macos-desktop.sh macos-arm64|macos-x64 OUT_DIR}
 out=${2:?usage: package-macos-desktop.sh macos-arm64|macos-x64 OUT_DIR}
+shift 2
 case $target in
   macos-arm64) arch=arm64 jdk=temurin-mac-aarch64 ;;
   macos-x64) arch=x64 jdk=temurin-mac-x64 ;;
@@ -37,6 +38,7 @@ gradle_properties=(
   "-Ppassvault.desktop.crossTarget=$target"
   "-Ppassvault.desktop.biometricBridge=$bridge"
   "-Ppassvault.desktop.crossImage=$out/image"
+  "$@"
 )
 (cd "$root" && ./gradlew :app-desktop:stageMacOsCrossAppContent "${gradle_properties[@]}" --stacktrace)
 
@@ -68,7 +70,10 @@ python3 -I "$root/scripts/apple-linux/verify-macho.py" --arch "$arch" --platform
   --max-minos 11.0 --require-signature --tree "$app" --report "$out/macho-report.json"
 python3 -I "$root/scripts/apple-linux/verify-macos-signature.py" --adhoc --require-runtime \
   --tree "$app" --report "$out/signature-report.json"
-rcodesign verify "$app/Contents/MacOS/PassVault"
+while IFS= read -r macho_path; do
+  rcodesign verify "$macho_path" >/dev/null
+done < <(python3 -I -c 'import json,sys; [print(e["path"]) for e in json.load(open(sys.argv[1]))["macho"]]' \
+  "$out/signature-report.json" | sort -u)
 (cd "$root" && ./gradlew :app-desktop:verifyMacOsCrossImage "${gradle_properties[@]}" --stacktrace)
 
 rm -f "$out/PassVault-$target.zip"

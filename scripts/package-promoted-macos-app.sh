@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
+# Re-sign the receipt-verified macOS candidate app image with the Developer ID identity on a
+# Linux runner (docs/APPLE_ON_LINUX_CI.md). rcodesign applies a timestamped Hardened Runtime
+# signature to every nested Mach-O, with the production entitlements on the launcher and the
+# JIT-only runtime entitlements on the Java runtime, and embeds the validated Developer ID
+# provisioning profile. The candidate is never rebuilt. The workflow then writes the UDIF
+# disk image with the pinned ios-on-linux packager and notarizes it
+# (scripts/notarize-macos-artifact.sh).
 
 set -euo pipefail
 
-if [[ "$(uname -s)" != Darwin ]]; then
-    echo "A promoted macOS app image must be packaged on macOS." >&2
-    exit 1
-fi
 if [[ $# -ne 3 ]]; then
     echo "Usage: $0 <app-image-zip> <output-root> <version>" >&2
     exit 2
@@ -16,13 +19,11 @@ output_root="$2"
 version="$3"
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-: "${MACOS_JPACKAGE_JAVA_HOME:?MACOS_JPACKAGE_JAVA_HOME is required}"
 : "${MACOS_IDENTITY:?MACOS_IDENTITY is required}"
 : "${MACOS_TEAM_ID:?MACOS_TEAM_ID is required}"
-: "${MACOS_KEYCHAIN_PATH:?MACOS_KEYCHAIN_PATH is required}"
+: "${MACOS_ARCHITECTURE:?MACOS_ARCHITECTURE is required}"
+: "${MACOS_SIGNING_DIR:?MACOS_SIGNING_DIR is required}"
 : "${MACOS_PROVISIONING_PROFILE_PATH:?MACOS_PROVISIONING_PROFILE_PATH is required}"
-: "${PUBLISHER_NAME:?PUBLISHER_NAME is required}"
-: "${COPYRIGHT_HOLDER:?COPYRIGHT_HOLDER is required}"
 
 if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     echo "Invalid macOS package version: $version" >&2
@@ -36,12 +37,13 @@ if [[ ! -f "$MACOS_PROVISIONING_PROFILE_PATH" || -L "$MACOS_PROVISIONING_PROFILE
     echo "The validated macOS provisioning profile is missing or unsafe." >&2
     exit 1
 fi
-jpackage="$MACOS_JPACKAGE_JAVA_HOME/bin/jpackage"
-if [[ ! -x "$jpackage" ]]; then
-    echo "JDK 21 jpackage is required for macOS signing and packaging." >&2
-    exit 1
-fi
-for command_name in codesign ditto find plutil python3 readlink; do
+for signing_input in identity.p12 p12-password; do
+    if [[ ! -f "$MACOS_SIGNING_DIR/$signing_input" || -L "$MACOS_SIGNING_DIR/$signing_input" ]]; then
+        echo "The staged Developer ID signing identity is missing or unsafe." >&2
+        exit 1
+    fi
+done
+for command_name in find python3 readlink rcodesign; do
     command -v "$command_name" >/dev/null 2>&1 || {
         echo "$command_name is required for promoted macOS packaging." >&2
         exit 1
@@ -58,8 +60,7 @@ if find "$output_root" -mindepth 1 -print -quit | grep -q .; then
     exit 1
 fi
 app_root="$output_root/app"
-dmg_root="$output_root/dmg"
-mkdir "$app_root" "$dmg_root"
+mkdir "$app_root"
 
 python3 - "$archive_path" <<'PYTHON'
 import pathlib
@@ -114,7 +115,35 @@ with zipfile.ZipFile(archive) as zipped:
             raise SystemExit("The promoted macOS app-image archive contains content beneath a symbolic link.")
 PYTHON
 
-ditto -x -k "$archive_path" "$app_root"
+# Restore the validated archive with its symbolic links and executable bits (ditto -x -k).
+python3 -I - "$archive_path" "$app_root" <<'PYTHON'
+import os
+import pathlib
+import stat
+import sys
+import zipfile
+
+archive, destination = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(archive) as zipped:
+    for entry in zipped.infolist():
+        parts = pathlib.PurePosixPath(entry.filename.rstrip("/")).parts
+        if parts[0] == "__MACOSX":
+            continue
+        target = destination.joinpath(*parts)
+        mode = (entry.external_attr >> 16) & 0o170000
+        permissions = (entry.external_attr >> 16) & 0o777
+        if entry.is_dir() or mode == stat.S_IFDIR:
+            target.mkdir(parents=True, exist_ok=True)
+        elif mode == stat.S_IFLNK:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(zipped.read(entry).decode("utf-8"), target)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zipped.open(entry) as source, open(target, "xb") as sink:
+                while chunk := source.read(1 << 20):
+                    sink.write(chunk)
+            os.chmod(target, (permissions or 0o644) & 0o755)
+PYTHON
 app_path="$app_root/PassVault.app"
 top_level_count="$(find "$app_root" -mindepth 1 -maxdepth 1 -print | wc -l | tr -d ' ')"
 if [[ "$top_level_count" != 1 || ! -d "$app_path" || -L "$app_path" ]]; then
@@ -146,8 +175,9 @@ PYTHON
     fi
 done < <(find "$app_path" -type l -print0)
 
-bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$app_path/Contents/Info.plist")"
-bundle_version="$(plutil -extract CFBundleShortVersionString raw -o - "$app_path/Contents/Info.plist")"
+plist_get=(python3 -I "$repository_root/scripts/apple-linux/plist-get.py")
+bundle_id="$("${plist_get[@]}" "$app_path/Contents/Info.plist" CFBundleIdentifier)"
+bundle_version="$("${plist_get[@]}" "$app_path/Contents/Info.plist" CFBundleShortVersionString)"
 if [[ "$bundle_id" != com.passvault.desktop || "$bundle_version" != "$version" ]]; then
     echo "The promoted macOS app identity or version is invalid." >&2
     exit 1
@@ -157,7 +187,7 @@ if [[ -e "$profile_destination" || -L "$profile_destination" ]]; then
     echo "The unsigned candidate app unexpectedly contains a provisioning profile." >&2
     exit 1
 fi
-install -m 0600 "$MACOS_PROVISIONING_PROFILE_PATH" "$profile_destination"
+install -m 0644 "$MACOS_PROVISIONING_PROFILE_PATH" "$profile_destination"
 
 app_entitlements="$repository_root/app-desktop/resources/macos/PassVault.entitlements"
 runtime_entitlements="$repository_root/app-desktop/resources/macos/PassVault.runtime.entitlements"
@@ -168,65 +198,20 @@ for entitlements in "$app_entitlements" "$runtime_entitlements"; do
     fi
 done
 
-# jpackage's installer mode copies a predefined image but does not sign it.
-# First use its dedicated app-image signing mode so its internal metadata is
-# updated, then restore the narrower runtime entitlement policy used by the
-# Compose packaging task before sealing the outer bundle again.
-"$jpackage" \
-    --type app-image \
-    --app-image "$app_path" \
-    --mac-sign \
-    --mac-signing-key-user-name "$MACOS_IDENTITY" \
-    --mac-signing-keychain "$MACOS_KEYCHAIN_PATH" \
-    --mac-package-signing-prefix com.passvault. \
-    --mac-entitlements "$app_entitlements" \
-    --verbose
-
-while IFS= read -r -d '' runtime_code; do
-    if [[ -x "$runtime_code" || "$runtime_code" == *.dylib ]]; then
-        codesign -vvvv --timestamp --options runtime --force \
-            --prefix com.passvault. \
-            --sign "$MACOS_IDENTITY" \
-            --keychain "$MACOS_KEYCHAIN_PATH" \
-            --entitlements "$runtime_entitlements" \
-            "$runtime_code"
-    fi
-done < <(find "$app_path/Contents/runtime" -type f -print0)
-codesign -vvvv --timestamp --options runtime --force \
-    --prefix com.passvault. \
-    --sign "$MACOS_IDENTITY" \
-    --keychain "$MACOS_KEYCHAIN_PATH" \
-    --entitlements "$runtime_entitlements" \
-    "$app_path/Contents/runtime"
-codesign -vvvv --timestamp --options runtime --force \
-    --prefix com.passvault. \
-    --sign "$MACOS_IDENTITY" \
-    --keychain "$MACOS_KEYCHAIN_PATH" \
-    --entitlements "$app_entitlements" \
+# One pass signs every nested Mach-O (including the biometric bridge, which the runtime
+# loader then accepts by its Developer ID signature), the Java runtime bundle and the app.
+# rcodesign obtains a secure timestamp from Apple's time-stamp server for certificate
+# signatures; --for-notarization makes it refuse settings the notary service rejects.
+rcodesign sign \
+    --p12-file "$MACOS_SIGNING_DIR/identity.p12" \
+    --p12-password-file "$MACOS_SIGNING_DIR/p12-password" \
+    --team-name "$MACOS_TEAM_ID" \
+    --for-notarization \
+    --code-signature-flags runtime \
+    --entitlements-xml-file "Contents/MacOS/PassVault:$app_entitlements" \
+    --entitlements-xml-file "Contents/runtime:$runtime_entitlements" \
     "$app_path"
 
 "$repository_root/scripts/verify-macos-release-artifact.sh" "$app_path"
 
-"$jpackage" \
-    --type dmg \
-    --app-image "$app_path" \
-    --dest "$dmg_root" \
-    --name PassVault \
-    --description "A secure password manager with end-to-end encryption" \
-    --copyright "© 2026 $COPYRIGHT_HOLDER. All rights reserved." \
-    --app-version "$version" \
-    --vendor "$PUBLISHER_NAME" \
-    --license-file "$repository_root/LICENSE.txt" \
-    --mac-package-name PassVault \
-    --mac-package-identifier com.passvault.desktop \
-    --mac-app-category public.app-category.productivity \
-    --icon "$repository_root/app-desktop/resources/macos/icon.icns" \
-    --verbose
-
-dmg_count="$(find "$dmg_root" -maxdepth 1 -type f -name '*.dmg' | wc -l | tr -d ' ')"
-if [[ "$dmg_count" != 1 ]]; then
-    echo "jpackage did not create exactly one macOS DMG." >&2
-    exit 1
-fi
-
-echo "Packaged the receipt-verified macOS app image without rebuilding it."
+echo "Signed the receipt-verified macOS app image without rebuilding it."

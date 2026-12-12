@@ -4,6 +4,8 @@
     python3 -I verify-macos-signature.py --identity "Developer ID Application: N (TEAMID)" \
         --team TEAMID --require-runtime --require-timestamp \
         [--tree PassVault.app] [--file F ...] [--dmg PassVault.dmg [--require-ticket]] [--report JSON]
+    python3 -I verify-macos-signature.py --certificate-sha1 HEX --team TEAMID \
+        --file Payload/PassVault.app/PassVault --entitlements-out signed-entitlements.plist
 
 Every Mach-O slice must carry an embedded signature superblob with a CodeDirectory.
 --adhoc requires an empty CMS blob (ad-hoc). Otherwise the CMS signature must hold the
@@ -11,14 +13,20 @@ identity's certificate, the CodeDirectory team must match --team, and with
 --require-timestamp the signer must carry an RFC 3161 timestamp token. --require-runtime
 checks the hardened-runtime flag. Entitlements that weaken the hardened runtime are
 refused. For a UDIF disk image the signature comes from the koly trailer, and
---require-ticket asks for a stapled notarization ticket. Cryptographic validity is
-`rcodesign verify`'s job; this script checks the policy that codesign --display showed.
+--require-ticket asks for a stapled notarization ticket. --certificate-sha1 pins the
+signing certificate by its SHA-1 fingerprint instead of (or as well as) its common name,
+which the iOS App Store job uses for its Apple Distribution identity; --entitlements-out
+writes the single --file's signed entitlements as an XML plist (codesign -d --entitlements).
+Cryptographic validity is `rcodesign verify`'s job; this script checks the policy that
+codesign --display showed.
 """
 import argparse
+import hashlib
 import json
 import os
 import plistlib
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -158,6 +166,26 @@ def is_macho(path):
                                struct.unpack(">I", head)[0] in (FAT_MAGIC, FAT_MAGIC_64))
 
 
+_CERTIFICATES = {}
+
+
+def certificate_sha1s(cms):
+    """SHA-1 fingerprints of every certificate in a CMS SignedData blob (via OpenSSL)."""
+    if cms not in _CERTIFICATES:
+        listed = subprocess.run(["openssl", "pkcs7", "-inform", "DER", "-print_certs"], input=cms,
+                                capture_output=True, check=False)
+        if listed.returncode:
+            raise Failure("the CMS signature carries no readable certificates")
+        fingerprints = set()
+        for block in listed.stdout.split(b"-----END CERTIFICATE-----")[:-1]:
+            pem = block[block.index(b"-----BEGIN CERTIFICATE-----"):] + b"-----END CERTIFICATE-----\n"
+            der = subprocess.run(["openssl", "x509", "-outform", "DER"], input=pem,
+                                 capture_output=True, check=True).stdout
+            fingerprints.add(hashlib.sha1(der).hexdigest().upper())
+        _CERTIFICATES[cms] = fingerprints
+    return _CERTIFICATES[cms]
+
+
 def check(info, where, args, code=True):
     if args.adhoc:
         if info["cms"]:
@@ -165,8 +193,10 @@ def check(info, where, args, code=True):
     else:
         if info["adhoc"] or not info["cms"]:
             raise Failure(f"Unexpected signer on nested code: {where} (ad-hoc)")
-        if args.identity.encode() not in info["cms"]:
+        if args.identity and args.identity.encode() not in info["cms"]:
             raise Failure(f"Unexpected signer on nested code: {where}")
+        if args.certificate_sha1 and args.certificate_sha1 not in certificate_sha1s(info["cms"]):
+            raise Failure(f"Unexpected signer on nested code: {where} (certificate fingerprint)")
         if code and info["team"] != args.team:
             raise Failure(f"Unexpected Apple team on nested code: {where}")
         if args.require_timestamp and TIMESTAMP_OID not in info["cms"]:
@@ -190,12 +220,23 @@ def main():
     parser.add_argument("--dmg", type=Path)
     parser.add_argument("--require-ticket", action="store_true")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--certificate-sha1")
+    parser.add_argument("--entitlements-out", type=Path)
     args = parser.parse_args()
-    if args.adhoc == bool(args.identity):
-        parser.error("give exactly one of --adhoc or --identity")
+    signed = bool(args.identity or args.certificate_sha1)
+    if args.adhoc == signed:
+        parser.error("give exactly one of --adhoc or --identity/--certificate-sha1")
+    if signed and not args.team:
+        parser.error("--team is required for a signed identity")
     if args.identity and (not args.identity.startswith("Developer ID Application:") or
-                          not args.team or f"({args.team})" not in args.identity):
+                          f"({args.team})" not in args.identity):
         parser.error("--identity must be a Developer ID Application identity ending in (--team)")
+    if args.certificate_sha1 is not None:
+        args.certificate_sha1 = "".join(c for c in args.certificate_sha1 if c.isalnum()).upper()
+        if len(args.certificate_sha1) != 40 or any(c not in "0123456789ABCDEF" for c in args.certificate_sha1):
+            parser.error("--certificate-sha1 must be a SHA-1 fingerprint")
+    if args.entitlements_out and (len(args.file) != 1 or args.tree or args.dmg):
+        parser.error("--entitlements-out needs exactly one --file")
     report = {"macho": [], "dmg": None}
     try:
         files = list(args.file)
@@ -210,6 +251,8 @@ def main():
         for path in files:
             for info in macho_signatures(path):
                 check(info, str(path), args)
+                if args.entitlements_out:
+                    args.entitlements_out.write_bytes(plistlib.dumps(info["entitlements"]))
                 report["macho"].append({"path": str(path), "identifier": info["identifier"],
                                         "team": info["team"], "runtime": info["runtime"],
                                         "adhoc": info["adhoc"]})

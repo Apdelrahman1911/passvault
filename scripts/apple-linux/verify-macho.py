@@ -1,7 +1,8 @@
 """Structural Mach-O checks for macOS artifacts built or packaged on Linux.
 
     python3 -I verify-macho.py --arch arm64|x64 --platform macos --max-minos 11.0
-        [--require-signature] [--dylib FILE ...] [--tree DIR ...] [--report JSON]
+        [--require-signature] [--dylib FILE ... [--install-name NAME]] [--tree DIR ...]
+        [--report JSON]
 
 --dylib files must be 64-bit Mach-O dylibs (MH_DYLIB). --tree walks a directory, such as
 PassVault.app, and checks every Mach-O file it finds. Each slice for the requested
@@ -24,6 +25,7 @@ FILETYPES = {0x2: "execute", 0x6: "dylib", 0x8: "bundle"}
 LC_CODE_SIGNATURE = 0x1D
 LC_VERSION_MIN_MACOSX = 0x24
 LC_BUILD_VERSION = 0x32
+LC_ID_DYLIB = 0xD
 PLATFORM_MACOS = 1
 
 
@@ -62,7 +64,7 @@ def inspect(data, offset):
     magic, cpu, _sub, filetype, ncmds, _size, _flags, _res = struct.unpack_from("<IiiIIIII", data, offset)
     if magic != MH_MAGIC_64:
         raise Failure("slice is not a 64-bit Mach-O image")
-    platform = minos = None
+    platform = minos = install_name = None
     signed = False
     cursor = offset + 32
     for _ in range(ncmds):
@@ -74,11 +76,16 @@ def inspect(data, offset):
             platform, minos = PLATFORM_MACOS, version(struct.unpack_from("<I", data, cursor + 8)[0])
         elif cmd == LC_CODE_SIGNATURE:
             signed = True
+        elif cmd == LC_ID_DYLIB:
+            name_offset = struct.unpack_from("<I", data, cursor + 8)[0]
+            raw_name = data[cursor + name_offset:cursor + size]
+            install_name = raw_name.split(b"\0", 1)[0].decode()
         if size < 8:
             raise Failure("corrupt load command")
         cursor += size
     return {"filetype": FILETYPES.get(filetype, hex(filetype)), "platform": platform,
-            "minos": ".".join(map(str, minos)) if minos else None, "signed": signed}
+            "minos": ".".join(map(str, minos)) if minos else None, "signed": signed,
+            "install_name": install_name}
 
 
 def check(path, args, expect_type=None):
@@ -96,6 +103,8 @@ def check(path, args, expect_type=None):
         raise Failure(f"{path}: minimum macOS {info['minos']} is newer than {args.max_minos}")
     if args.require_signature and not info["signed"]:
         raise Failure(f"{path}: missing LC_CODE_SIGNATURE")
+    if expect_type == "dylib" and args.install_name and info["install_name"] != args.install_name:
+        raise Failure(f"{path}: unexpected install name {info['install_name']}")
     return info
 
 
@@ -116,6 +125,7 @@ def main():
     parser.add_argument("--max-minos", required=True)
     parser.add_argument("--require-signature", action="store_true")
     parser.add_argument("--dylib", type=Path, action="append", default=[])
+    parser.add_argument("--install-name", help="required LC_ID_DYLIB name of every --dylib")
     parser.add_argument("--tree", type=Path, action="append", default=[])
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()

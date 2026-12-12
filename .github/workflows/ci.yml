@@ -490,6 +490,78 @@ jobs:
           include-hidden-files: true
           retention-days: 3
 
+  ios-device-ipa:
+    name: iOS Device IPA (xtool, unsigned)
+    # The App Store job's exact build path on ubuntu-24.04: the xtool Release iPhoneOS IPA
+    # with the statically linked Kotlin framework, its dSYM and host link map (live libsodium
+    # evidence). mobile-store-release.yml signs the same build with rcodesign.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    needs: dependency-verification
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+
+      - name: Prepare Linux Apple toolchains
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          targets: ios_arm64
+          app: 'true'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+
+      - name: Build the unsigned iPhoneOS IPA with xtool
+        run: |
+          scripts/apple-linux/build-ios-app.sh device "$RUNNER_TEMP/ios-device"
+          ./gradlew --stop
+
+      - name: Check the dSYM and live libsodium link evidence
+        run: |
+          live="$(LC_ALL=C awk '/^# Symbols:/ { live = 1; next } /^# Dead Stripped Symbols:/ { live = 0 }
+            live && /sodium|crypto_aead_xchacha20poly1305|crypto_pwhash_argon2id/ { count++ }
+            END { print count + 0 }' "$RUNNER_TEMP/ios-device/PassVault-LinkMap.txt")"
+          echo "libsodium live link-map symbols: $live"
+          test "$live" -gt 0
+          test -s "$RUNNER_TEMP/ios-device/PassVault.app.dSYM.zip"
+          python3 -I scripts/apple-linux/assemble-ios-xcarchive.py \
+            "$RUNNER_TEMP/ios-device/PassVault-unsigned.ipa" \
+            "$RUNNER_TEMP/ios-device/PassVault.app.dSYM.zip" \
+            "$RUNNER_TEMP/ios-device-archive/PassVault.xcarchive" --team PVTEST0000
+          mkdir -p .ci-evidence/ios-device
+          cp "$RUNNER_TEMP/ios-device/bundle-verification.json" \
+            "$RUNNER_TEMP/ios-device/xtool-receipt.json" .ci-evidence/ios-device/
+
+      - name: Report runner memory after a failure
+        if: failure()
+        run: |
+          free -h; swapon --show; df -h / /mnt
+          sudo journalctl -k -b --no-pager --grep='Out of memory|oom-kill|Killed process' || true
+
+      - name: Upload compact verification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-device-ipa-evidence
+          path: .ci-evidence/
+          include-hidden-files: true
+          retention-days: 3
+
   ios-simulator-tests:
     name: iOS Simulator Tests (x86sim)
     # Real arm64 iOS Simulator binaries, executed in x86sim on ubuntu-24.04 x86_64:
@@ -604,6 +676,7 @@ jobs:
       - test
       - shared-compile
       - ios-simulator-compile
+      - ios-device-ipa
       - ios-simulator-tests
     steps:
       - name: Require every CI job to pass
@@ -616,12 +689,13 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           SHARED_RESULT: ${{ needs.shared-compile.result }}
           IOS_RESULT: ${{ needs.ios-simulator-compile.result }}
+          IOS_DEVICE_RESULT: ${{ needs.ios-device-ipa.result }}
           IOS_SIMULATOR_RESULT: ${{ needs.ios-simulator-tests.result }}
         run: |
           for result in \
             "$VALIDATE_RESULT" "$DEPENDENCY_RESULT" "$ANDROID_RESULT" \
             "$DESKTOP_RESULT" "$MACOS_PACKAGE_RESULT" "$TEST_RESULT" \
-            "$SHARED_RESULT" "$IOS_RESULT" "$IOS_SIMULATOR_RESULT"; do
+            "$SHARED_RESULT" "$IOS_RESULT" "$IOS_DEVICE_RESULT" "$IOS_SIMULATOR_RESULT"; do
             if [[ "$result" != success ]]; then
               echo "A required CI job did not pass (result: $result)." >&2
               exit 1

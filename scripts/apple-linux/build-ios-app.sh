@@ -1,21 +1,26 @@
 #!/usr/bin/env bash
 # Build PassVault's original SwiftUI host and Kotlin framework on Linux with xtool.
 #
-#   scripts/apple-linux/build-ios-app.sh simulator|device OUT_DIR
+#   scripts/apple-linux/build-ios-app.sh simulator|store-simulator|device OUT_DIR
 #
-# simulator: Debug arm64 iOS Simulator .app (com.passvault.ios.debug) for x86sim.
-# device:    Release arm64 iPhoneOS .ipa (com.passvault.ios), unsigned; sign with rcodesign.
+# simulator:       Debug arm64 iOS Simulator .app (com.passvault.ios.debug) for x86sim.
+# store-simulator: Release arm64 iOS Simulator .app (com.passvault.ios) for App Store
+#                  screenshots in x86sim.
+# device:          Release arm64 iPhoneOS .ipa (com.passvault.ios), unsigned; sign with
+#                  scripts/apple-linux/sign-ios-ipa.sh (rcodesign).
 # Requires the prepared Konan target (prepare-kotlin-target.sh ios_simulator_arm64 or
-# ios_arm64), xtool and actool on PATH.
+# ios_arm64), xtool and actool on PATH. Store builds take the PASSVAULT_IOS_* overrides
+# documented in scripts/apple-linux/ios_settings.py.
 set -euo pipefail
 umask 022
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-kind=${1:?simulator|device}
+kind=${1:?simulator|store-simulator|device}
 out=${2:?OUT_DIR}
 case "$kind" in
   simulator) target=ios_simulator_arm64 mode=debug triple=arm64-apple-ios-simulator configuration=debug ;;
+  store-simulator) target=ios_simulator_arm64 mode=store-simulator triple=arm64-apple-ios-simulator configuration=release ;;
   device) target=ios_arm64 mode=release triple=arm64-apple-ios configuration=release ;;
-  *) echo "simulator|device" >&2; exit 2 ;;
+  *) echo "simulator|store-simulator|device" >&2; exit 2 ;;
 esac
 : "${APPLE_LINUX_ROOT:?}"
 # shellcheck disable=SC1090
@@ -39,7 +44,7 @@ args=(dev build --configuration "$configuration" --triple "$triple" --receipt .a
 started=$(date +%s)
 xtool "${args[@]}"
 echo "xtool_build_seconds=$(( $(date +%s) - started ))"
-if [[ $kind == simulator ]]; then
+if [[ $kind != device ]]; then
   test -d xtool/PassVault.app
   rm -rf "$out/PassVault.app"
   cp -a xtool/PassVault.app "$out/PassVault.app"
@@ -50,6 +55,9 @@ else
   if [[ -d xtool/PassVault.app.dSYM ]]; then
     (cd xtool && zip -qry "$out/PassVault.app.dSYM.zip" PassVault.app.dSYM)
   fi
+  # The host link map (-map in render-xtool-yml.py) carries the live libsodium evidence.
+  test -s .apple-linux/host-link.map
+  cp .apple-linux/host-link.map "$out/PassVault-LinkMap.txt"
   bundle=$(mktemp -d "$APPLE_LINUX_ROOT/ipa.XXXXXX")
   (cd "$bundle" && unzip -q "$out/PassVault-unsigned.ipa")
   bundle="$bundle/Payload/PassVault.app"
