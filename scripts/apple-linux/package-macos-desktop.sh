@@ -51,31 +51,20 @@ app="$out/image/PassVault.app"
 
 bridge_sha=$(sha256sum "$bridge" | cut -d' ' -f1)
 macos_resources="$root/app-desktop/resources/macos"
-# rcodesign applies unscoped flags to the main executable only, so request the Hardened Runtime
-# for every nested Mach-O by path (the checksum-bound bridge is excluded from signing). The
-# JIT-only runtime entitlements cover the launcher and the Java runtime; the restricted
-# production set needs a Developer ID profile.
+# rcodesign applies unscoped settings to the main executable only and carries nested
+# entitlements forward, so every nested Mach-O gets the Hardened Runtime and the JIT-only
+# runtime entitlements by path (the checksum-bound bridge is excluded from signing). The
+# restricted production set needs a Developer ID profile.
+runtime_entitlements="$macos_resources/PassVault.runtime.entitlements"
 runtime_flags=(--code-signature-flags runtime --code-signature-flags "Contents/runtime:runtime")
-while IFS= read -r nested; do
-  runtime_flags+=(--code-signature-flags "$nested:runtime")
-done < <(python3 -I - "$app" <<'PY'
-import os, sys
-root = sys.argv[1]
-magics = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe"}
-for directory, _, files in os.walk(root):
-    for name in sorted(files):
-        path = os.path.join(directory, name)
-        if os.path.islink(path) or name == "libpassvault_biometric.dylib":
-            continue
-        with open(path, "rb") as handle:
-            if handle.read(4) in magics:
-                print(os.path.relpath(path, root))
-PY
-)
+nested_output=$(python3 -I "$root/scripts/apple-linux/macos-nested-signing-flags.py" \
+  "$app" "$runtime_entitlements" --skip libpassvault_biometric.dylib)
+mapfile -t nested_flags <<<"$nested_output"
+[[ -n "$nested_output" ]] || { echo "No nested Mach-O files found in $app" >&2; exit 1; }
 rcodesign sign \
-  "${runtime_flags[@]}" \
-  --entitlements-xml-file "Contents/MacOS/PassVault:$macos_resources/PassVault.runtime.entitlements" \
-  --entitlements-xml-file "Contents/runtime:$macos_resources/PassVault.runtime.entitlements" \
+  "${runtime_flags[@]}" "${nested_flags[@]}" \
+  --entitlements-xml-file "Contents/MacOS/PassVault:$runtime_entitlements" \
+  --entitlements-xml-file "Contents/runtime:$runtime_entitlements" \
   --exclude '**/libpassvault_biometric.dylib' \
   "$app" >/dev/null
 

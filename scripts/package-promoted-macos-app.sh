@@ -200,6 +200,13 @@ done
 
 # One pass signs every nested Mach-O (including the biometric bridge, which the runtime
 # loader then accepts by its Developer ID signature), the Java runtime bundle and the app.
+# rcodesign applies unscoped settings to the main executable only and carries nested
+# entitlements forward, so every nested Mach-O gets the Hardened Runtime and the JIT-only
+# runtime entitlements by path.
+nested_output=$(python3 -I "$repository_root/scripts/apple-linux/macos-nested-signing-flags.py" \
+    "$app_path" "$runtime_entitlements")
+mapfile -t nested_flags <<<"$nested_output"
+[[ -n "$nested_output" ]] || { echo "No nested Mach-O files found in $app_path" >&2; exit 1; }
 # rcodesign obtains a secure timestamp from Apple's time-stamp server for certificate
 # signatures; --for-notarization makes it refuse settings the notary service rejects.
 rcodesign sign \
@@ -208,6 +215,8 @@ rcodesign sign \
     --team-name "$MACOS_TEAM_ID" \
     --for-notarization \
     --code-signature-flags runtime \
+    --code-signature-flags "Contents/runtime:runtime" \
+    "${nested_flags[@]}" \
     --entitlements-xml-file "Contents/MacOS/PassVault:$app_entitlements" \
     --entitlements-xml-file "Contents/runtime:$runtime_entitlements" \
     "$app_path"

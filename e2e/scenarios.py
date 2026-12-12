@@ -114,11 +114,25 @@ class UI:
         scrolled = False
         safe_key = "<literal>" if literal else key
         self.diag.append(f"wait={safe_key} role={role} enabled={enabled}")
+        ambiguous = False
+
+        def find():
+            # Navigation transitions briefly render the outgoing and incoming screens together, so
+            # a duplicate match is retried until the deadline instead of failing at once.
+            nonlocal ambiguous
+            try:
+                found = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+            except ValueError:
+                ambiguous = True
+                return None
+            ambiguous = False
+            return found
+
         while time.monotonic() < deadline:
-            node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+            node = find()
             if node and (enabled is None or node.get("enabled") is enabled):
                 return node
-            if not node and not scrolled and time.monotonic() > deadline - timeout + 2:
+            if not node and not ambiguous and not scrolled and time.monotonic() > deadline - timeout + 2:
                 focus_desktop_window(self)
                 label = key if literal else labels(self.language)[key]
                 if substitution:
@@ -126,7 +140,7 @@ class UI:
                 from agent import ClientError
                 if os.environ["PV_ROW"] in ("android", "ios"):
                     self.dismiss_mobile_keyboard()
-                    node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                    node = find()
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
                 top_bar_keys = {
@@ -140,7 +154,7 @@ class UI:
                         if error.code not in {"element_not_found", "target_not_found", "unsupported_command",
                                               "condition_timeout", "scroll_container_not_found"}:
                             raise
-                node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                node = find()
                 if node and (enabled is None or node.get("enabled") is enabled):
                     return node
                 directions = (
@@ -172,11 +186,14 @@ class UI:
                     if not did_scroll:
                         continue
                     time.sleep(0.2)
-                    node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                    node = find()
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
                 scrolled = True
             time.sleep(0.25)
+        if ambiguous:
+            self.diag.append(f"ambiguous={safe_key} role={role}")
+            raise ValueError("Ambiguous UI selector")
         from collections import Counter
         from e2e.selectors import TAGS
         roles = Counter((n.get("canonical_role") or n.get("role") or "unknown") for n in self.last_nodes)
@@ -356,6 +373,11 @@ class UI:
                         return
                     if attempt < 2:
                         continue
+                if error.code == "element_not_found" and attempt < 2:
+                    # The node was replaced between the snapshot and the tap (for example while a
+                    # save navigates back); the next attempt resolves it from a fresh snapshot.
+                    time.sleep(0.5)
+                    continue
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
                     if os.environ["PV_ROW"] in ("android", "ios"):
                         try:

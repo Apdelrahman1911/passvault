@@ -12,7 +12,7 @@ import unittest
 import zlib
 
 from e2e import check_result, prepare
-from e2e.scenarios import sanitized_png, strong_secret
+from e2e.scenarios import UI, sanitized_png, strong_secret
 from e2e.selectors import labels, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +61,20 @@ class SelectorTests(unittest.TestCase):
         self.assertIsNone(resolve([{**node, "visible": False}], "fixture", literal=True))
         with self.assertRaises(ValueError):
             resolve([node, {**node, "id": "two"}], "fixture", literal=True)
+
+    def test_wait_retries_transient_duplicates_then_rejects_persistent_ones(self):
+        node = {"id": "one", "name": "fixture"}
+        frames = [[node, {**node, "id": "two"}], [node]]
+
+        class FakeUI(UI):
+            def nodes(self):
+                self.last_nodes = frames.pop(0) if len(frames) > 1 else frames[0]
+                return self.last_nodes
+
+        self.assertEqual(FakeUI(None).wait("fixture", literal=True, timeout=5)["id"], "one")
+        frames[:] = [[node, {**node, "id": "two"}]]
+        with self.assertRaises(ValueError):
+            FakeUI(None).wait("fixture", literal=True, timeout=0.6)
 
     def test_redacted_password_textbox_and_role_aliases(self):
         pwd = {"id": "p1", "role": "password text", "name": "", "properties": {"password": True, "editable": True}}
