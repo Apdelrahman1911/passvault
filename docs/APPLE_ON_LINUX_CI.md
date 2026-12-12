@@ -39,7 +39,7 @@ Kotlin/Native release links stay memory-safe on 16 GB runners: `./gradlew --stop
 
 The composite carries no workarounds for the old split repositories: no `LD_LIBRARY_PATH` or
 `libnghttp2` wrappers, no x86sim boot-spike swap, no `plutil` wrappers, no DemoApp crash
-filters and no SDK name/version fallbacks. Two darwinkit workarounds remain, each linked to its issue:
+filters and no SDK name/version fallbacks. Three darwinkit workarounds remain, each linked to its issue:
 
 * Desktop jobs without xtool repack only `MacOSX<ver>.sdk`, because `setup-apple-sdk`'s direct-layout
   search stops one directory short ([ios-linux/darwinkit#3](https://github.com/ios-linux/darwinkit/issues/3)).
@@ -48,6 +48,10 @@ filters and no SDK name/version fallbacks. Two darwinkit workarounds remain, eac
   `swiftpm/swift-sdks/darwin.artifactbundle`. The composite links the first path to the second before
   provisioning ([ios-linux/darwinkit#5](https://github.com/ios-linux/darwinkit/issues/5)). `xtool sdk install`
   also needs `swiftc`, so every Kotlin/Native target job installs the pinned Swift 6.4.3.
+* Xcode's SDK files are read-only, and `setup-apple-sdk` rewrites `.tbd` stubs in place. Before
+  provisioning, `fetch-apple-inputs.sh` streams the verified archive through
+  [`tar-user-writable.py`](../scripts/apple-linux/tar-user-writable.py), which adds `u+w` to every member
+  ([ios-linux/darwinkit#6](https://github.com/ios-linux/darwinkit/issues/6)).
 
 ## Private Apple inputs (Xcode 27.2, build 27B52)
 

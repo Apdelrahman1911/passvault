@@ -100,9 +100,16 @@ if $want_sdk; then
     tar --warning=no-unknown-keyword --zstd -xf "$archive" -C "$work/macos" "$platforms"
     rm -f "$archive"
     find "$work/macos/$sdks" -mindepth 1 -maxdepth 1 -name 'MacOSX*.sdk' ! -type l -print -quit | grep -q .
-    tar -C "$work/macos/$sdks" -cf - . | zstd -T0 -3 -q -o "$dest/macosx-sdk.tar.zst"
+    # --mode=u+w: darwinkit rewrites .tbd stubs in place (https://github.com/ios-linux/darwinkit/issues/6).
+    tar -C "$work/macos/$sdks" --mode=u+w -cf - . | zstd -T0 -3 -q -o "$dest/macosx-sdk.tar.zst"
     rm -rf "$work/macos"
     archive="$dest/macosx-sdk.tar.zst"
+  else
+    # Xcode's SDK files are read-only, and darwinkit's setup-apple-sdk rewrites .tbd stubs in place
+    # after xtool copies them (https://github.com/ios-linux/darwinkit/issues/6). Add u+w as a stream.
+    zstd -dc -q "$archive" | python3 -I "$root/scripts/apple-linux/tar-user-writable.py" |
+      zstd -T0 -3 -q -o "$archive.writable"
+    mv -f -- "$archive.writable" "$archive"
   fi
   [[ -n ${GITHUB_ENV:-} ]] && echo "APPLE_XCODE_SDK_ARCHIVE=$archive" >> "$GITHUB_ENV"
   if $want_toolchain; then
