@@ -23,12 +23,8 @@ esac
 export LLVM_HOME=${LLVM_HOME:-/usr/lib/llvm-20}
 mkdir -p "$APPLE_LINUX_ROOT"
 # xtool's darwin Swift SDK, installed by darwinkit's setup-apple-sdk (xtool sdk install --slim).
-bundle=""
-for candidate in "$XDG_CONFIG_HOME/xtool/swift-sdks/darwin.xtoolsdk" \
-    "$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"; do
-  if [[ -f "$candidate/swift-sdk.json" ]]; then bundle=$(realpath -e "$candidate"); break; fi
-done
-[[ -n $bundle ]] || { echo "No xtool darwin Swift SDK under $XDG_CONFIG_HOME (run darwinkit setup-apple-sdk first)" >&2; exit 1; }
+bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
+[[ -f "$bundle/swift-sdk.json" ]] || { echo "No xtool darwin Swift SDK at $bundle (run darwinkit setup-apple-sdk first)" >&2; exit 1; }
 export LD64_LLD
 LD64_LLD=$(find "$bundle" -path '*/bin/orig/ld64.lld' -type f -perm -u+x -print -quit)
 [[ -n $LD64_LLD ]] || { echo "xtool's ld64.lld is missing from $bundle" >&2; exit 1; }

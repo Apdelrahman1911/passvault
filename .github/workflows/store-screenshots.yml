@@ -119,10 +119,10 @@ jobs:
       - name: Remove screenshot simulators
         if: always()
         run: |
-          for device in passvault-store-phone passvault-store-tablet; do
-            x86sim device delete "$device" --stop >/dev/null 2>&1 || true
-          done
           rm -rf -- "$X86SIM_APPLESIM" "$RUNNER_TEMP/apple-inputs"
+          for device in passvault-store-phone passvault-store-tablet; do
+            x86sim device delete "$device" --stop
+          done
       - name: Upload x86sim screenshot evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

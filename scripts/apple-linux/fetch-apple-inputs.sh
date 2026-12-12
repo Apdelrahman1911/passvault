@@ -2,15 +2,11 @@
 # Pull, authenticate, decrypt and unpack the private Apple input store on ubuntu-24.04.
 #
 #   GH_TOKEN=${{ github.token }} APPLE_INPUTS_AGE_IDENTITY=${{ secrets.APPLE_INPUTS_AGE_IDENTITY }} \
-#     scripts/apple-linux/fetch-apple-inputs.sh DEST [sdk|macos-sdk] [toolchain] [simulator-resources]
+#     scripts/apple-linux/fetch-apple-inputs.sh DEST [sdk] [toolchain] [simulator-resources]
 #
 # DEST/xcode-sdk-input.tar.zst        verified Xcode.app-rooted SDK archive (with "sdk"), the
 #                                     xcode_sdk_url input (file://) of ios-linux/darwinkit's
 #                                     actions/setup-apple-sdk (sdk_mode xcode-archive)
-# DEST/macosx-sdk.tar.zst             only MacOSX<ver>.sdk at the archive root (with "macos-sdk",
-#                                     for jobs without xtool): setup-apple-sdk's direct-layout
-#                                     search stops at depth 6 and misses the SDK at depth 7 of an
-#                                     Xcode.app-rooted archive (https://github.com/ios-linux/darwinkit/issues/3)
 # DEST/Xcode.app/.../XcodeDefault.xctoolchain/usr
 #                                     the authorized toolchain view for the kotlin-linux-apple
 #                                     overlay (with "toolchain"; implies "sdk")
@@ -24,17 +20,15 @@ umask 077
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # shellcheck source=../../ci/apple-linux/inputs.lock
 source "$root/ci/apple-linux/inputs.lock"
-dest=${1:?usage: fetch-apple-inputs.sh DEST [sdk|macos-sdk] [toolchain] [simulator-resources]}
+dest=${1:?usage: fetch-apple-inputs.sh DEST [sdk] [toolchain] [simulator-resources]}
 shift
 want_sdk=false
 want_toolchain=false
-want_macos_only=false
 want_resources=false
 for part in "${@:-sdk}"; do
   case "$part" in
     sdk) want_sdk=true ;;
     toolchain) want_sdk=true want_toolchain=true ;;
-    macos-sdk) want_sdk=true want_macos_only=true ;;
     simulator-resources) want_resources=true ;;
     *) echo "Unknown part $part" >&2; exit 2 ;;
   esac
@@ -90,27 +84,6 @@ if $want_sdk; then
   printf '%s  %s\n' "$APPLE_INPUTS_SDK_SHA256" "$work/xcode-sdk-input.tar.zst" | sha256sum -c - >/dev/null
   mv "$work/xcode-sdk-input.tar.zst" "$dest/xcode-sdk-input.tar.zst"
   archive="$dest/xcode-sdk-input.tar.zst"
-  if $want_macos_only; then
-    # Workaround for https://github.com/ios-linux/darwinkit/issues/3 (see header).
-    # The harvest stores headers shared between SDKs as hard links into iPhoneOS.sdk, so
-    # extract every platform's SDKs (link targets included) and repack only MacOSX.
-    platforms=Contents/Developer/Platforms
-    sdks=$platforms/MacOSX.platform/Developer/SDKs
-    mkdir "$work/macos"
-    tar --warning=no-unknown-keyword --zstd -xf "$archive" -C "$work/macos" "$platforms"
-    rm -f "$archive"
-    find "$work/macos/$sdks" -mindepth 1 -maxdepth 1 -name 'MacOSX*.sdk' ! -type l -print -quit | grep -q .
-    # --mode=u+w: darwinkit rewrites .tbd stubs in place (https://github.com/ios-linux/darwinkit/issues/6).
-    tar -C "$work/macos/$sdks" --mode=u+w -cf - . | zstd -T0 -3 -q -o "$dest/macosx-sdk.tar.zst"
-    rm -rf "$work/macos"
-    archive="$dest/macosx-sdk.tar.zst"
-  else
-    # Xcode's SDK files are read-only, and darwinkit's setup-apple-sdk rewrites .tbd stubs in place
-    # after xtool copies them (https://github.com/ios-linux/darwinkit/issues/6). Add u+w as a stream.
-    zstd -dc -q "$archive" | python3 -I "$root/scripts/apple-linux/tar-user-writable.py" |
-      zstd -T0 -3 -q -o "$archive.writable"
-    mv -f -- "$archive.writable" "$archive"
-  fi
   [[ -n ${GITHUB_ENV:-} ]] && echo "APPLE_XCODE_SDK_ARCHIVE=$archive" >> "$GITHUB_ENV"
   if $want_toolchain; then
     toolchain=Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr

@@ -5,9 +5,9 @@
 #
 # swap=GIB     add a disk-backed swap file (memory hygiene for Kotlin/Native links)
 # llvm         clang/lld/llvm 20 from the Ubuntu archive plus native-tool prerequisites
-# swift        Swift 6.4.3 (SHA-256 + release-key verified) for actool and xtool sdk install
+# swift        Swift 6.4.3 (SHA-256 + release-key verified) for the actool build
 # x86sim-host  /mnt/x86sim, Mesa Vulkan and unprivileged user namespaces for x86sim
-# free-disk    remove large unused runner toolchains
+# free-disk    remove large unused runner toolchains (keeps the image's Swift for xtool sdk install)
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # shellcheck source=../../ci/apple-linux/tools.lock
@@ -22,7 +22,7 @@ for step in "$@"; do
   case "$step" in
     free-disk)
       sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android \
-        /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift
+        /opt/hostedtoolcache/CodeQL /usr/local/share/powershell
       sudo apt-get clean
       df -h / /mnt | sed 's/^/disk: /'
       ;;

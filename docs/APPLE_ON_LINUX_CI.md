@@ -14,11 +14,11 @@ the Kotlin Multiplatform integration. Every pin lives in
 
 | Component | Pin | Role |
 |---|---|---|
-| darwinkit actions | `ios-linux/darwinkit@fb013933` (v1.0.0): `actions/setup-toolchain`, `actions/setup-apple-sdk`, `actions/package-macos` | Toolchain install, SDK provisioning (`sdk_mode: xcode-archive`), UDIF `.dmg` packaging |
-| darwinkit AppImage | `darwinkit-1.0.0-x86_64.AppImage`, SHA-256 `6fc6c09b…6131` | One engine: `xtool` (shim running `AppRun xtool`, `LD_LIBRARY_PATH` untouched) and `x86sim` (iOS 27.2 runtime `24B8117`) |
-| `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `fb013933` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
-| crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `fb013933` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
-| `actool` | darwinkit `engine/tools/dev/actool` at `fb013933`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
+| darwinkit actions | `ios-linux/darwinkit@0ec46852` (v1.0.2): `actions/setup-toolchain`, `actions/setup-apple-sdk`, `actions/package-macos` | Toolchain install, SDK provisioning (`sdk_mode: xcode-archive`), UDIF `.dmg` packaging |
+| darwinkit AppImage | `darwinkit-1.0.2-x86_64.AppImage`, SHA-256 `822af60b…3c02` | One engine: `xtool` (shim running `AppRun xtool`, `LD_LIBRARY_PATH` untouched) and `x86sim` (iOS 27.2 runtime `24B8117`) |
+| `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `0ec46852` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
+| crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `0ec46852` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
+| `actool` | darwinkit `engine/tools/dev/actool` at `0ec46852`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
 | `ui-test-actions` | `v5.4.3` (`dd95dbc3`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone, including the pasteboard and secure fields |
 | `rcodesign` | `0.29.0` | Mach-O/`.app`/`.ipa` signing and Apple notarization on Linux |
 | LLVM | Ubuntu `clang-20`/`lld-20`/`llvm-20` | Darwin-targeting C/ObjC compiler and `ld64.lld` for Kotlin/Native |
@@ -48,19 +48,14 @@ Two related settings:
 
 The composite carries no workarounds for the old split repositories: no `LD_LIBRARY_PATH` or
 `libnghttp2` wrappers, no x86sim boot-spike swap, no `plutil` wrappers, no DemoApp crash
-filters and no SDK name/version fallbacks. Three darwinkit workarounds remain, each linked to its issue:
+filters and no SDK name/version fallbacks. darwinkit v1.0.2 fixes the provisioning gaps found during
+this migration, so no workaround for them remains:
 
-* Desktop jobs without xtool repack only `MacOSX<ver>.sdk`, because `setup-apple-sdk`'s direct-layout
-  search stops one directory short ([ios-linux/darwinkit#3](https://github.com/ios-linux/darwinkit/issues/3)).
-  The repack extracts every platform first, because the archive stores shared headers as hard links.
-* `setup-apple-sdk` reads `xtool/swift-sdks/darwin.xtoolsdk`, but darwinkit's xtool installs
-  `swiftpm/swift-sdks/darwin.artifactbundle`. The composite links the first path to the second before
-  provisioning ([ios-linux/darwinkit#5](https://github.com/ios-linux/darwinkit/issues/5)). `xtool sdk install`
-  also needs `swiftc`, so every Kotlin/Native target job installs the pinned Swift 6.4.3.
-* Xcode's SDK files are read-only, and `setup-apple-sdk` rewrites `.tbd` stubs in place. Before
-  provisioning, `fetch-apple-inputs.sh` streams the verified archive through
-  [`tar-user-writable.py`](../scripts/apple-linux/tar-user-writable.py), which adds `u+w` to every member
-  ([ios-linux/darwinkit#6](https://github.com/ios-linux/darwinkit/issues/6)).
+* SDK search depth ([ios-linux/darwinkit#3](https://github.com/ios-linux/darwinkit/issues/3))
+* the xtool SDK bundle path and `swiftc` lookup ([#5](https://github.com/ios-linux/darwinkit/issues/5))
+* read-only `.tbd` stubs ([#6](https://github.com/ios-linux/darwinkit/issues/6))
+
+Every job passes the verified, unmodified archive to `setup-apple-sdk`.
 
 ## Private Apple inputs (Xcode 27.2, build 27B52)
 

@@ -42,9 +42,9 @@ runs:
       run: |
         set -euo pipefail
         steps=(free-disk "swap=$SWAP_GIB" llvm)
-        # Swift: actool needs it, and so does `xtool sdk install` (swiftc on PATH) for any Kotlin
-        # target. free-disk removes the image's /usr/share/swift, so use the pinned, verified one.
-        if [[ -n $TARGETS || $APP == true || $SIMULATOR == true ]]; then steps+=(swift); fi
+        # The pinned Swift builds actool. Other jobs' `xtool sdk install` uses the image's Swift,
+        # which darwinkit's setup-apple-sdk finds when none is on PATH.
+        if [[ $APP == true || $SIMULATOR == true ]]; then steps+=(swift); fi
         if [[ $SIMULATOR == true ]]; then steps+=(x86sim-host); fi
         bash scripts/apple-linux/setup-runner.sh "${steps[@]}"
         {
@@ -54,11 +54,6 @@ runs:
           echo "XDG_CONFIG_HOME=$RUNNER_TEMP/apple-linux/config"
         } >> "$GITHUB_ENV"
         mkdir -p "$RUNNER_TEMP/apple-linux/config" "$RUNNER_TEMP/apple-linux/bin"
-        # Workaround for https://github.com/ios-linux/darwinkit/issues/5: setup-apple-sdk reads
-        # xtool/swift-sdks/darwin.xtoolsdk, but darwinkit's xtool installs the SwiftPM bundle path.
-        mkdir -p "$RUNNER_TEMP/apple-linux/config/xtool/swift-sdks"
-        ln -sfn ../../swiftpm/swift-sdks/darwin.artifactbundle \
-          "$RUNNER_TEMP/apple-linux/config/xtool/swift-sdks/darwin.xtoolsdk"
         ios_min=$(python3 -I - iosApp/iosApp.xcodeproj/project.pbxproj <<'PY'
         import re, sys
         floors = set(re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);", open(sys.argv[1]).read()))
@@ -77,16 +72,16 @@ runs:
           fi
         } >> "$GITHUB_OUTPUT"
     - name: Install darwinkit (xtool and x86sim from one pinned AppImage)
-      uses: ios-linux/darwinkit/actions/setup-toolchain@fb0139331ddc445354c83acf3c77540c8d7c6fa7 # v1.0.0
+      uses: ios-linux/darwinkit/actions/setup-toolchain@0ec46852677a5ac97bcea29424cc52d1e6654cc5 # v1.0.2
       with:
         install_xtool: ${{ steps.runner.outputs.xtool }}
         # darwinkit's xtool compiles storyboards with `x86sim tool ibtool`, so app builds need x86sim too.
         install_x86sim: ${{ (inputs.app == 'true' || inputs.simulator == 'true') && 'true' || 'false' }}
         install_rcodesign: 'false'
         install_packaging_tools: 'false'
-        darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/v1.0.0
-        darwinkit_appimage_name: darwinkit-1.0.0-x86_64.AppImage
-        darwinkit_sha256: 6fc6c09bea136e83e173c6b023022d83d59daad218a48d52130853ddb22e6131
+        darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/v1.0.2
+        darwinkit_appimage_name: darwinkit-1.0.2-x86_64.AppImage
+        darwinkit_sha256: 822af60b1feae23c4eef6790b6ab3fb21340e7d84bc36cb6eb88c4fd447c3c02
     - name: Install pinned age and oras
       shell: bash
       run: bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" age oras
@@ -103,16 +98,12 @@ runs:
         TARGETS: ${{ inputs.targets }}
       run: |
         set -euo pipefail
-        if [[ -n $TARGETS ]]; then
-          parts=(sdk toolchain)
-        else
-          # Without xtool, repack only MacOSX<ver>.sdk (https://github.com/ios-linux/darwinkit/issues/3).
-          parts=(macos-sdk)
-        fi
+        parts=(sdk)
+        if [[ -n $TARGETS ]]; then parts+=(toolchain); fi
         if [[ $SIMULATOR == true ]]; then parts+=(simulator-resources); fi
         bash scripts/apple-linux/fetch-apple-inputs.sh "$RUNNER_TEMP/apple-inputs" "${parts[@]}"
     - name: Provision the Apple SDKs (darwinkit setup-apple-sdk, xcode-archive)
-      uses: ios-linux/darwinkit/actions/setup-apple-sdk@fb0139331ddc445354c83acf3c77540c8d7c6fa7 # v1.0.0
+      uses: ios-linux/darwinkit/actions/setup-apple-sdk@0ec46852677a5ac97bcea29424cc52d1e6654cc5 # v1.0.2
       with:
         platform: ${{ steps.runner.outputs.platform }}
         sdk_mode: xcode-archive
