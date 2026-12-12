@@ -1026,7 +1026,13 @@ def exercise(client, evidence, screenshots, diag=None):
     if len(words) != 8 or not all(words):
         raise AssertionError("Unexpected generated passphrase format")
     ui.cmd("clipboard.set", text="")
-    ui.click("ui_open_password_health")
+    # The control sits below the generator options; a tap that lands while the scroll into view
+    # is still settling leaves the generator open, so confirm the navigation and tap again.
+    for _ in range(3):
+        ui.click("ui_open_password_health")
+        if ui.optional("health_tab_weak", role="tab", enabled=True):
+            break
+        ui.diag.append("retry=ui_open_password_health reason=no_navigation")
     ui.click("health_tab_weak", role="tab")
     for fixture in health_titles:
         ui.wait(fixture, literal=True, unique=False)
