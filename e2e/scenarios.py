@@ -220,6 +220,22 @@ class UI:
             for part in line.split(",")
             if part.strip() in reverse_labels
         })
+        english_keys = []
+        if self.language != "en":
+            english = {v: k for k, v in labels("en").items() if v}
+            english_keys = sorted({
+                english[part.strip()]
+                for n in self.last_nodes
+                for raw in (n.get("name"), n.get("label"), n.get("text"))
+                if isinstance(raw, str)
+                for line in raw.splitlines()
+                for part in line.split(",")
+                if part.strip() in english
+            })
+            labelled = sum(1 for n in self.last_nodes if (n.get("name") or n.get("label") or n.get("text")))
+            arabic = sum(1 for n in self.last_nodes
+                         if any("\u0600" <= c <= "\u06ff" for c in str(n.get("name") or n.get("label") or n.get("text") or "")))
+            self.diag.append(f"language={self.language} labelled={labelled} arabic_script={arabic} english_keys={english_keys[:10]}")
         self.diag.append(
             f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
             f"match={match_state} roles={dict(roles.most_common(8))} "
@@ -1077,6 +1093,17 @@ def exercise(client, evidence, screenshots, diag=None):
     capture("settings-dark")
     before = ui.wait("ui_go_back", "button")["bounds"]["x"]
     ui.click("ui_language_arabic", role="radio")
+    # A radio tap on x86sim can be swallowed while the sheet settles; if the screen is still
+    # English, select Arabic again before measuring the mirrored back control.
+    for _ in range(2):
+        ui.language = "ar"
+        if ui.optional("ui_go_back", role="button"):
+            break
+        ui.language = "en"
+        if not ui.optional("ui_language_arabic", role="radio", enabled=True, timeout=4):
+            break
+        ui.diag.append("retry=ui_language_arabic reason=still_english")
+        ui.click("ui_language_arabic", role="radio")
     ui.language = "ar"
     after = ui.wait("ui_go_back", "button")["bounds"]["x"]
     if after <= before:
