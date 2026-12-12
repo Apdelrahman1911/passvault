@@ -42,7 +42,9 @@ runs:
       run: |
         set -euo pipefail
         steps=(free-disk "swap=$SWAP_GIB" llvm)
-        if [[ $APP == true || $SIMULATOR == true ]]; then steps+=(swift); fi
+        # Swift: actool needs it, and so does `xtool sdk install` (swiftc on PATH) for any Kotlin
+        # target. free-disk removes the image's /usr/share/swift, so use the pinned, verified one.
+        if [[ -n $TARGETS || $APP == true || $SIMULATOR == true ]]; then steps+=(swift); fi
         if [[ $SIMULATOR == true ]]; then steps+=(x86sim-host); fi
         bash scripts/apple-linux/setup-runner.sh "${steps[@]}"
         {
@@ -52,6 +54,11 @@ runs:
           echo "XDG_CONFIG_HOME=$RUNNER_TEMP/apple-linux/config"
         } >> "$GITHUB_ENV"
         mkdir -p "$RUNNER_TEMP/apple-linux/config" "$RUNNER_TEMP/apple-linux/bin"
+        # Workaround for https://github.com/ios-linux/darwinkit/issues/5: setup-apple-sdk reads
+        # xtool/swift-sdks/darwin.xtoolsdk, but darwinkit's xtool installs the SwiftPM bundle path.
+        mkdir -p "$RUNNER_TEMP/apple-linux/config/xtool/swift-sdks"
+        ln -sfn ../../swiftpm/swift-sdks/darwin.artifactbundle \
+          "$RUNNER_TEMP/apple-linux/config/xtool/swift-sdks/darwin.xtoolsdk"
         ios_min=$(python3 -I - iosApp/iosApp.xcodeproj/project.pbxproj <<'PY'
         import re, sys
         floors = set(re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);", open(sys.argv[1]).read()))

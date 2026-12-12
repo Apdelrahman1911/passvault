@@ -92,12 +92,15 @@ if $want_sdk; then
   archive="$dest/xcode-sdk-input.tar.zst"
   if $want_macos_only; then
     # Workaround for https://github.com/ios-linux/darwinkit/issues/3 (see header).
-    sdks=Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs
+    # The harvest stores headers shared between SDKs as hard links into iPhoneOS.sdk, so
+    # extract every platform's SDKs (link targets included) and repack only MacOSX.
+    platforms=Contents/Developer/Platforms
+    sdks=$platforms/MacOSX.platform/Developer/SDKs
     mkdir "$work/macos"
-    tar --warning=no-unknown-keyword --zstd -xf "$archive" -C "$work/macos" --strip-components=6 "$sdks"
+    tar --warning=no-unknown-keyword --zstd -xf "$archive" -C "$work/macos" "$platforms"
     rm -f "$archive"
-    find "$work/macos" -mindepth 1 -maxdepth 1 -name 'MacOSX*.sdk' ! -type l -print -quit | grep -q .
-    tar -C "$work/macos" -cf - . | zstd -T0 -3 -q -o "$dest/macosx-sdk.tar.zst"
+    find "$work/macos/$sdks" -mindepth 1 -maxdepth 1 -name 'MacOSX*.sdk' ! -type l -print -quit | grep -q .
+    tar -C "$work/macos/$sdks" -cf - . | zstd -T0 -3 -q -o "$dest/macosx-sdk.tar.zst"
     rm -rf "$work/macos"
     archive="$dest/macosx-sdk.tar.zst"
   fi

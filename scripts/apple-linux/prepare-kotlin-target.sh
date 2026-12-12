@@ -26,7 +26,7 @@ mkdir -p "$APPLE_LINUX_ROOT"
 bundle=""
 for candidate in "$XDG_CONFIG_HOME/xtool/swift-sdks/darwin.xtoolsdk" \
     "$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"; do
-  if [[ -f "$candidate/swift-sdk.json" ]]; then bundle=$candidate; break; fi
+  if [[ -f "$candidate/swift-sdk.json" ]]; then bundle=$(realpath -e "$candidate"); break; fi
 done
 [[ -n $bundle ]] || { echo "No xtool darwin Swift SDK under $XDG_CONFIG_HOME (run darwinkit setup-apple-sdk first)" >&2; exit 1; }
 export LD64_LLD
