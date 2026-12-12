@@ -229,7 +229,8 @@ def main(script):
         raise RuntimeError("Insufficient hosted disk headroom before startup")
     heap_mib, batch_timeout_seconds = ci_resource_limits(os.environ)
     # The explicit Linux release-link profile runs with a disk swap file sized for the Kotlin/Native
-    # link spike, so its floor counts free swap; physical RAM keeps a hard 5% floor for the runner.
+    # link spike, so its floor counts free swap: the kernel only starts swapping near its own
+    # watermarks, and running out of RAM plus swap is what would take the runner down.
     swap_backed = os.environ.get("PASSVAULT_CI_IOS_RELEASE_LINK") == "true"
     roots = generated_roots(repo)
     if any(p.exists() for p in roots):
@@ -282,7 +283,7 @@ def main(script):
             if swap_backed:
                 result["minimum_available_ram_and_swap_fraction"] = min(
                     result.get("minimum_available_ram_and_swap_fraction", available), available)
-            if available < 0.20 or ram < 0.05:
+            if available < 0.20:
                 raise RuntimeError("Hosted RAM floor reached; stop owned work")
             if free < 3 * 1024 ** 3:
                 raise RuntimeError("Hosted disk floor reached; stop owned work")
