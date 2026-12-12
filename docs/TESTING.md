@@ -98,12 +98,14 @@ The current Room schema is v7. For candidate verification, cover each supported 
 against the exported v7 schema, query-plan expectations, data preservation and injected-failure rollback.
 The 2026-09-03 v1–v5 test results are recorded in the [audit ledger](PRODUCTION_READINESS_AUDIT.md#verification-command-log).
 
-The native UI workflow pins `ui-test-actions` to `v5.4.1` (`fe84ef4268aaa4ed4c915bd8e0c0cfef1002964c`).
+The native UI workflow pins `ui-test-actions` to `v5.4.3` (`dd95dbc3753afdef667c9d6ca12ef0b45ba66c88`).
 It runs four rows: Android, iOS, Windows and Linux. No row uses a macOS runner. Android installs an APK on a
-disposable emulator. iOS builds the arm64 Simulator app with xtool on `ubuntu-24.04` and installs it on an
+disposable emulator. iOS builds the arm64 Simulator app with darwinkit's xtool on `ubuntu-24.04` and installs it on an
 iPhone 17 Pro (iOS 27.2) in x86sim. The session uses the `ios-backend: x86sim` driver. Desktop launches the
-packaged release app image. The ui-test-actions x86sim backend has no pasteboard commands and refuses secure-field
-entry. For those two steps the harness calls the same device's x86sim CLI (`e2e/x86sim.py`). The workflow validates
+packaged release app image. Since v5.4.3 the ui-test-actions x86sim backend handles
+the pasteboard and secure-field entry itself
+([ui-test-actions#130](https://github.com/ui-test-actions/ui-test-actions/issues/130)). darwinkit's
+`collect-x86sim-crashes.sh` fails the row on any PassVault crash report from the session. The workflow validates
 the client's outcome and saves per-row JUnit and sanitized UI evidence. PRs run smoke mode, scheduled runs use full
 mode, and manual dispatch can select the mode and platform. Native macOS Desktop UI automation has no Linux
 equivalent. macOS Desktop packages are checked structurally ([Apple on Linux CI](APPLE_ON_LINUX_CI.md)).

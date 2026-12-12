@@ -21,6 +21,13 @@ Android has no product flavors: Debug uses `com.passvault.android.debug`, while 
 use `com.passvault.android`. The Xcode `PassVault` scheme similarly runs Debug as `com.passvault.ios.debug` and
 archives Release as `com.passvault.ios` for TestFlight/App Store.
 
+Apple CI/CD runs only on GitHub-hosted `ubuntu-24.04`. iOS, macOS and the x86sim simulator come from the pinned
+[`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit) monorepo, and native UI tests use `ui-test-actions`
+(see `docs/APPLE_ON_LINUX_CI.md`). Never add `macos-*` runners to PassVault workflows. Never download Apple SDKs,
+link Kotlin/Native Apple binaries or boot x86sim on a developer or agent machine. File Darwin SDK, build, packaging,
+signing and simulator problems at `ios-linux/darwinkit/issues`, UI automation problems at
+`ui-test-actions/ui-test-actions/issues`, and never at third-party upstreams.
+
 ## Coding Style & Naming Conventions
 
 Follow `.editorconfig`: four-space indentation for Kotlin/KTS, LF endings, trailing whitespace removal, and a 120-character limit (100 in UI code). Trailing commas are encouraged. Use `PascalCase` for types and composables, `camelCase` for functions and properties, and lowercase package names. Run Detekt before submitting; do not edit generated files under `build/`.

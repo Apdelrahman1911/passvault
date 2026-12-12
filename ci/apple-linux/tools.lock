@@ -12,36 +12,37 @@ ORAS_VERSION=1.4.0
 ORAS_LINUX_AMD64_SHA256=d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
 ORAS_DARWIN_ARM64_SHA256=0a7f499bb28793a97bd0939de8654607e753ff6082fd72697a700868b9cdab53
 
-# ios-linux/ios-on-linux qualified public releases (README "Public Zero-Auth Toolchain Releases")
-IOS_ON_LINUX_COMMIT=bf589e022a304c62ffaff4effac2a841eefa084c
-XTOOL_RELEASE_TAG=xtool-280c93a8c
-XTOOL_APPIMAGE=xtool-x86_64.AppImage
-XTOOL_SHA256=1284b002e34b00788b5929f49d836d69dc8c92c39ff02deb9bc387f78a15c7c2
-X86SIM_RELEASE_TAG=v0.11.0-wave-l.3
-X86SIM_APPIMAGE=x86sim-0.11.0-279-g1938d6aa-x86_64.AppImage
-X86SIM_SHA256=f367ba354f276716f21f2559b3674176104b773133eda95317026f0c9803e46b
+# ios-linux/darwinkit (unified successor of the split ios-linux repositories). The composite
+# actions in .github/ are pinned to DARWINKIT_COMMIT; the one AppImage (x86Sim engine + xtool)
+# is installed by darwinkit's actions/setup-toolchain with this release and SHA-256
+# (docs/CURRENT_STATE_MANIFEST.md at DARWINKIT_COMMIT).
+DARWINKIT_REPOSITORY=ios-linux/darwinkit
+DARWINKIT_COMMIT=fb0139331ddc445354c83acf3c77540c8d7c6fa7
+DARWINKIT_RELEASE_TAG=v1.0.0
+DARWINKIT_APPIMAGE=darwinkit-1.0.0-x86_64.AppImage
+DARWINKIT_SHA256=6fc6c09bea136e83e173c6b023022d83d59daad218a48d52130853ddb22e6131
 X86SIM_IOS_RUNTIME=24B8117
+# skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh at DARWINKIT_COMMIT
+DARWINKIT_CRASH_COLLECTOR_SHA256=417826d756612e246c5c1e2477d7eed5979a57b2404cd70c347037ba42bcecbc
 
 # rcodesign (Mach-O/.app/.ipa signing and notarization on Linux)
 RCODESIGN_VERSION=0.29.0
 RCODESIGN_LINUX_AMD64_SHA256=dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
 
-# kotlin-linux-apple overlay (ios-linux/ios-linux-qualification integrations/kotlin-linux-apple)
-KOTLIN_LINUX_APPLE_REPOSITORY=ios-linux/ios-linux-qualification
-KOTLIN_LINUX_APPLE_COMMIT=b4708e034408ce8e4909f09e1df6590d632bc148
+# kotlin-linux-apple overlay: DARWINKIT_REPOSITORY integrations/kotlin-linux-apple at
+# DARWINKIT_COMMIT (file manifest ci/apple-linux/kotlin-linux-apple.sha256).
 
 # Qualified Apple inputs
 XCODE_VERSION=27.2
 XCODE_BUILD=27B52
 APPLE_SDK_VERSION=27.2
 
-# Swift 6.4.3 for ubuntu-24.04 (builds the x86sim actool used by xtool's asset catalogs).
+# Swift 6.4.3 for ubuntu-24.04 (builds darwinkit's actool used by xtool's asset catalogs).
 # Verified by SHA-256 and by the Swift 6.x release key (ci/apple-linux/swift-6-release-key.asc).
 SWIFT_VERSION=6.4.3
 SWIFT_UBUNTU2404_SHA256=9456e95bcbf73849dde44c90e94c6e4f747f72b35f70891eb7ea8562a2aea202
 SWIFT_RELEASE_KEY_FINGERPRINT=52BB7E3DE28A71BE22EC05FFEF80A866B47A981F
-# ios-linux/x86sim source for tools/dev/actool (qualified with xtool-280c93a8c).
-X86SIM_SOURCE_COMMIT=e11e03e41dfecf069e951119f25bdf472d0e645f
+# actool source: DARWINKIT_REPOSITORY engine/tools/dev/actool at DARWINKIT_COMMIT.
 
 # Eclipse Temurin 17 (cross-jlink of the macOS desktop runtime on Linux; jlink and the
 # macOS jmods must be the same JDK build).

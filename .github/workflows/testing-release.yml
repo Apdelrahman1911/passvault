@@ -384,7 +384,7 @@ jobs:
   desktop-macos:
     # Linux-assembled unsigned macOS candidate (docs/APPLE_ON_LINUX_CI.md): cross-built
     # biometric bridge, cross-jlinked Temurin runtime, rcodesign ad-hoc Hardened Runtime
-    # signature and the pinned ios-on-linux UDIF packager, on ubuntu-24.04.
+    # signature and the pinned ios-linux/darwinkit UDIF packager, on ubuntu-24.04.
     needs: prepare
     strategy:
       fail-fast: false
@@ -421,8 +421,8 @@ jobs:
           bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools"
           rcodesign temurin-linux
           ${{ matrix.architecture == 'arm64' && 'temurin-mac-aarch64' || 'temurin-mac-x64' }}
-      - name: Install the pinned ios-on-linux macOS packaging tools
-        uses: ios-linux/ios-on-linux/actions/setup-toolchain@bf589e022a304c62ffaff4effac2a841eefa084c
+      - name: Install darwinkit's pinned macOS packaging tools
+        uses: ios-linux/darwinkit/actions/setup-toolchain@fb0139331ddc445354c83acf3c77540c8d7c6fa7 # v1.0.0
         with:
           install_xtool: 'false'
           install_rcodesign: 'false'
@@ -437,7 +437,7 @@ jobs:
           macos-${{ matrix.architecture }} "$PRIVATE_RUNTIME"
           -Ppassvault.versionName=${{ needs.prepare.outputs.version }}
       - name: Package the candidate UDIF disk image
-        uses: ios-linux/ios-on-linux/actions/package-macos@bf589e022a304c62ffaff4effac2a841eefa084c
+        uses: ios-linux/darwinkit/actions/package-macos@fb0139331ddc445354c83acf3c77540c8d7c6fa7 # v1.0.0
         with:
           app_name: PassVault
           bundle_id: com.passvault.desktop

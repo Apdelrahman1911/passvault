@@ -4,7 +4,7 @@
 # signature to every nested Mach-O, with the production entitlements on the launcher and the
 # JIT-only runtime entitlements on the Java runtime, and embeds the validated Developer ID
 # provisioning profile. The candidate is never rebuilt. The workflow then writes the UDIF
-# disk image with the pinned ios-on-linux packager and notarizes it
+# disk image with the pinned ios-linux/darwinkit packager and notarizes it
 # (scripts/notarize-macos-artifact.sh).
 
 set -euo pipefail

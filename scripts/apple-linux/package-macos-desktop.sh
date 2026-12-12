@@ -3,7 +3,7 @@
 #
 #   scripts/apple-linux/package-macos-desktop.sh macos-arm64|macos-x64 OUT_DIR [GRADLE_ARG...]
 #
-# Requires APPLE_XCODE_APP and LLVM_HOME (.github/actions/apple-linux-setup), rcodesign on
+# Requires MACOSX_SDKROOT and LLVM_HOME (.github/actions/apple-linux-setup), rcodesign on
 # PATH and the pinned Temurin JDKs in APPLE_TOOLS (scripts/apple-linux/install-tools.sh).
 # The image is the unsigned candidate: ad-hoc signed with the hardened-runtime flag. Release
 # signing re-signs the promoted image (scripts/package-promoted-macos-app.sh).

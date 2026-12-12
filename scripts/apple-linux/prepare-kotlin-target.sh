@@ -3,9 +3,10 @@
 #
 #   scripts/apple-linux/prepare-kotlin-target.sh ios_simulator_arm64|ios_arm64
 #
-# Requires: APPLE_XCODE_APP (fetch-apple-inputs.sh), KOTLIN_LINUX_APPLE
-# (fetch-kotlin-linux-apple.sh), xtool on PATH, LLVM 20 at LLVM_HOME, APPLE_LINUX_ROOT
-# (job-private work root). Writes "$APPLE_LINUX_ROOT/env-<target>.sh" for later steps.
+# Requires: the darwin Swift SDK that ios-linux/darwinkit's actions/setup-apple-sdk installed
+# with xtool under XDG_CONFIG_HOME, APPLE_XCODE_TOOLCHAIN_USR (fetch-apple-inputs.sh
+# toolchain), KOTLIN_LINUX_APPLE (fetch-kotlin-linux-apple.sh), LLVM 20 at LLVM_HOME and
+# APPLE_LINUX_ROOT (job-private work root). Writes "$APPLE_LINUX_ROOT/env-<target>.sh".
 # The kotlin-linux-apple overlay enables exactly one Apple target per Gradle invocation;
 # each target gets its own XTOOL_WORK and SDKROOT.
 set -euo pipefail
@@ -18,21 +19,22 @@ case "$target" in
   ios_arm64) triple=arm64-apple-ios ;;
   *) echo "Unsupported target $target (iosX64 is not declared by PassVault)" >&2; exit 2 ;;
 esac
-: "${APPLE_XCODE_APP:?}" "${KOTLIN_LINUX_APPLE:?}" "${APPLE_LINUX_ROOT:?}"
+: "${APPLE_XCODE_TOOLCHAIN_USR:?}" "${KOTLIN_LINUX_APPLE:?}" "${APPLE_LINUX_ROOT:?}" "${XDG_CONFIG_HOME:?}"
 export LLVM_HOME=${LLVM_HOME:-/usr/lib/llvm-20}
 mkdir -p "$APPLE_LINUX_ROOT"
-export XDG_CONFIG_HOME="$APPLE_LINUX_ROOT/config"
-bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
-if [[ ! -f "$bundle/swift-sdk.json" ]]; then
-  mkdir -p "$XDG_CONFIG_HOME"
-  xtool sdk install --slim "$APPLE_XCODE_APP"
-fi
-export LD64_LLD="$bundle/toolset/bin/orig/ld64.lld"
-test -x "$LD64_LLD"
+# xtool's darwin Swift SDK, installed by darwinkit's setup-apple-sdk (xtool sdk install --slim).
+bundle=""
+for candidate in "$XDG_CONFIG_HOME/xtool/swift-sdks/darwin.xtoolsdk" \
+    "$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"; do
+  if [[ -f "$candidate/swift-sdk.json" ]]; then bundle=$candidate; break; fi
+done
+[[ -n $bundle ]] || { echo "No xtool darwin Swift SDK under $XDG_CONFIG_HOME (run darwinkit setup-apple-sdk first)" >&2; exit 1; }
+export LD64_LLD
+LD64_LLD=$(find "$bundle" -path '*/bin/orig/ld64.lld' -type f -perm -u+x -print -quit)
+[[ -n $LD64_LLD ]] || { echo "xtool's ld64.lld is missing from $bundle" >&2; exit 1; }
 export APPLE_TOOLCHAIN="$APPLE_LINUX_ROOT/toolchain"
 if [[ ! -d "$APPLE_TOOLCHAIN" ]]; then
-  bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" \
-    "$APPLE_XCODE_APP/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr"
+  bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$APPLE_XCODE_TOOLCHAIN_USR"
 fi
 sdk=$(jq -er --arg triple "$triple" '.targetTriples[$triple].sdkRootPath' "$bundle/swift-sdk.json")
 export SDKROOT

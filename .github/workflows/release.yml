@@ -876,8 +876,8 @@ jobs:
       - name: Install pinned rcodesign
         run: bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" rcodesign
 
-      - name: Install the pinned ios-on-linux macOS packaging tools
-        uses: ios-linux/ios-on-linux/actions/setup-toolchain@bf589e022a304c62ffaff4effac2a841eefa084c
+      - name: Install darwinkit's pinned macOS packaging tools
+        uses: ios-linux/darwinkit/actions/setup-toolchain@fb0139331ddc445354c83acf3c77540c8d7c6fa7 # v1.0.0
         with:
           install_xtool: 'false'
           install_rcodesign: 'false'
@@ -1052,7 +1052,7 @@ jobs:
             "${{ needs.prepare.outputs.version }}"
 
       - name: Package the signed app into a UDIF disk image
-        uses: ios-linux/ios-on-linux/actions/package-macos@bf589e022a304c62ffaff4effac2a841eefa084c
+        uses: ios-linux/darwinkit/actions/package-macos@fb0139331ddc445354c83acf3c77540c8d7c6fa7 # v1.0.0
         with:
           app_name: PassVault
           bundle_id: com.passvault.desktop

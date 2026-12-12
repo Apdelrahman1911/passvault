@@ -93,7 +93,7 @@ platform storage and can coexist with an installed Store/TestFlight/Play build.
 ./gradlew :app-desktop:compileKotlinDesktop
 ./gradlew :app-desktop:run
 
-# iOS simulator framework compile (requires macOS/Xcode)
+# iOS simulator framework compile (macOS/Xcode locally; CI cross-compiles on Linux with ios-linux/darwinkit)
 ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
 
 # Static analysis and dependency checksum policy

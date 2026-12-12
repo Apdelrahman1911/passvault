@@ -6,7 +6,8 @@
 # Mirrors app-desktop/native/biometric-bridge/CMakeLists.txt (APPLE branch): ObjC++ with ARC,
 # hidden visibility, stack protector, -Wall -Wextra -Werror, dead_strip, @loader_path install
 # name and the Foundation, LocalAuthentication and Security frameworks. It compiles with
-# clang-20 against the harvested MacOSX SDK ($APPLE_XCODE_APP) and links with ld64.lld.
+# clang-20 against the harvested MacOSX SDK (MACOSX_SDKROOT, exported by ios-linux/darwinkit's
+# actions/setup-apple-sdk) and links with ld64.lld.
 set -euo pipefail
 
 target=${1:?target}
@@ -16,10 +17,9 @@ case "$target" in
   macos-x64) triple=x86_64-apple-macos11.0 ;;
   *) echo "unsupported target: $target" >&2; exit 2 ;;
 esac
-: "${APPLE_XCODE_APP:?run fetch-apple-inputs.sh first}"
+: "${MACOSX_SDKROOT:?run .github/actions/apple-linux-setup (darwinkit setup-apple-sdk) first}"
 llvm=${LLVM_HOME:-/usr/lib/llvm-20}
-sdk=$(find "$APPLE_XCODE_APP/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs" \
-  -mindepth 1 -maxdepth 1 -name 'MacOSX*.sdk' ! -type l -print -quit)
+sdk=$(realpath -e "$MACOSX_SDKROOT")
 test -d "$sdk/System/Library/Frameworks/LocalAuthentication.framework"
 source_dir=$(cd "$(dirname "$0")/../../app-desktop/native/biometric-bridge" && pwd)
 mkdir -p "$(dirname "$out")"

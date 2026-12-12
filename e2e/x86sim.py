@@ -1,11 +1,8 @@
 """Harness-side x86sim calls for the UI / ios row (iOS Simulator in x86sim on ubuntu-24.04).
 
-ui-test-actions drives the app through its x86sim backend. That backend (v5.4.1) has no
-pasteboard commands and, by design, refuses to type into secure fields. The harness fills
-those two gaps on the same preselected device with the x86sim CLI the session uses:
-`pbcopy`/`pbpaste` for the clipboard checks and `type --clear` into the native first
-responder that the session focused. Values are synthetic CI data. They are never logged.
-Tracked upstream: https://github.com/ui-test-actions/ui-test-actions/issues/130
+ui-test-actions drives the app through its x86sim backend, including the pasteboard and
+secure-field entry since v5.4.3 (ui-test-actions#130). The harness only installs, launches
+and checks the foreground app on the preselected device before the session starts.
 """
 import json
 import os
@@ -25,22 +22,6 @@ def _cli(*args, stdin=None, timeout=60):
         # Arguments can hold synthetic secrets: report the operation only.
         raise X86SimError(f"x86sim {args[0]} failed") from None
     return result.stdout
-
-
-def pbcopy(text):
-    _cli("pbcopy", stdin=text)
-
-
-def pbpaste():
-    text = _cli("pbpaste")
-    return text[:-1] if text.endswith("\n") else text
-
-
-def type_focused(text):
-    """Replace the focused field's content with TEXT as the software keyboard does."""
-    if not text or text.startswith("-") or not text.isprintable():
-        raise X86SimError("x86sim type needs printable text without a leading hyphen")
-    _cli("type", text, "--clear", timeout=90)
 
 
 def launch(app):

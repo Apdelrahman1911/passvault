@@ -11,5 +11,5 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 source "$APPLE_LINUX_ROOT/env-${1:?TARGET}.sh"
 cd "$repo"
 git checkout -q -- gradle/verification-metadata.xml
-python3 -I "$KOTLIN_LINUX_APPLE/../option-a/overlay-verification.py"
+python3 -I "$KOTLIN_LINUX_APPLE/../../qualification/integrations/option-a/overlay-verification.py"
 git diff --stat -- gradle/verification-metadata.xml

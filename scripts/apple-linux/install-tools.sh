@@ -2,7 +2,9 @@
 # Install SHA-256 pinned tools from ci/apple-linux/tools.lock into DEST/bin.
 #
 #   scripts/apple-linux/install-tools.sh DEST TOOL...
-#   TOOL: age | oras | xtool | x86sim | rcodesign | temurin-linux | temurin-mac-aarch64 | temurin-mac-x64
+#   TOOL: age | oras | rcodesign | temurin-linux | temurin-mac-aarch64 | temurin-mac-x64
+#
+# xtool and x86sim come from ios-linux/darwinkit's actions/setup-toolchain (one AppImage).
 #
 # Temurin JDKs unpack to DEST/temurin-*/ (not on PATH) for the macOS Desktop cross-jlink.
 #
@@ -33,22 +35,6 @@ require_linux() {
   [[ $host == linux-amd64 ]] || { echo "$1 is pinned for Linux x86_64 only" >&2; exit 2; }
 }
 
-extract_appimage() { # appimage dir
-  local offset
-  offset=$(python3 -I - "$1" <<'PY'
-import struct, sys
-with open(sys.argv[1], "rb") as handle:
-    header = handle.read(64)
-if header[:4] != b"\x7fELF" or header[4] != 2:
-    sys.exit("not a 64-bit ELF AppImage")
-shoff, = struct.unpack_from("<Q", header, 0x28)
-shentsize, shnum = struct.unpack_from("<HH", header, 0x3A)
-print(shoff + shentsize * shnum)
-PY
-)
-  unsquashfs -no-progress -offset "$offset" -d "$2" "$1" >/dev/null
-}
-
 for tool in "$@"; do
   case "$tool" in
     age)
@@ -67,44 +53,6 @@ for tool in "$@"; do
         "$sha" "$archive"
       tar -xzf "$archive" -C "$dest/downloads" oras
       install -m 755 "$dest/downloads/oras" "$dest/bin/oras"
-      ;;
-    xtool)
-      require_linux xtool
-      image="$dest/downloads/$XTOOL_APPIMAGE"
-      fetch "https://github.com/ios-linux/ios-on-linux/releases/download/$XTOOL_RELEASE_TAG/$XTOOL_APPIMAGE" \
-        "$XTOOL_SHA256" "$image"
-      rm -rf "$dest/xtool"
-      extract_appimage "$image" "$dest/xtool"
-      rm -f "$image"
-      # xtool runs with its AppImage libraries; children (git, curl, Gradle) get the host's.
-      cat > "$dest/bin/xtool" <<WRAPPER
-#!/usr/bin/env bash
-export PASSVAULT_HOST_LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:-}"
-export LD_LIBRARY_PATH="$dest/xtool/usr/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
-exec "$dest/xtool/usr/bin/xtool" "\$@"
-WRAPPER
-      chmod 755 "$dest/bin/xtool"
-      # Keep xtool's bundled libnghttp2 out of child git/curl HTTPS calls.
-      for host_tool in git curl; do
-        printf '#!/usr/bin/env bash\nif [[ -v PASSVAULT_HOST_LD_LIBRARY_PATH ]]; then export LD_LIBRARY_PATH="$PASSVAULT_HOST_LD_LIBRARY_PATH"; fi\nexec /usr/bin/%s "$@"\n' \
-          "$host_tool" > "$dest/bin/$host_tool"
-        chmod 755 "$dest/bin/$host_tool"
-      done
-      ;;
-    x86sim)
-      require_linux x86sim
-      image="$dest/downloads/$X86SIM_APPIMAGE"
-      fetch "https://github.com/ios-linux/ios-on-linux/releases/download/$X86SIM_RELEASE_TAG/$X86SIM_APPIMAGE" \
-        "$X86SIM_SHA256" "$image"
-      rm -rf "$dest/x86sim"
-      extract_appimage "$image" "$dest/x86sim"
-      rm -f "$image"
-      cat > "$dest/bin/x86sim" <<WRAPPER
-#!/usr/bin/env bash
-if [[ -v PASSVAULT_HOST_LD_LIBRARY_PATH ]]; then export LD_LIBRARY_PATH="\$PASSVAULT_HOST_LD_LIBRARY_PATH"; fi
-exec "$dest/x86sim/AppRun" x86sim "\$@"
-WRAPPER
-      chmod 755 "$dest/bin/x86sim"
       ;;
     rcodesign)
       require_linux rcodesign

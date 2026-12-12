@@ -2,8 +2,11 @@
 # Install, launch and keep PassVault running in x86sim; fail on exit or a crash report.
 #
 #   scripts/apple-linux/x86sim-app-check.sh DEVICE APP_BUNDLE BUNDLE_ID EVIDENCE_DIR
+#
+# Crash reports are collected by ios-linux/darwinkit's collect-x86sim-crashes.sh
+# (DARWINKIT_CRASH_COLLECTOR, staged by .github/actions/apple-linux-setup), which ignores the
+# x86sim AppImage's own fixture reports and fails on a PassVault report.
 set -euo pipefail
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 device=${1:?DEVICE}
 app=${2:?APP}
 bundle_id=${3:?BUNDLE_ID}
@@ -30,12 +33,12 @@ for round in 1 2; do
     echo "PassVault did not stay running after launch $round" >&2
     x86sim --phone "$device" logs "$bundle_id" --lines 400 > "$evidence/os_log.txt" 2>&1 || true
     tail -n 80 "$evidence/os_log.txt" >&2 || true
-    python3 -I "$root/scripts/apple-linux/x86sim-crashes.py" "$marker" "$bundle_id" PassVault "$evidence/crash-reports" || true
+    bash "${DARWINKIT_CRASH_COLLECTOR:?}" --since "$marker" --bundle-id "$bundle_id" --out "$evidence" || true
     exit 1
   fi
   [[ $round == 1 ]] && x86sim --phone "$device" terminate "$bundle_id" > /dev/null 2>&1 || true
   sleep 2
 done
 x86sim --phone "$device" logs "$bundle_id" --lines 400 > "$evidence/os_log.txt" 2>&1 || true
-python3 -I "$root/scripts/apple-linux/x86sim-crashes.py" "$marker" "$bundle_id" PassVault "$evidence/crash-reports"
+bash "${DARWINKIT_CRASH_COLLECTOR:?}" --since "$marker" --bundle-id "$bundle_id" --out "$evidence" --fail-on-app-crash
 echo "app_boot bundle=$bundle_id launches=2 crash_reports=0"

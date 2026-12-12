@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: fe84ef4268aaa4ed4c915bd8e0c0cfef1002964c # v5.4.1
+          ref: dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
           path: .ui-driver
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -105,6 +105,8 @@ jobs:
           ./gradlew --stop
           scripts/apple-linux/x86sim-boot.sh passvault-ui "$RUNNER_TEMP/ios-evidence"
           rm -rf -- "$RUNNER_TEMP/apple-inputs" "$X86SIM_APPLESIM"
+          # Crash reports older than this marker are not from this UI session.
+          touch "$RUNNER_TEMP/ios-evidence/ui-session.marker"
           {
             echo "PV_DEVICE=passvault-ui"
             echo "PV_IOS_APP=$RUNNER_TEMP/ios-sim/PassVault.app"
@@ -163,7 +165,7 @@ jobs:
         run: python -m e2e.prepare
       - id: client
         run: python -m e2e.start_client
-      - uses: ui-test-actions/ui-test-actions@fe84ef4268aaa4ed4c915bd8e0c0cfef1002964c # v5.4.1
+      - uses: ui-test-actions/ui-test-actions@dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
         with:
           target: ${{ matrix.target }}
           transport: local
@@ -195,6 +197,11 @@ jobs:
             ${{ env.PV_WORK }}/evidence.json
             ${{ env.PV_WORK }}/screenshots/*.png
           if-no-files-found: error
+      - name: Fail on PassVault crash reports from the UI session (darwinkit collector)
+        if: always() && matrix.row == 'ios' && steps.client.outcome == 'success'
+        run: |
+          bash "$DARWINKIT_CRASH_COLLECTOR" --since "$RUNNER_TEMP/ios-evidence/ui-session.marker" \
+            --bundle-id com.passvault.ios.debug --out "$RUNNER_TEMP/ios-evidence" --fail-on-app-crash
       - name: Collect x86sim app state after a failure
         if: failure() && matrix.row == 'ios'
         run: |

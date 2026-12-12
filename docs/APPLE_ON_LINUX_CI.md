@@ -6,25 +6,42 @@ runner. This page is the operating reference for that pipeline.
 
 ## Stack and pins
 
-All pins live in [`ci/apple-linux/tools.lock`](../ci/apple-linux/tools.lock) (SHA-256 for
-every download, 40-character commits for every Git source) and are installed by
-[`scripts/apple-linux/install-tools.sh`](../scripts/apple-linux/install-tools.sh).
+The platform is [`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit). It is the single
+repository for the Linux-hosted Apple SDK wiring, the xtool build engine, the x86sim simulator and
+the Kotlin Multiplatform integration. Every pin lives in
+[`ci/apple-linux/tools.lock`](../ci/apple-linux/tools.lock): a SHA-256 for every download and a
+40-character commit for every Git source and action.
 
 | Component | Pin | Role |
 |---|---|---|
-| `xtool` | `ios-linux/xtool` release `xtool-280c93a8c` | Swift/SwiftUI host build, asset catalogs, storyboards, `.app`/`.ipa` bundling and ad-hoc signing |
-| `kotlin-linux-apple` overlay | `ios-linux/ios-linux-qualification@b4708e03` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
-| `x86sim` | `v0.11.0-wave-l.3` AppImage, iOS runtime `24B8117` | iOS 27.2 Simulator on Linux x86_64 (runs the real arm64 simulator binaries) |
-| `actool` | `ios-linux/x86sim@e11e03e4` `tools/dev/actool`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
-| `ui-test-actions` | `v5.4.1` (`fe84ef42`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone |
+| darwinkit actions | `ios-linux/darwinkit@fb013933` (v1.0.0): `actions/setup-toolchain`, `actions/setup-apple-sdk`, `actions/package-macos` | Toolchain install, SDK provisioning (`sdk_mode: xcode-archive`), UDIF `.dmg` packaging |
+| darwinkit AppImage | `darwinkit-1.0.0-x86_64.AppImage`, SHA-256 `6fc6c09b…6131` | One engine: `xtool` (shim running `AppRun xtool`, `LD_LIBRARY_PATH` untouched) and `x86sim` (iOS 27.2 runtime `24B8117`) |
+| `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `fb013933` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
+| crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `fb013933` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
+| `actool` | darwinkit `engine/tools/dev/actool` at `fb013933`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
+| `ui-test-actions` | `v5.4.3` (`dd95dbc3`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone, including the pasteboard and secure fields |
 | `rcodesign` | `0.29.0` | Mach-O/`.app`/`.ipa` signing and Apple notarization on Linux |
-| LLVM | Ubuntu `clang-20`/`lld-20`/`llvm-20` | Darwin-targeting C/ObjC compiler and `ld64.lld` |
+| LLVM | Ubuntu `clang-20`/`lld-20`/`llvm-20` | Darwin-targeting C/ObjC compiler and `ld64.lld` for Kotlin/Native |
 | Temurin | `jdk-17.0.21.1+2` Linux x64 and macOS aarch64/x64 | Cross-`jlink` of the macOS desktop runtime |
 
-Ubuntu runner preparation (swap, LLVM, Swift, x86sim host settings) is
-[`scripts/apple-linux/setup-runner.sh`](../scripts/apple-linux/setup-runner.sh), and the
-whole Apple setup is the local composite action
-[`.github/actions/apple-linux-setup`](../.github/actions/apple-linux-setup/action.yml).
+The local composite action
+[`.github/actions/apple-linux-setup`](../.github/actions/apple-linux-setup/action.yml) runs these
+steps in order:
+
+1. `setup-runner.sh` adds the safety swap, LLVM 20, Swift for `actool` and the x86sim host settings.
+2. darwinkit `setup-toolchain` installs the AppImage.
+3. `fetch-apple-inputs.sh` pulls and decrypts the private inputs.
+4. darwinkit `setup-apple-sdk` provisions them with `xtool sdk install --slim`. The verified archive is passed as a runner-local `file://` URL.
+5. The darwinkit overlay prepares one Konan target per Gradle invocation.
+
+Kotlin/Native release links stay memory-safe on 16 GB runners: `./gradlew --stop` runs before
+`linkReleaseFramework*`, the link uses `--no-daemon --max-workers=1`, and the swap file covers spikes.
+
+The composite carries no workarounds for the old split repositories: no `LD_LIBRARY_PATH` or
+`libnghttp2` wrappers, no x86sim boot-spike swap, no `plutil` wrappers, no DemoApp crash
+filters and no SDK name/version fallbacks. One darwinkit workaround remains. Desktop jobs without
+xtool repack only `MacOSX<ver>.sdk`, because `setup-apple-sdk`'s direct-layout search stops one
+directory short ([ios-linux/darwinkit#3](https://github.com/ios-linux/darwinkit/issues/3)).
 
 ## Private Apple inputs (Xcode 27.2, build 27B52)
 
@@ -33,7 +50,7 @@ The SDKs (iPhoneOS, iPhoneSimulator, MacOSX), the Swift and Clang toolchain reso
 committed, cached in plaintext, or published.
 
 * They are stored as one age-encrypted OCI artifact in the **private** GHCR package
-  `ghcr.io/apdelrahman1911/passvault-xcode-inputs`, pinned by digest in
+  `ghcr.io/apdelrahman1911/passvault-apple-inputs-private`, pinned by digest in
   [`ci/apple-linux/inputs.lock`](../ci/apple-linux/inputs.lock).
 * Only the public age recipient is committed
   ([`ci/apple-linux/age-recipient.txt`](../ci/apple-linux/age-recipient.txt)). The
@@ -51,27 +68,34 @@ committed, cached in plaintext, or published.
   checked with
   [`scripts/apple-linux/assert-ghcr-anonymous-denied.sh`](../scripts/apple-linux/assert-ghcr-anonymous-denied.sh).
 
-### Why a companion repository stages the inputs
+### Why a private bootstrap repository stages the inputs
 
-GHCR gives a package pushed with `GITHUB_TOKEN` the visibility of the pushing
-repository, and a public package can never become private again. PassVault is public,
-so the one-time macOS harvest runs in the private companion repository
-`Apdelrahman1911/passvault-apple-inputs`, whose packages are private. The publish script
-refuses to upload ciphertext unless a probe push is anonymously denied first.
+When a package is pushed with `GITHUB_TOKEN`, GHCR gives it the visibility of the pushing
+repository, and a public package can never be made private again. PassVault is public, so
+the inputs are created and harvested by the **private** repository
+`Apdelrahman1911/passvault-apple-bootstrap`. Anonymous requests to that repository return 404.
 
-The package name **`passvault-apple-inputs`** under this account is permanently public
-(an earlier probe from this repository created it; it contains only a probe blob and no
-Apple content). Never push to that name.
+Its `publish-apple-inputs.sh` has these safeguards:
+
+* It refuses any package name other than `passvault-apple-inputs-private`.
+* It sets `org.opencontainers.image.source` to the bootstrap repository and nothing else.
+* It checks that the package is private and that anonymous pulls are denied, both before and
+  after every push.
+
+The package name **`passvault-apple-inputs`** under this account is permanently public. An
+earlier probe created it, and it holds only a probe blob with no Apple content. Never push to
+or reuse that name.
 
 ### Refreshing the inputs (manual, rare)
 
-Only needed for a new Xcode/SDK qualified by `ios-linux/ios-on-linux`.
+Only needed for a new Xcode/SDK qualified by `ios-linux/darwinkit`.
 
-1. In the companion repository, update `tools.lock`/the harvest script for the new
-   Xcode, then run its `stage` workflow (a GitHub-hosted macOS runner with that Xcode).
-   It runs [`scripts/apple-linux/harvest-xcode-inputs.sh`](../scripts/apple-linux/harvest-xcode-inputs.sh)
-   and [`scripts/apple-linux/publish-apple-inputs.sh`](../scripts/apple-linux/publish-apple-inputs.sh),
-   which checks anonymous denial before and after upload.
+1. In the bootstrap repository, update `ci/apple-linux/tools.lock` (`XCODE_VERSION`,
+   `XCODE_BUILD`), then dispatch `harvest-apple-inputs.yml` with a new `tag` and a GitHub-hosted
+   runner label that has that Xcode. Xcode 27.2 (27B52) was harvested on `xcode-27`.
+   The workflow runs `harvest-xcode-inputs.sh`, encrypts the result to PassVault's age recipient
+   and pushes it with `publish-apple-inputs.sh publish`.
+   `precreate-package.yml` (Ubuntu) creates the private package on first use only.
 2. Download its `apple-inputs-lock` artifact and commit it as `ci/apple-linux/inputs.lock`.
 3. Run `scripts/apple-linux/assert-ghcr-anonymous-denied.sh` on the new tag and digest.
 
@@ -147,7 +171,9 @@ stay tracked in issues #35 and #132.
 File problems only in the first-party trackers and reference the issue next to any
 workaround:
 
-* xtool CLI, SwiftPM/Xcode project build, bundle packaging → `ios-linux/xtool`
-* SDK harvest/layout, the kotlin-linux-apple overlay, x86sim runtime/integration →
-  `ios-linux/ios-on-linux`
-* ui-test-actions runner, driver, selectors, screenshots → `ui-test-actions/ui-test-actions`
+* Darwin/iOS/macOS SDKs, xtool builds, the kotlin-linux-apple overlay, packaging, signing
+  and the x86sim simulator → [`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit/issues)
+* ui-test-actions runner, driver, selectors, screenshots →
+  [`ui-test-actions/ui-test-actions`](https://github.com/ui-test-actions/ui-test-actions/issues)
+
+Never file issues against third-party upstreams (Kotlin, Swift, LLVM, Gradle and so on).

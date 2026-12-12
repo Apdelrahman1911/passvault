@@ -626,17 +626,16 @@ jobs:
 
       - name: Require Xcode 26 or newer iPhoneOS SDK
         run: |
-          python3 -I - "$APPLE_XCODE_APP" <<'PY'
+          python3 -I - "$IPHONEOS_SDKROOT" <<'PY'
           import json
           import sys
           from pathlib import Path
 
-          sdks = Path(sys.argv[1], "Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs")
-          versions = sorted(json.loads((sdk / "SDKSettings.json").read_text())["Version"]
-                            for sdk in sdks.glob("iPhoneOS*.sdk") if not sdk.is_symlink())
-          if not versions or int(versions[-1].split(".")[0]) < 26:
-              sys.exit(f"PassVault iOS release builds require the Xcode 26 SDK or newer; found {versions}.")
-          print(f"iPhoneOS release SDK: {versions[-1]}")
+          # IPHONEOS_SDKROOT: the iPhoneOS SDK darwinkit's setup-apple-sdk installed with xtool.
+          version = json.loads((Path(sys.argv[1]) / "SDKSettings.json").read_text())["Version"]
+          if int(version.split(".")[0]) < 26:
+              sys.exit(f"PassVault iOS release builds require the Xcode 26 SDK or newer; found {version}.")
+          print(f"iPhoneOS release SDK: {version}")
           PY
 
       - name: Validate Fastlane runtime
