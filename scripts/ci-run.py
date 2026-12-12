@@ -167,7 +167,15 @@ def preserve_reports(roots, repo, evidence):
                 shutil.copy2(source, destination)
 
 
-def memory_fraction():
+def linux_memory_fraction(meminfo, include_swap=False):
+    """MemAvailable (plus SwapFree when [include_swap]) as a fraction of MemTotal."""
+    fields = dict(line.split(":", 1) for line in meminfo.splitlines() if ":" in line)
+    kib = lambda name: int(fields[name].split()[0])
+    available = kib("MemAvailable") + (kib("SwapFree") if include_swap and "SwapFree" in fields else 0)
+    return available / kib("MemTotal")
+
+
+def memory_fraction(include_swap=False):
     if os.name == "nt":
         class Memory(ctypes.Structure):
             _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
@@ -187,8 +195,7 @@ def memory_fraction():
                     for name in ("Pages free", "Pages inactive", "Pages speculative"))
         total = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True))
         return pages * page_size / total
-    fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
-    return int(fields["MemAvailable"].split()[0]) / int(fields["MemTotal"].split()[0])
+    return linux_memory_fraction(Path("/proc/meminfo").read_text(), include_swap)
 
 
 def ci_resource_limits(environment):
@@ -221,6 +228,9 @@ def main(script):
     if shutil.disk_usage(repo).free < 3 * 1024 ** 3:
         raise RuntimeError("Insufficient hosted disk headroom before startup")
     heap_mib, batch_timeout_seconds = ci_resource_limits(os.environ)
+    # The explicit Linux release-link profile runs with a disk swap file sized for the Kotlin/Native
+    # link spike, so its floor counts free swap; physical RAM keeps a hard 5% floor for the runner.
+    swap_backed = os.environ.get("PASSVAULT_CI_IOS_RELEASE_LINK") == "true"
     roots = generated_roots(repo)
     if any(p.exists() for p in roots):
         raise RuntimeError("Unowned pre-existing build output; refusing adoption")
@@ -266,9 +276,13 @@ def main(script):
         while scope.process.poll() is None:
             free = shutil.disk_usage(repo).free
             result["minimum_free_bytes"] = min(result.get("minimum_free_bytes", free), free)
-            available = memory_fraction()
-            result["minimum_available_ram_fraction"] = min(result.get("minimum_available_ram_fraction", available), available)
-            if available < 0.20:
+            ram = memory_fraction()
+            available = memory_fraction(include_swap=True) if swap_backed else ram
+            result["minimum_available_ram_fraction"] = min(result.get("minimum_available_ram_fraction", ram), ram)
+            if swap_backed:
+                result["minimum_available_ram_and_swap_fraction"] = min(
+                    result.get("minimum_available_ram_and_swap_fraction", available), available)
+            if available < 0.20 or ram < 0.05:
                 raise RuntimeError("Hosted RAM floor reached; stop owned work")
             if free < 3 * 1024 ** 3:
                 raise RuntimeError("Hosted disk floor reached; stop owned work")

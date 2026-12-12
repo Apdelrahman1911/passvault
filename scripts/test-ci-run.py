@@ -196,5 +196,12 @@ class ResourceGuardTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "explicit Linux"):
                 runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "TRUE"})
 
+    def test_linux_memory_fraction_counts_swap_only_on_request(self):
+        meminfo = "MemTotal: 16000 kB\nMemFree: 1000 kB\nMemAvailable: 2000 kB\nSwapTotal: 8000 kB\nSwapFree: 6000 kB\n"
+        self.assertAlmostEqual(runner.linux_memory_fraction(meminfo), 0.125)
+        self.assertAlmostEqual(runner.linux_memory_fraction(meminfo, include_swap=True), 0.5)
+        no_swap = "MemTotal: 16000 kB\nMemAvailable: 2000 kB\n"
+        self.assertAlmostEqual(runner.linux_memory_fraction(no_swap, include_swap=True), 0.125)
+
 if __name__ == "__main__":
     unittest.main()

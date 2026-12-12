@@ -77,18 +77,30 @@ class UI:
             # Never press Return to dismiss the iOS keyboard: it triggers ImeAction.Done/Next
             # and submits the active form. Use PassVault's dedicated `nav.dismissKeyboard`
             # accessory when present.
+            nodes = [n for n in self.nodes() if n.get("visible", True) and n.get("enabled", True) is not False]
             btn = next(
                 (
-                    n for n in self.nodes()
-                    if n.get("visible", True)
-                    and n.get("enabled", True) is not False
-                    and "nav.dismissKeyboard" in (
+                    n for n in nodes
+                    if "nav.dismissKeyboard" in (
                         (n.get("resource_id") or "").split(":id/")[-1],
                         n.get("accessibility_id") or "",
                     )
                 ),
                 None,
             )
+            if btn is None:
+                # x86sim exposes no Compose test tags, so find the accessory by its "Done" label
+                # and button role. Keyboard keys report role "key"; their Done key would submit.
+                done = labels(self.language)["ui_done"]
+                btn = next(
+                    (
+                        n for n in nodes
+                        if str(n.get("role") or "").strip().lower() != "key"
+                        and role_matches(n, "button")
+                        and done in (n.get("name"), n.get("label"), n.get("text"))
+                    ),
+                    None,
+                )
             if btn is not None:
                 try:
                     self.cmd("element.click", **self.target(btn))

@@ -126,8 +126,15 @@ def main():
                         "--add-modules", ",".join(modules), "--output", str(image),
                         "--strip-debug", "--no-header-files", "--no-man-pages",
                         "--strip-native-commands"], check=True)
-        if jdk_release(image).get("OS_NAME") != "Darwin":
-            fail("jlink did not produce a macOS runtime")
+        # The runtime's own libjvm decides it: jlink's generated release file need not repeat
+        # the shipped JDK's OS_NAME, but a macOS image always carries a Mach-O libjvm.dylib.
+        libjvm = image / "lib/server/libjvm.dylib"
+        magic = libjvm.read_bytes()[:4] if libjvm.is_file() else b""
+        if magic not in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
+            produced = jdk_release(image)
+            fail("jlink did not produce a macOS runtime "
+                 f"(OS_NAME={produced.get('OS_NAME')!r} OS_ARCH={produced.get('OS_ARCH')!r} "
+                 f"libjvm.dylib={'present' if libjvm.is_file() else 'missing'})")
         shutil.move(str(image), contents / "runtime/Contents/Home")
 
         # Launcher binary from the macOS jdk.jpackage module.
