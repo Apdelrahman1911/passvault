@@ -3,6 +3,7 @@ import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.DefaultTask
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -1531,6 +1532,23 @@ if (desktopCrossTarget != null) {
     val crossModules = compose.desktop.application.nativeDistributions.modules.toList()
     val crossVersion = versionName
     val crossCopyright = "© 2026 $copyrightHolder. All rights reserved."
+    // Distinct artifacts can share a jar file name (androidx.savedstate and
+    // org.jetbrains.androidx.savedstate both ship savedstate-compose-desktop-<v>.jar), so prefix
+    // a colliding name with its Maven group, as jpackage's own staging keeps both jars.
+    val crossJarNames = desktopRuntimeClasspath
+        .flatMap { configuration -> configuration.incoming.artifacts.resolvedArtifacts }
+        .map { artifacts ->
+            val counts = artifacts.groupingBy { artifact -> artifact.file.name }.eachCount()
+            artifacts.associate { artifact ->
+                val id = artifact.id.componentIdentifier
+                val name = artifact.file.name
+                artifact.file to if ((counts[name] ?: 0) > 1 && id is ModuleComponentIdentifier) {
+                    "${id.group}-$name"
+                } else {
+                    name
+                }
+            }
+        }
     val stageMacOsCrossAppContent = tasks.register<Sync>("stageMacOsCrossAppContent") {
         group = "distribution"
         description = "Stages the release jars and app resources for a macOS image assembled on Linux."
@@ -1540,6 +1558,7 @@ if (desktopCrossTarget != null) {
         into("app") {
             from(desktopJarTask)
             from(desktopRuntimeClasspath)
+            eachFile { crossJarNames.get()[file]?.let { unique -> name = unique } }
         }
         into("app/resources") {
             from(generatedDesktopAppResources.map { root -> root.dir("common") })
@@ -1562,7 +1581,8 @@ if (desktopCrossTarget != null) {
                 }
                 append('"')
             }
-            val classpath = classpathFiles.files.map { file -> file.name }
+            val jarNames = crossJarNames.get()
+            val classpath = classpathFiles.files.map { file -> jarNames[file] ?: file.name }
             check(classpath.size == classpath.toSet().size) { "Duplicate jar names in the macOS image." }
             launchFile.get().asFile.writeText(
                 "{\n" +

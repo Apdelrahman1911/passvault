@@ -196,6 +196,14 @@ class UI:
             f"match={match_state} roles={dict(roles.most_common(8))} "
             f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]} keys={seen_keys[:14]}"
         )
+        if role == "textbox":
+            # Shape only, never values: which text-entry nodes exist and why none resolved.
+            shapes = [
+                f"{n.get('role')}:pw={(n.get('properties') or {}).get('password') is True}"
+                f":label={bool(n.get('name') or n.get('label'))}:id={bool(n.get('accessibility_id') or n.get('resource_id'))}"
+                for n in self.last_nodes if role_matches(n, "textbox")
+            ]
+            self.diag.append(f"textbox_shapes={shapes[:6]}")
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
     def click(self, key, **options):

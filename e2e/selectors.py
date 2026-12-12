@@ -119,16 +119,20 @@ else:
             if typed or role in ("textbox", "slider"):
                 matches = list(typed.values())
         if not matches and role == "textbox" and not literal and key in PASSWORD_KEYS:
-            # Desktop accessibility drivers redact name/text/id/children on password fields
-            # (Windows JAB and Linux AT-SPI set properties.password=True; macOS AX omits properties
-            # and emits an unnamed textfield/securetextfield). Never match nodes carrying a
-            # non-matching resource_id/accessibility_id (Android/iOS).
+            # Accessibility drivers redact name/text/id/children on password fields (Windows JAB and
+            # Linux AT-SPI set properties.password=True; macOS AX omits properties and emits an unnamed
+            # textfield/securetextfield; ui-test-actions' x86sim backend sets properties.password=True
+            # with the placeholder label "Secure field"). Never match nodes carrying a non-matching
+            # resource_id/accessibility_id (Android/iOS).
             matches = [
                 n for n in visible
                 if role_matches(n, role)
                 and not n.get("resource_id")
                 and not n.get("accessibility_id")
-                and not (n.get("name") or n.get("label"))
+                and (
+                    (n.get("properties") or {}).get("password") is True
+                    or not (n.get("name") or n.get("label"))
+                )
                 and (
                     (n.get("properties") or {}).get("password") is True
                     or str(n.get("role") or "").strip().lower() in (

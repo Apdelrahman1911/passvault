@@ -69,6 +69,12 @@ class SelectorTests(unittest.TestCase):
         self.assertIs(resolve([mac_pwd], "ui_master_password", "en", "textbox"), mac_pwd)
         ios_pwd = {"id": "i1", "role": "AXSecureTextField", "canonical_role": "textbox", "name": ""}
         self.assertIs(resolve([ios_pwd], "ui_master_password", "en", "textbox"), ios_pwd)
+        x86sim_pwd = {"id": "r1", "role": "textfield", "label": "Secure field", "value": "", "password": True,
+                      "accessibility_id": "", "properties": {"editable": True, "password": True}}
+        self.assertIs(resolve([x86sim_pwd], "ui_master_password", "en", "textbox"), x86sim_pwd)
+        x86sim_plain = {"id": "r2", "role": "textfield", "label": "Search", "accessibility_id": "",
+                        "properties": {"editable": True}}
+        self.assertIsNone(resolve([x86sim_plain], "ui_master_password", "en", "textbox"))
         android_other = {"id": "a1", "role": "textbox", "resource_id": "com.passvault:id/onboard.password",
                          "properties": {"password": True, "editable": True}}
         self.assertIsNone(resolve([android_other], "ui_confirm_password", "en", "textbox"))

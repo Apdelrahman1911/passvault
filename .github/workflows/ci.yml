@@ -455,10 +455,18 @@ jobs:
       - name: Link unsigned iOS release framework
         env:
           PASSVAULT_CI_IOS_RELEASE_LINK: 'true'
+        # Memory hygiene: the iosArm64 klibs compile in-process (2 GiB Gradle heap), Gradle stops,
+        # and only the link gets the out-of-process 5 GiB Kotlin/Native heap.
         run: |
           scripts/apple-linux/run-ios-gradle.sh ios_arm64 \
             --require :core:crypto:cinteropRawSodiumIosArm64 \
             --require :core:database:kspKotlinIosArm64 \
+            --require :shared:compileKotlinIosArm64 \
+            -- \
+            --no-daemon --max-workers=1 \
+            :core:crypto:cinteropRawSodiumIosArm64 :shared:compileKotlinIosArm64 --stacktrace
+          ./gradlew --stop
+          scripts/apple-linux/run-ios-gradle.sh ios_arm64 \
             --require :shared:compileKotlinIosArm64 \
             --require :shared:linkReleaseFrameworkIosArm64 \
             -- \
