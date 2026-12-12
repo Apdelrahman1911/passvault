@@ -76,12 +76,10 @@ staged=$(find "$app/Contents/app/resources" -name libpassvault_biometric.dylib -
 
 python3 -I "$root/scripts/apple-linux/verify-macho.py" --arch "$arch" --platform macos \
   --max-minos 11.0 --require-signature --tree "$app" --report "$out/macho-report.json"
+# The verifier checks every CodeDirectory's page and entitlement hashes; rcodesign 0.29 verify
+# rejects every ad-hoc signature (it parses the empty CMS blob as a certificate signature).
 python3 -I "$root/scripts/apple-linux/verify-macos-signature.py" --adhoc --require-runtime \
   --tree "$app" --report "$out/signature-report.json"
-while IFS= read -r macho_path; do
-  rcodesign verify "$macho_path" >/dev/null
-done < <(python3 -I -c 'import json,sys; [print(e["path"]) for e in json.load(open(sys.argv[1]))["macho"]]' \
-  "$out/signature-report.json" | sort -u)
 (cd "$root" && ./gradlew :app-desktop:verifyMacOsCrossImage "${gradle_properties[@]}" --stacktrace)
 
 rm -f "$out/PassVault-$target.zip"

@@ -17,8 +17,11 @@ refused. For a UDIF disk image the signature comes from the koly trailer, and
 signing certificate by its SHA-1 fingerprint instead of (or as well as) its common name,
 which the iOS App Store job uses for its Apple Distribution identity; --entitlements-out
 writes the single --file's signed entitlements as an XML plist (codesign -d --entitlements).
-Cryptographic validity is `rcodesign verify`'s job; this script checks the policy that
-codesign --display showed.
+Every CodeDirectory's page hashes and embedded special-slot hashes (requirements,
+entitlements) must match the Mach-O slice, which is the whole integrity check for an ad-hoc
+signature (rcodesign 0.29 verify rejects an empty CMS blob). CMS validity for certificate
+signatures is `rcodesign verify`'s job; this script checks the policy that codesign --display
+showed.
 """
 import argparse
 import hashlib
@@ -38,6 +41,10 @@ CSSLOT_CODEDIRECTORY = 0
 CSSLOT_ENTITLEMENTS = 5
 CSSLOT_SIGNATURESLOT = 0x10000
 CSSLOT_TICKETSLOT = 0x10002
+CSSLOT_ALTERNATE_CODEDIRECTORIES = range(0x1000, 0x1005)
+# Special slots whose blobs live in the superblob (Info.plist and CodeResources are external).
+EMBEDDED_SPECIAL_SLOTS = (2, 5, 7)
+CD_HASHES = {1: ("sha1", 20), 2: ("sha256", 32), 3: ("sha256", 20), 4: ("sha384", 48)}
 CS_RUNTIME = 0x10000
 CS_ADHOC = 0x2
 LC_CODE_SIGNATURE = 0x1D
@@ -73,6 +80,45 @@ def superblob(blob, where):
             raise Failure(f"{where}: invalid signature blob length")
         slots.setdefault(slot, (blob_magic, blob[offset:offset + blob_length]))
     return slots
+
+
+def verify_hashes(slots, code, where):
+    """Check every CodeDirectory's code-page and embedded special-slot hashes against `code`."""
+    directories = [slots[slot][1] for slot in (CSSLOT_CODEDIRECTORY, *CSSLOT_ALTERNATE_CODEDIRECTORIES)
+                   if slot in slots and slots[slot][0] == CSMAGIC_CODEDIRECTORY]
+    if not directories:
+        raise Failure(f"{where}: CodeDirectory is missing")
+    for directory in directories:
+        if len(directory) < 44:
+            raise Failure(f"{where}: truncated CodeDirectory")
+        version = struct.unpack_from(">I", directory, 8)[0]
+        hash_offset, _, special, slots_count, limit = struct.unpack_from(">IIIII", directory, 16)
+        size, kind, _, page_shift = struct.unpack_from(">BBBB", directory, 36)
+        if version >= 0x20300 and len(directory) >= 64:
+            limit = struct.unpack_from(">Q", directory, 56)[0] or limit
+        if kind not in CD_HASHES or CD_HASHES[kind][1] != size:
+            raise Failure(f"{where}: unsupported CodeDirectory hash type {kind}")
+        algorithm = CD_HASHES[kind][0]
+        if hash_offset < special * size or hash_offset + slots_count * size > len(directory) or limit > len(code):
+            raise Failure(f"{where}: CodeDirectory hashes are out of range")
+        page = 1 << page_shift if page_shift else max(limit, 1)
+        expected_pages = (limit + page - 1) // page
+        if slots_count != expected_pages:
+            raise Failure(f"{where}: CodeDirectory covers {slots_count} pages, the code has {expected_pages}")
+        for index in range(slots_count):
+            start = index * page
+            digest = hashlib.new(algorithm, code[start:min(start + page, limit)]).digest()[:size]
+            if digest != directory[hash_offset + index * size:hash_offset + (index + 1) * size]:
+                raise Failure(f"{where}: code page {index} does not match its signed hash")
+        for slot in EMBEDDED_SPECIAL_SLOTS:
+            if slot > special:
+                continue
+            recorded = directory[hash_offset - slot * size:hash_offset - (slot - 1) * size]
+            if slot in slots:
+                if hashlib.new(algorithm, slots[slot][1]).digest()[:size] != recorded:
+                    raise Failure(f"{where}: signature slot {slot} does not match its signed hash")
+            elif recorded.strip(b"\0"):
+                raise Failure(f"{where}: signature slot {slot} is signed but missing")
 
 
 def describe(slots, where):
@@ -141,7 +187,9 @@ def macho_signatures(path):
             cursor += cmdsize
         if signature is None:
             raise Failure(f"{path}: unsigned Mach-O (no LC_CODE_SIGNATURE)")
-        results.append(describe(superblob(signature, str(path)), str(path)))
+        slots = superblob(signature, str(path))
+        verify_hashes(slots, data[offset:offset + dataoff], str(path))
+        results.append(describe(slots, str(path)))
     return results
 
 
