@@ -379,6 +379,11 @@ class UI:
                     time.sleep(0.5)
                     continue
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
+                    if os.environ["PV_ROW"] == "ios" and error.code == "stale_snapshot":
+                        # The tree changed after the snapshot (a scroll still settling); scrolling
+                        # again would keep it moving, so let it settle and resolve afresh.
+                        time.sleep(0.6)
+                        continue
                     if os.environ["PV_ROW"] in ("android", "ios"):
                         try:
                             self.cmd("element.scroll", direction="down", distance=0.35)
@@ -394,6 +399,16 @@ class UI:
                                 pass
                     time.sleep(0.25)
                     continue
+                if error.code == "stale_snapshot" and os.environ["PV_ROW"] in ("android", "ios"):
+                    # Last resort for a tree that keeps changing: tap the centre of the control
+                    # as resolved from a fresh snapshot.
+                    self.diag.append(f"pointer_fallback={key}")
+                    node = self.wait(key, **opts)
+                    bounds = node.get("bounds") or {}
+                    if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                        self.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] // 2),
+                                 y=int(bounds["y"] + bounds["height"] // 2))
+                        return
                 raise
 
     def fill(self, key, value):
