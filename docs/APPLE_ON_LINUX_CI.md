@@ -34,8 +34,17 @@ steps in order:
 4. darwinkit `setup-apple-sdk` provisions them with `xtool sdk install --slim`. The verified archive is passed as a runner-local `file://` URL.
 5. The darwinkit overlay prepares one Konan target per Gradle invocation.
 
-Kotlin/Native release links stay memory-safe on 16 GB runners: `./gradlew --stop` runs before
-`linkReleaseFramework*`, the link uses `--no-daemon --max-workers=1`, and the swap file covers spikes.
+Kotlin/Native release links stay memory-safe on 16 GB runners. The `iosArm64` klibs compile
+in-process under a 2 GiB Gradle heap. `./gradlew --stop` then runs, and only `linkReleaseFramework*`
+gets the out-of-process 5 GiB Kotlin/Native heap. Both use `--no-daemon --max-workers=1`, and the swap
+file covers spikes.
+
+Two related settings:
+
+* App builds also install x86sim, because darwinkit's xtool compiles storyboards with
+  `x86sim tool ibtool`.
+* `gradle.properties` sets `kotlin.disableSwiftPMImport=true`. PassVault declares no SwiftPM dependencies,
+  and without the property KGP 2.4 makes every native link read an `xcodebuild` `.ld` dump.
 
 The composite carries no workarounds for the old split repositories: no `LD_LIBRARY_PATH` or
 `libnghttp2` wrappers, no x86sim boot-spike swap, no `plutil` wrappers, no DemoApp crash

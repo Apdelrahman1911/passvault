@@ -17,7 +17,7 @@ inputs:
     description: Also install x86sim, stage XcodeSystemResources.pkg and darwinkit's crash collector (true/false)
     default: 'false'
   app:
-    description: Build darwinkit's actool for xtool app bundles (true/false)
+    description: Build an xtool app bundle (darwinkit's actool, plus x86sim for ibtool) (true/false)
     default: 'false'
   swap-gib:
     description: Extra safety swap file size in GiB (Kotlin/Native link memory hygiene)
@@ -80,7 +80,8 @@ runs:
       uses: ios-linux/darwinkit/actions/setup-toolchain@fb0139331ddc445354c83acf3c77540c8d7c6fa7 # v1.0.0
       with:
         install_xtool: ${{ steps.runner.outputs.xtool }}
-        install_x86sim: ${{ inputs.simulator }}
+        # darwinkit's xtool compiles storyboards with `x86sim tool ibtool`, so app builds need x86sim too.
+        install_x86sim: ${{ (inputs.app == 'true' || inputs.simulator == 'true') && 'true' || 'false' }}
         install_rcodesign: 'false'
         install_packaging_tools: 'false'
         darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/v1.0.0
