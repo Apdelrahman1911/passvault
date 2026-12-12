@@ -14,10 +14,7 @@ bundle_id="$4"
 expected_certificate_sha256="${5:-}"
 expected_application_identifier="$team_id.$bundle_id"
 
-if [[ "$(uname -s)" != Darwin ]]; then
-    echo "macOS provisioning-profile validation must run on macOS." >&2
-    exit 1
-fi
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ ! "$team_id" =~ ^[A-Z0-9]{10}$ ]]; then
     echo "The macOS Apple Team ID must contain exactly 10 uppercase letters or digits." >&2
     exit 1
@@ -35,14 +32,14 @@ if [[ ! -f "$entitlements_path" || -L "$entitlements_path" ]]; then
     exit 1
 fi
 
-for command_name in security plutil openssl date mktemp; do
+for command_name in python3 openssl date mktemp; do
     command -v "$command_name" >/dev/null 2>&1 || {
         echo "$command_name is required for macOS provisioning-profile validation." >&2
         exit 1
     }
 done
 
-profile_plist="$(mktemp -t passvault-macos-profile)"
+profile_plist="$(mktemp "${TMPDIR:-/tmp}/passvault-macos-profile.XXXXXX")"
 profile_certificate=""
 cleanup() {
     rm -f -- "$profile_plist"
@@ -52,20 +49,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-security cms -D -i "$profile_path" -o "$profile_plist" >/dev/null
-plutil -lint "$profile_plist" >/dev/null
-plutil -lint "$entitlements_path" >/dev/null
+# Linux replacement for `security cms -D`: unwrap the CMS envelope without trusting it here.
+# Apple signs the profile; the pinned certificate fingerprint check below binds it.
+openssl cms -verify -noverify -inform DER -in "$profile_path" -out "$profile_plist" 2>/dev/null
+plist_get=(python3 -I "$repository_root/scripts/apple-linux/plist-get.py")
+"${plist_get[@]}" --lint "$profile_plist"
+"${plist_get[@]}" --lint "$entitlements_path"
 
 profile_value() {
-    plutil -extract "$1" raw -o - "$profile_plist" 2>/dev/null
+    "${plist_get[@]}" "$profile_plist" "${1//./:}" 2>/dev/null
 }
 
 profile_entitlement_value() {
-    /usr/libexec/PlistBuddy -c "Print :Entitlements:$1" "$profile_plist" 2>/dev/null
+    "${plist_get[@]}" "$profile_plist" "Entitlements:$1" 2>/dev/null
 }
 
 entitlement_value() {
-    /usr/libexec/PlistBuddy -c "Print :$1" "$entitlements_path" 2>/dev/null
+    "${plist_get[@]}" "$entitlements_path" "$1" 2>/dev/null
 }
 
 [[ "$(profile_value TeamIdentifier.0)" == "$team_id" ]] || {
@@ -89,20 +89,20 @@ if profile_entitlement_value get-task-allow 2>/dev/null | grep -Fqx true; then
     exit 1
 fi
 
-profile_platforms="$(/usr/libexec/PlistBuddy -c 'Print :Platform' "$profile_plist" 2>/dev/null)"
+profile_platforms="$("${plist_get[@]}" "$profile_plist" Platform 2>/dev/null)"
 if ! grep -Eq '(^|[[:space:]])(OSX|macOS)($|[[:space:]])' <<<"$profile_platforms"; then
     echo "The provisioning profile does not target macOS." >&2
     exit 1
 fi
-profile_groups="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:keychain-access-groups' "$profile_plist" 2>/dev/null)"
-if ! grep -Fqx "    $expected_application_identifier" <<<"$profile_groups" &&
-    ! grep -Fqx "    $team_id.*" <<<"$profile_groups"; then
+profile_groups="$(profile_entitlement_value keychain-access-groups)"
+if ! grep -Fqx "$expected_application_identifier" <<<"$profile_groups" &&
+    ! grep -Fqx "$team_id.*" <<<"$profile_groups"; then
     echo "The provisioning profile does not authorize PassVault's Keychain access group." >&2
     exit 1
 fi
 
 expiration="$(profile_value ExpirationDate)"
-expiration_epoch="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$expiration" '+%s' 2>/dev/null || true)"
+expiration_epoch="$(date -u -d "$expiration" '+%s' 2>/dev/null || true)"
 current_epoch="$(date -u '+%s')"
 if [[ -z "$expiration_epoch" || "$expiration_epoch" -le "$current_epoch" ]]; then
     echo "The macOS provisioning profile is expired or has an invalid expiration date." >&2
@@ -147,11 +147,10 @@ if [[ -n "$expected_certificate_sha256" ]]; then
         echo "The expected Developer ID certificate SHA-256 fingerprint is invalid." >&2
         exit 1
     }
-    certificate_count="$(plutil -extract DeveloperCertificates xml1 -o - "$profile_plist" |
-        grep -c '<data>')"
+    certificate_count="$(profile_value DeveloperCertificates | grep -c .)"
     certificate_matched=false
     for (( certificate_index = 0; certificate_index < certificate_count; certificate_index += 1 )); do
-        profile_certificate="$(mktemp -t passvault-profile-certificate).der"
+        profile_certificate="$(mktemp "${TMPDIR:-/tmp}/passvault-profile-certificate.XXXXXX")"
         profile_value "DeveloperCertificates.$certificate_index" |
             openssl base64 -d -A -out "$profile_certificate"
         actual_fingerprint="$(openssl x509 -inform DER -in "$profile_certificate" -noout -fingerprint -sha256 |

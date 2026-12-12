@@ -53,86 +53,84 @@ jobs:
           if-no-files-found: error
 
   ios:
-    runs-on: macos-26
+    # App Store screenshots from the Release iOS Simulator build in x86sim on ubuntu-24.04
+    # (docs/APPLE_ON_LINUX_CI.md): a 6.9-inch iPhone and a 13-inch iPad at native pixels.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: read
+    env:
+      X86SIM_DATA: /mnt/x86sim/data
+      X86SIM_CACHE: /mnt/x86sim/cache
+      X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+      X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_AOT_AUTOUPDATE: '0'
+      X86SIM_APP_AOT: '0'
+      X86SIM_OCR: '0'
+      X86SIM_FIDELITY: high
+      A64_BOOTWATCH: '0'
+      A64_DROP: com.apple.PosterBoard
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
       - name: Install screenshot image tools
-        run: brew install imagemagick
-      - name: Create required iPhone and iPad simulators
         run: |
-          runtime="$(xcrun simctl list runtimes --json |
-            ruby -rjson -e '
-              items = JSON.parse(STDIN.read).fetch("runtimes")
-              ios = items.select { |item| item["isAvailable"] && item["identifier"].include?("iOS") }
-              puts ios.max_by { |item| item.fetch("version").split(".").map(&:to_i) }.fetch("identifier")
-            ')"
-          device_types="$(xcrun simctl list devicetypes --json)"
-          phone_type="$(ruby -rjson -e '
-            items = JSON.parse(STDIN.read).fetch("devicetypes")
-            patterns = [/iPhone 17 Pro Max/, /iPhone 16 Pro Max/]
-            item = patterns.lazy.map { |pattern| items.find { |device| device["name"].match?(pattern) } }.find(&:itself)
-            puts item.fetch("identifier")
-          ' <<< "$device_types")"
-          ipad_type="$(ruby -rjson -e '
-            items = JSON.parse(STDIN.read).fetch("devicetypes")
-            item = items.find { |device| device["name"].match?(/iPad Pro (13-inch|12.9-inch)/) }
-            puts item.fetch("identifier")
-          ' <<< "$device_types")"
-          phone_id="$(xcrun simctl create PassVaultStorePhone "$phone_type" "$runtime")"
-          ipad_id="$(xcrun simctl create PassVaultStoreTablet "$ipad_type" "$runtime")"
-          {
-            printf 'IOS_SCREENSHOT_PHONE_DEVICE=%s\n' "$phone_id"
-            printf 'IOS_SCREENSHOT_TABLET_DEVICE=%s\n' "$ipad_id"
-          } >> "$GITHUB_ENV"
-          xcrun simctl boot "$phone_id"
-          xcrun simctl bootstatus "$phone_id" -b
-      - name: Build simulator app
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends imagemagick
+      - name: Prepare Linux Apple toolchains and x86sim
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          targets: ios_simulator_arm64
+          simulator: 'true'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+      - name: Build the Release simulator app
         run: |
-          xcodebuild build \
-            -project iosApp/iosApp.xcodeproj \
-            -scheme PassVault \
-            -configuration Release \
-            -destination "platform=iOS Simulator,id=$IOS_SCREENSHOT_PHONE_DEVICE" \
-            -derivedDataPath "$RUNNER_TEMP/PassVaultDerivedData" \
-            CODE_SIGNING_ALLOWED=NO
-      - name: Locate the isolated simulator app
-        run: |
-          app_count="$(find "$RUNNER_TEMP/PassVaultDerivedData/Build/Products" \
-            -type d -name PassVault.app | wc -l | tr -d ' ')"
-          if [[ "$app_count" != 1 ]]; then
-            echo "The simulator build must produce exactly one PassVault.app; found $app_count." >&2
-            exit 1
-          fi
-          app_path="$(find "$RUNNER_TEMP/PassVaultDerivedData/Build/Products" \
-            -type d -name PassVault.app -print)"
-          echo "IOS_SCREENSHOT_APP_PATH=$app_path" >> "$GITHUB_ENV"
+          scripts/apple-linux/build-ios-app.sh store-simulator "$RUNNER_TEMP/ios-store"
+          ./gradlew --stop
+          echo "IOS_SCREENSHOT_APP_PATH=$RUNNER_TEMP/ios-store/PassVault.app" >> "$GITHUB_ENV"
       - name: Capture required iPhone screens
+        env:
+          X86SIM_MODEL: iPhone 17 Pro Max
         run: |
+          scripts/apple-linux/x86sim-boot.sh passvault-store-phone "$RUNNER_TEMP/ios-evidence/phone"
           ./scripts/capture-ios-store-screenshots.sh \
-            "$IOS_SCREENSHOT_APP_PATH" generated-store-assets/ios \
-            "$IOS_SCREENSHOT_PHONE_DEVICE" iphone
-          xcrun simctl shutdown "$IOS_SCREENSHOT_PHONE_DEVICE"
+            "$IOS_SCREENSHOT_APP_PATH" generated-store-assets/ios passvault-store-phone iphone
+          x86sim stop passvault-store-phone
       - name: Capture required iPad screens
+        env:
+          X86SIM_MODEL: iPad Pro 13-inch (M5)
         run: |
-          xcrun simctl boot "$IOS_SCREENSHOT_TABLET_DEVICE"
-          xcrun simctl bootstatus "$IOS_SCREENSHOT_TABLET_DEVICE" -b
+          scripts/apple-linux/x86sim-boot.sh passvault-store-tablet "$RUNNER_TEMP/ios-evidence/tablet"
           ./scripts/capture-ios-store-screenshots.sh \
-            "$IOS_SCREENSHOT_APP_PATH" generated-store-assets/ios \
-            "$IOS_SCREENSHOT_TABLET_DEVICE" ipad
+            "$IOS_SCREENSHOT_APP_PATH" generated-store-assets/ios passvault-store-tablet ipad
       - name: Remove screenshot simulators
         if: always()
         run: |
-          for device_id in \
-            "${IOS_SCREENSHOT_PHONE_DEVICE:-}" "${IOS_SCREENSHOT_TABLET_DEVICE:-}"; do
-            if [[ "$device_id" =~ ^[A-Fa-f0-9-]{36}$ ]]; then
-              xcrun simctl delete "$device_id" 2>/dev/null || true
-            fi
+          for device in passvault-store-phone passvault-store-tablet; do
+            x86sim device delete "$device" --stop >/dev/null 2>&1 || true
           done
+          rm -rf -- "$X86SIM_APPLESIM" "$RUNNER_TEMP/apple-inputs"
+      - name: Upload x86sim screenshot evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-store-screenshot-evidence
+          path: ${{ runner.temp }}/ios-evidence
+          if-no-files-found: ignore
+          retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: generated-ios-store-screenshots

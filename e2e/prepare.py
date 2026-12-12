@@ -8,9 +8,9 @@ import tempfile
 import time
 from pathlib import Path
 
+# The iOS row runs the arm64 Simulator app in x86sim on an x86_64 Linux runner.
 HOSTS = {"android": ("Linux", "x86_64"), "linux": ("Linux", "x86_64"),
-         "ios": ("Darwin", "arm64"), "macos-arm64": ("Darwin", "arm64"),
-         "macos-intel": ("Darwin", "x86_64"), "windows": ("Windows", "amd64")}
+         "ios": ("Linux", "x86_64"), "windows": ("Windows", "amd64")}
 
 
 def verify_host(row, system, machine):
@@ -68,20 +68,18 @@ def main():
         run("adb", "install", "-r", str(apk))
         run("adb", "shell", "pm", "clear", app)
     elif row == "ios":
+        from e2e import x86sim
         app = "com.passvault.ios.debug"
-        device = os.environ["AXE_DEVICE"]
-        build = work / "ios"
-        run("xcodebuild", "-project", "iosApp/iosApp.xcodeproj", "-scheme", "PassVault",
-            "-configuration", "Debug", "-destination", f"id={device}", "-derivedDataPath",
-            build, "CODE_SIGNING_ALLOWED=NO", "build")
-        bundle, = (build / "Build/Products/Debug-iphonesimulator").glob("*.app")
-        run("xcrun", "simctl", "install", device, bundle)
+        # Built by xtool earlier in the job (scripts/apple-linux/build-ios-app.sh simulator).
+        bundle = Path(os.environ["PV_IOS_APP"])
+        if not (bundle / "Info.plist").is_file():
+            raise RuntimeError("Simulator app bundle missing")
+        x86sim.install(bundle)
     else:
         app = "passvault"
         run_gradle(":app-desktop:createReleaseDistributable")
         package = Path("app-desktop/build/compose/binaries/main-release/app").resolve()
-        launcher = package / {"Linux": "PassVault/bin/PassVault", "Darwin":
-                              "PassVault.app/Contents/MacOS/PassVault",
+        launcher = package / {"Linux": "PassVault/bin/PassVault",
                               "Windows": "PassVault/PassVault.exe"}[platform.system()]
         if not launcher.is_file():
             raise RuntimeError("Packaged launcher missing")

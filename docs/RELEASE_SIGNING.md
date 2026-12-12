@@ -163,19 +163,22 @@ credential.
 
 CI first verifies the attested, architecture-specific candidate app-image ZIP
 and restores it without following escaping links. It creates no new application
-payload. CI then creates a temporary keychain, validates the certificate
-identity, Team ID, expiry, private-key pairing, and pinned SHA-256 fingerprint,
-and stores App Store Connect API-key notarization credentials in that keychain.
-The PKCS#12 password crosses only a private pipe to OpenSSL; its private key is
-streamed into Keychain as non-extractable material and is never passed on argv.
-The transient P8 and keychain are removed after use.
-JDK 21 `jpackage` signs the predefined image; CI restores the narrow runtime
-entitlements before sealing the outer bundle and creating the DMG. Every Mach-O
+payload. On an `ubuntu-24.04` runner,
+`scripts/apple-linux/stage-apple-signing-identity.sh` stages the PKCS#12 in a
+0700 runner-temporary directory. It validates the private-key pairing, expiry,
+pinned SHA-256 fingerprint and Developer ID common name. The password reaches
+the stager on standard input and OpenSSL over a file descriptor, and `rcodesign`
+reads it from a 0600 file, so it never appears on argv. The App Store Connect
+API key is encoded for `rcodesign` notarization, and every staged input is
+removed after use.
+`rcodesign` signs the promoted image inside-out with the narrow runtime
+entitlements and a secure timestamp, then CI builds the UDIF DMG. Every Mach-O
 object must have the expected Developer ID signer/Team ID, a secure timestamp,
-Hardened Runtime, strict `codesign` validity, and no `get-task-allow`. The DMG
-must receive an `Accepted` result from `notarytool`, have its ticket stapled and
-validated, and pass Gatekeeper checks for both the DMG and mounted app. The
-complete notarization log is retained privately.
+Hardened Runtime, a valid `rcodesign verify` result, and no `get-task-allow`.
+The DMG must receive an `Accepted` notarization result, and its ticket must be
+stapled. Gatekeeper (`spctl`) assessment is not available on Linux, so check it
+by hand on a Mac before publication. The complete notarization log is retained
+privately.
 
 The protected validation workflow records the candidate Desktop receipt, source
 workflow run, promotion-input hashes, and final signed hashes, then freezes the

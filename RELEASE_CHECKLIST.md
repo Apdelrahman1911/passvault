@@ -60,9 +60,11 @@ receipts. A changed-source candidate requires a separately authorized build numb
   recreation pass on a device/emulator.
 - [ ] Desktop resize/minimize/restore, shortcuts, menu/tray, clipboard, focus/minimize concealment, and file dialogs
   pass in a graphical session.
-- [ ] Candidate-matched `ui-test-actions` v5.0.0 reports pass on installed Android and iOS test builds and on
-  packaged macOS ARM64, macOS Intel, Windows and Linux builds. Record the date, source and artifact identities
-  and archive each row's JUnit and UI evidence. Verify signed installer upgrade and uninstall separately.
+- [ ] Candidate-matched `ui-test-actions` v5.4.1 reports pass on the installed Android test build, the iOS
+  Simulator build in x86sim, and the packaged Windows and Linux builds, all on Linux/Windows GitHub runners. Record
+  the date, source and artifact identities and archive each row's JUnit and UI evidence. macOS ARM64/Intel packages
+  are cross-built and verified structurally on Linux ([Apple on Linux CI](docs/APPLE_ON_LINUX_CI.md)); exercise
+  their UI on a Mac by hand. Verify signed installer upgrade and uninstall separately.
 - [ ] If shipping companion features, qualify the distributed CLI launchers and real broker clients, signed browser
   registration/pairing/uninstall, and any Apple extension targets claimed for the candidate. Record fixture and
   unit evidence independently of these installed paths.

@@ -14,7 +14,8 @@ def main():
         subprocess.run(["adb", "shell", "am", "start", "-W", "-n",
                         f"{app}/com.passvault.android.MainActivity"], check=True)
     elif os.environ["PV_ROW"] == "ios":
-        subprocess.run(["xcrun", "simctl", "launch", os.environ["AXE_DEVICE"], app], check=True)
+        from e2e import x86sim
+        x86sim.launch(app)
 
 
 if __name__ == "__main__":

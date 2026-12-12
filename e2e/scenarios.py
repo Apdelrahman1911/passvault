@@ -22,6 +22,14 @@ class UI:
 
     def cmd(self, command, **params):
         from agent import ClientError
+        if os.environ["PV_ROW"] == "ios" and command in ("clipboard.get", "clipboard.set"):
+            # The ui-test-actions x86sim backend has no pasteboard commands; use the
+            # same device's x86sim pasteboard (see e2e/x86sim.py; ui-test-actions#130).
+            from e2e import x86sim
+            if command == "clipboard.set":
+                x86sim.pbcopy(params["text"])
+                return {"ok": True}
+            return {"text": x86sim.pbpaste()}
         for attempt in range(4):
             try:
                 reply = self.client.command(command, params, uuid.uuid4().hex)
@@ -74,9 +82,9 @@ class UI:
                 if error.code not in {"unsupported_command", "invalid_arguments"}:
                     raise
         elif row == "ios":
-            # Never call iOS `keyboard.dismiss`: AXe's fallback presses Return/Done,
-            # which triggers ImeAction.Done/Next and submits the active form. Use
-            # PassVault's dedicated `nav.dismissKeyboard` accessory when present.
+            # Never press Return to dismiss the iOS keyboard: it triggers ImeAction.Done/Next
+            # and submits the active form. Use PassVault's dedicated `nav.dismissKeyboard`
+            # accessory when present.
             btn = next(
                 (
                     n for n in self.nodes()
@@ -376,51 +384,44 @@ class UI:
             target = self.target(field)
             try:
                 if row == "ios":
+                    from e2e import x86sim
                     from e2e.selectors import PASSWORD_KEYS
-                    if attempt == 0:
-                        # Native AXe typing appends. text.clear handles Compose refusing Select All.
-                        self.cmd("text.clear", **target)
-                        field = self.wait(key, "textbox", enabled=True)
-                        self.cmd("text.insert", **self.target(field), text=value, method="native")
-                    elif attempt == 1:
-                        # Fallback for Compose modal dialogs (e.g. AlertDialog) where a second focus
-                        # tap or AXe HID read-back fails: focus once, wait for dialog/keyboard shift,
-                        # and paste atomically via simulator clipboard.
+                    secret = key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True
+                    replaced = False
+                    if not secret and attempt == 0:
+                        # Verified, targeted software entry with native readback.
+                        try:
+                            self.cmd("text.replace", **target, text=value)
+                            replaced = True
+                        except (ClientError, RuntimeError):
+                            self.diag.append(f"ios_replace_fallback={key}")
+                            field = self.wait(key, "textbox", enabled=True)
+                    if not replaced:
+                        # ui-test-actions refuses secure-field entry on x86sim (ui-test-actions#130). Focus the field
+                        # through the session, then type into the native first responder.
                         b = field.get("bounds") or {}
-                        if (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
+                        if attempt and (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
                             self.cmd(
                                 "pointer.click",
                                 x=int(b["x"] + max(16, min(48, b["width"] // 4))),
                                 y=int(b["y"] + b["height"] // 2),
                             )
                         else:
-                            self.cmd("element.click", **target)
+                            self.cmd("element.click", **self.target(field))
                         time.sleep(0.5)
-                        self.cmd("text.insert", text=value, method="clipboard", replace=True)
-                        time.sleep(0.35)
-                        if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
-                            self.cmd("clipboard.set", text="")
-                        else:
-                            after = resolve(self.nodes(), key, self.language, "textbox")
-                            observed = (after.get("value") or after.get("text") or "") if after else ""
-                            self.diag.append(
-                                f"ios_fill_clip={key} matched={value in observed} "
-                                f"obs_len={len(observed)} exp_len={len(value)}"
-                            )
-                            if value not in observed and attempt < attempts - 1:
+                        try:
+                            x86sim.type_focused(value)
+                        except x86sim.X86SimError:
+                            self.diag.append(f"ios_type_err={key} attempt={attempt}")
+                            if attempt < attempts - 1:
+                                time.sleep(0.5)
                                 continue
-                    else:
-                        self.cmd("element.click", **target)
-                        time.sleep(0.5)
-                        self.cmd("text.insert", text=value, method="native", verify_text=False)
+                            raise
                         time.sleep(0.35)
-                        if key not in PASSWORD_KEYS and (field.get("properties") or {}).get("password") is not True:
+                        if not secret:
                             after = resolve(self.nodes(), key, self.language, "textbox")
                             observed = (after.get("value") or after.get("text") or "") if after else ""
-                            self.diag.append(
-                                f"ios_fill_unscoped={key} matched={value in observed} "
-                                f"obs_len={len(observed)} exp_len={len(value)}"
-                            )
+                            self.diag.append(f"ios_type={key} matched={value in observed}")
                             if value not in observed and attempt < attempts - 1:
                                 continue
                     self.dismiss_mobile_keyboard()

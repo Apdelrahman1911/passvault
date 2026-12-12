@@ -41,9 +41,11 @@ def drive():
         if client is None:
             raise TimeoutError("Timed out waiting for local ui-test-actions connection")
         if os.environ["PV_ROW"] == "ios":
-            # The driver can silently continue with AXe after an XCTest startup failure.
-            if b"UitaXCTestRunner started inside session on 127.0.0.1:" not in path.with_name("session.log").read_bytes():
-                raise RuntimeError("XCTest runner did not start")
+            # Require the Linux x86sim backend rather than any other iOS driver.
+            reply = client.command("device.info", {})
+            driver = ((reply.get("result") or {}).get("driver") or {}).get("name") if reply.get("ok") else None
+            if driver != "ios_x86sim":
+                raise RuntimeError("The session did not select the x86sim iOS backend")
         exercise(client, evidence, screenshots, diag=diag)
         status = 0
     except Exception as exc:

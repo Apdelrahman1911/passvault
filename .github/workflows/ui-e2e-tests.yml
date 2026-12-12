@@ -7,7 +7,7 @@ on:
     inputs:
       platform:
         type: choice
-        options: [all, android, ios, macos-arm64, macos-intel, windows, linux]
+        options: [all, android, ios, windows, linux]
         default: all
       mode:
         type: choice
@@ -30,8 +30,7 @@ jobs:
         run: |
           import json, os
           runners = {
-              "android": "ubuntu-24.04", "ios": "macos-26",
-              "macos-arm64": "macos-15", "macos-intel": "macos-15-intel",
+              "android": "ubuntu-24.04", "ios": "ubuntu-24.04",
               "windows": "windows-2025", "linux": "ubuntu-24.04",
           }
           rows = [dict(row=row, runner=runner, target=row.split("-")[0])
@@ -46,11 +45,26 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      # The iOS row pulls the private, age-encrypted Xcode inputs from GHCR.
+      packages: read
     defaults:
       run:
         shell: bash
     env:
+      # UI / ios: arm64 iOS Simulator build in x86sim on ubuntu-24.04 (docs/APPLE_ON_LINUX_CI.md).
+      X86SIM_DATA: /mnt/x86sim/data
+      X86SIM_CACHE: /mnt/x86sim/cache
+      X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+      X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_AOT_AUTOUPDATE: '0'
+      X86SIM_APP_AOT: '0'
+      X86SIM_OCR: '0'
+      A64_BOOTWATCH: '0'
+      A64_DROP: com.apple.PosterBoard
+      UI_TEST_IOS_X86SIM_TEXT_MODE: software-targeted
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
@@ -64,12 +78,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: 9216597542a100c0e504a99c3082cb90eb6661e4 # v5.0.0
+          ref: fe84ef4268aaa4ed4c915bd8e0c0cfef1002964c # v5.4.1
           path: .ui-driver
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: '3.12'
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -77,6 +88,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           gradle-home-cache-cleanup: true
+      # The Apple toolchain steps use the runner's system Python (PyYAML, Pillow), so they
+      # run before setup-python puts Python 3.12 first on PATH.
+      - name: Prepare Linux Apple toolchains and x86sim
+        if: matrix.row == 'ios'
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          targets: ios_simulator_arm64
+          simulator: 'true'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+      - name: Build PassVault for the iOS Simulator and boot an iPhone in x86sim
+        if: matrix.row == 'ios'
+        run: |
+          scripts/apple-linux/build-ios-app.sh simulator "$RUNNER_TEMP/ios-sim"
+          ./gradlew --stop
+          scripts/apple-linux/x86sim-boot.sh passvault-ui "$RUNNER_TEMP/ios-evidence"
+          rm -rf -- "$RUNNER_TEMP/apple-inputs" "$X86SIM_APPLESIM"
+          {
+            echo "PV_DEVICE=passvault-ui"
+            echo "PV_IOS_APP=$RUNNER_TEMP/ios-sim/PassVault.app"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
       - name: Verify harness and workflow pins
         if: matrix.row == 'linux'
         run: |
@@ -101,7 +136,7 @@ jobs:
           mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
           echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          echo "AXE_DEVICE=emulator-5554" >> "$GITHUB_ENV"
+          echo "PV_DEVICE=emulator-5554" >> "$GITHUB_ENV"
           adb version
           adb start-server
           echo no | "$tools/avdmanager" create avd --force --name passvault --package "$image" --path "$ANDROID_AVD_HOME/passvault.avd"
@@ -124,24 +159,19 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y at-spi2-core xclip dbus-x11 libatk-wrapper-java-jni python3-pyatspi xvfb openbox
           echo "NO_AT_BRIDGE=0" >> "$GITHUB_ENV"
-      - name: Boot iPhone and build XCTest adapter
-        if: matrix.row == 'ios'
-        run: |
-          bash e2e/ios.sh
       - id: prepare
         run: python -m e2e.prepare
       - id: client
         run: python -m e2e.start_client
-      - uses: ui-test-actions/ui-test-actions@9216597542a100c0e504a99c3082cb90eb6661e4 # v5.0.0
+      - uses: ui-test-actions/ui-test-actions@fe84ef4268aaa4ed4c915bd8e0c0cfef1002964c # v5.4.1
         with:
           target: ${{ matrix.target }}
           transport: local
           token-sha256: ${{ steps.prepare.outputs.digest }}
-          duration-minutes: '55'
-          startup-timeout-seconds: '240'
-          device: ${{ env.AXE_DEVICE }}
-          ios-axe-path: ${{ env.AXE_BINARY }}
-          ios-xctest-run: ${{ env.XCTEST_RUN }}
+          duration-minutes: '75'
+          startup-timeout-seconds: ${{ matrix.row == 'ios' && '600' || '240' }}
+          device: ${{ env.PV_DEVICE }}
+          ios-backend: ${{ matrix.row == 'ios' && 'x86sim' || 'auto' }}
           app-ids: ${{ env.PV_APP }}
           desktop-apps: ${{ steps.prepare.outputs.desktop || '{}' }}
           launch: python -m e2e.launch
@@ -165,3 +195,20 @@ jobs:
             ${{ env.PV_WORK }}/evidence.json
             ${{ env.PV_WORK }}/screenshots/*.png
           if-no-files-found: error
+      - name: Collect x86sim app state after a failure
+        if: failure() && matrix.row == 'ios'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-evidence"
+          timeout 30 x86sim --phone passvault-ui app-state com.passvault.ios.debug > "$RUNNER_TEMP/ios-evidence/app-state.txt" 2>&1 || true
+          cp "$PV_WORK/diagnostic.txt" "$RUNNER_TEMP/ios-evidence/" 2>/dev/null || true
+      - name: Stop x86sim
+        if: always() && matrix.row == 'ios'
+        run: x86sim stop passvault-ui > /dev/null 2>&1 || true
+      - name: Upload x86sim boot and app-state diagnostics
+        if: failure() && matrix.row == 'ios'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ui-x86sim-diagnostics
+          path: ${{ runner.temp }}/ios-evidence/
+          if-no-files-found: warn
+          retention-days: 3

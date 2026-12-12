@@ -561,36 +561,38 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
       RELEASE_BUILD_NUMBER: ${{ needs.validate.outputs.version_code }}
-    # Compose Multiplatform 1.11 links UIKit symbols introduced with the
-    # Xcode 26 SDK. Use the standard Intel image's additional RAM for the
-    # 4 GiB Kotlin/Native heap plus Xcode, rather than the 7 GiB Arm64 host.
+    # Linux-hosted App Store build (docs/APPLE_ON_LINUX_CI.md): xtool builds the Release
+    # iPhoneOS IPA against the private Xcode 27.2 SDK with the kotlin-linux-apple overlay,
+    # rcodesign signs it with the Apple Distribution identity and App Store profile, and
+    # the App Store Connect Build Uploads REST API delivers it, on ubuntu-24.04.
     # The application destination remains physical iOS/Arm64, not simulator.
-    runs-on: macos-26-intel
-    timeout-minutes: 90
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
     environment: ${{ needs.validate.outputs.environment }}
     permissions:
       artifact-metadata: write
       attestations: write
       contents: read
       id-token: write
+      packages: read
     steps:
-      - name: Require isolated GitHub-hosted macOS runner
+      - name: Require isolated GitHub-hosted runner
         run: |
           if [[ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]]; then
             echo "Production Apple signing is restricted to an ephemeral GitHub-hosted runner." >&2
             exit 1
           fi
-          memory_bytes="$(sysctl -n hw.memsize)"
-          if (( memory_bytes < 12 * 1024 * 1024 * 1024 )); then
-            echo "iOS archiving requires at least 12 GiB host RAM for the compiler and Xcode." >&2
+          memory_kib="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+          if (( memory_kib < 15 * 1024 * 1024 )); then
+            echo "The iOS release link requires at least 15 GiB host RAM." >&2
             exit 1
           fi
-          echo "iOS archive host RAM bytes: $memory_bytes; Gradle heap: 4096 MiB."
+          echo "iOS release host RAM KiB: $memory_kib; Kotlin/Native link heap: 5 GiB."
 
       - name: Initialize private runtime paths
         run: |
           echo "PRIVATE_RUNTIME=$RUNNER_TEMP/passvault-release" >> "$GITHUB_ENV"
-          echo "KEYCHAIN_PATH=$RUNNER_TEMP/passvault-release/release.keychain-db" >> "$GITHUB_ENV"
+          echo "IOS_SIGNING_DIR=$RUNNER_TEMP/passvault-release/identity" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -611,20 +613,36 @@ jobs:
           ruby-version: ${{ env.RUBY_VERSION }}
           bundler-cache: true
 
-      - name: Require Xcode 26 or newer
+      - name: Prepare Linux Apple toolchains
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          targets: ios_arm64
+          app: 'true'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+
+      - name: Install pinned rcodesign
+        run: bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" rcodesign
+
+      - name: Require Xcode 26 or newer iPhoneOS SDK
         run: |
-          XCODE_VERSION="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
-          XCODE_MAJOR="${XCODE_VERSION%%.*}"
-          if [[ ! "$XCODE_MAJOR" =~ ^[0-9]+$ || "$XCODE_MAJOR" -lt 26 ]]; then
-            echo "PassVault iOS release builds require Xcode 26 or newer; found $XCODE_VERSION." >&2
-            exit 1
-          fi
-          echo "Xcode release toolchain: $XCODE_VERSION"
+          python3 -I - "$APPLE_XCODE_APP" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          sdks = Path(sys.argv[1], "Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs")
+          versions = sorted(json.loads((sdk / "SDKSettings.json").read_text())["Version"]
+                            for sdk in sdks.glob("iPhoneOS*.sdk") if not sdk.is_symlink())
+          if not versions or int(versions[-1].split(".")[0]) < 26:
+              sys.exit(f"PassVault iOS release builds require the Xcode 26 SDK or newer; found {versions}.")
+          print(f"iPhoneOS release SDK: {versions[-1]}")
+          PY
 
       - name: Validate Fastlane runtime
         run: bundle exec fastlane --version
 
-      - name: Create private runtime inputs and signing keychain
+      - name: Create private runtime inputs and signing identity
         env:
           IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
@@ -640,6 +658,7 @@ jobs:
           PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
         run: |
           set -euo pipefail
+          umask 077
           install -d -m 700 "$PRIVATE_RUNTIME/store-input" "$PRIVATE_RUNTIME/store" "$PRIVATE_RUNTIME/export"
           ios_certificate_base64="$IOS_CERTIFICATE_BASE64"
           ios_certificate_password="$IOS_CERTIFICATE_PASSWORD"
@@ -656,45 +675,44 @@ jobs:
           ruby scripts/extract-store-metadata-archive.rb \
             "$PRIVATE_RUNTIME/store-metadata.tar.gz" "$PRIVATE_RUNTIME/store-input"
 
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 32)"
-          ORIGINAL_KEYCHAINS_PATH="$PRIVATE_RUNTIME/original-user-keychains.txt"
-          source scripts/lib/macos-keychain.sh
-          passvault_capture_user_keychains "$ORIGINAL_KEYCHAINS_PATH"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          printf '%s\n' "$ios_certificate_password" |
-            scripts/import-apple-signing-certificate.sh \
-              "$PRIVATE_RUNTIME/distribution.p12" "$KEYCHAIN_PATH" >/dev/null
+          # rcodesign reads the identity from IOS_SIGNING_DIR; the password reaches the
+          # stager on stdin and OpenSSL over a file descriptor, never argv.
+          identity_report="$(printf '%s\n' "$ios_certificate_password" |
+            scripts/apple-linux/stage-apple-signing-identity.sh \
+              "$PRIVATE_RUNTIME/distribution.p12" "$IOS_SIGNING_DIR")"
           ios_certificate_password=""
           unset ios_certificate_password
           rm -f -- "$PRIVATE_RUNTIME/distribution.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s \
-            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" >/dev/null
-          passvault_activate_release_keychain "$KEYCHAIN_PATH" "$ORIGINAL_KEYCHAINS_PATH"
-          CODESIGN_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | \
-            awk '$2 ~ /^[0-9A-Fa-f]{40}$/ { print toupper($2); exit }')"
+          CODESIGN_IDENTITY="$(sed -n 's/^CERTIFICATE_SHA1=//p' <<< "$identity_report")"
           if [[ ! "$CODESIGN_IDENTITY" =~ ^[0-9A-F]{40}$ ]]; then
-            echo "The imported Apple Distribution identity is unavailable." >&2
+            echo "The staged Apple Distribution identity is unavailable." >&2
             exit 1
           fi
           expected_codesign_identity="$(printf '%s' "$EXPECTED_IOS_SIGNING_SHA1" | tr -cd '0-9A-Fa-f' | tr '[:lower:]' '[:upper:]')"
           if [[ ! "$expected_codesign_identity" =~ ^[0-9A-F]{40}$ ||
                 "$CODESIGN_IDENTITY" != "$expected_codesign_identity" ]]; then
-            echo "The imported Apple Distribution identity does not match candidate provenance." >&2
+            echo "The staged Apple Distribution identity does not match candidate provenance." >&2
+            exit 1
+          fi
+          SIGNING_IDENTITY_NAME="$(openssl x509 -in "$IOS_SIGNING_DIR/certificate.pem" -noout \
+            -subject -nameopt utf8,sep_multiline | sed -n 's/^    CN=//p')"
+          if [[ ! "$SIGNING_IDENTITY_NAME" =~ ^(Apple|iPhone)\ Distribution:\ .+\ \(${EXPECTED_TEAM_ID}\)$ ]]; then
+            echo "The staged certificate is not an Apple Distribution identity for the configured team." >&2
             exit 1
           fi
 
-          security cms -D -i "$PRIVATE_RUNTIME/profile.mobileprovision" > "$PRIVATE_RUNTIME/profile.plist"
-          PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_APP_IDENTIFIER="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_ENTITLEMENT_TEAM="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.team-identifier' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_GET_TASK_ALLOW="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_BETA_REPORTS="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:beta-reports-active' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_EXPIRATION="$(sed -n '/<key>ExpirationDate<\/key>/{n;s/.*<date>\(.*\)<\/date>.*/\1/p;}' "$PRIVATE_RUNTIME/profile.plist")"
-          PROFILE_EXPIRATION_EPOCH="$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$PROFILE_EXPIRATION" '+%s' 2>/dev/null || true)"
+          openssl cms -verify -noverify -inform DER -in "$PRIVATE_RUNTIME/profile.mobileprovision" \
+            -out "$PRIVATE_RUNTIME/profile.plist" 2>/dev/null
+          plist_get=(python3 -I scripts/apple-linux/plist-get.py "$PRIVATE_RUNTIME/profile.plist")
+          PROFILE_UUID="$("${plist_get[@]}" UUID)"
+          PROFILE_NAME="$("${plist_get[@]}" Name)"
+          PROFILE_TEAM_ID="$("${plist_get[@]}" TeamIdentifier:0)"
+          PROFILE_APP_IDENTIFIER="$("${plist_get[@]}" Entitlements:application-identifier)"
+          PROFILE_ENTITLEMENT_TEAM="$("${plist_get[@]}" Entitlements:com.apple.developer.team-identifier)"
+          PROFILE_GET_TASK_ALLOW="$("${plist_get[@]}" Entitlements:get-task-allow)"
+          PROFILE_BETA_REPORTS="$("${plist_get[@]}" Entitlements:beta-reports-active)"
+          PROFILE_EXPIRATION="$("${plist_get[@]}" ExpirationDate)"
+          PROFILE_EXPIRATION_EPOCH="$(date -u -d "$PROFILE_EXPIRATION" '+%s' 2>/dev/null || true)"
           if [[ ! "$PROFILE_UUID" =~ ^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$ ||
                 -z "$PROFILE_NAME" || "$PROFILE_NAME" == *$'\n'* || "$PROFILE_NAME" == *$'\r'* ||
                 ! "$EXPECTED_TEAM_ID" =~ ^[A-Z0-9]{10}$ ||
@@ -703,16 +721,22 @@ jobs:
                 "$PROFILE_APP_IDENTIFIER" != "$EXPECTED_TEAM_ID.$EXPECTED_BUNDLE_ID" ||
                 "$PROFILE_GET_TASK_ALLOW" != false || "$PROFILE_BETA_REPORTS" != true ||
                 -z "$PROFILE_EXPIRATION_EPOCH" || "$PROFILE_EXPIRATION_EPOCH" -le "$(date -u '+%s')" ]] ||
-              /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' \
-                "$PRIVATE_RUNTIME/profile.plist" >/dev/null 2>&1 ||
-              [[ "$(/usr/libexec/PlistBuddy -c 'Print :ProvisionsAllDevices' \
-                "$PRIVATE_RUNTIME/profile.plist" 2>/dev/null || true)" == true ]]; then
+              "${plist_get[@]}" ProvisionedDevices >/dev/null 2>&1 ||
+              [[ "$("${plist_get[@]}" ProvisionsAllDevices 2>/dev/null || true)" == true ]]; then
             echo "The provisioning profile identity does not match the configured App Store app." >&2
             exit 1
           fi
-          install -d "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$PRIVATE_RUNTIME/profile.mobileprovision" \
-            "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          # Xcode's export refused a profile that does not list the signing certificate.
+          profile_lists_identity=false
+          while IFS= read -r profile_certificate; do
+            fingerprint="$(printf '%s' "$profile_certificate" | openssl base64 -d -A |
+              openssl x509 -inform DER -noout -fingerprint -sha1 | sed 's/^[^=]*=//' | tr -d ':')"
+            [[ "${fingerprint^^}" == "$CODESIGN_IDENTITY" ]] && profile_lists_identity=true
+          done < <("${plist_get[@]}" DeveloperCertificates)
+          if [[ "$profile_lists_identity" != true ]]; then
+            echo "The provisioning profile does not include the Apple Distribution certificate." >&2
+            exit 1
+          fi
 
           ./scripts/prepare-mobile-store-metadata.sh \
             "$PRIVATE_RUNTIME/store-input" "$PRIVATE_RUNTIME/store" "$RELEASE_BUILD_NUMBER"
@@ -721,6 +745,7 @@ jobs:
             printf 'PROFILE_UUID=%s\n' "$PROFILE_UUID"
             printf 'PROFILE_NAME=%s\n' "$PROFILE_NAME"
             printf 'CODESIGN_IDENTITY=%s\n' "$CODESIGN_IDENTITY"
+            printf 'SIGNING_IDENTITY_NAME=%s\n' "$SIGNING_IDENTITY_NAME"
             printf 'STORE_METADATA_ROOT=%s\n' "$PRIVATE_RUNTIME/store"
           } >> "$GITHUB_ENV"
 
@@ -737,7 +762,7 @@ jobs:
           export ASC_PRIVATE_KEY_FILE="$PRIVATE_RUNTIME/app-store-connect-key.p8"
           ruby scripts/validate-app-store-connect.rb
 
-      - name: Archive and export signed IPA
+      - name: Build, sign and archive the App Store IPA
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py ios {0}
         env:
           TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
@@ -747,57 +772,36 @@ jobs:
         run: |
           ./scripts/validate-ios-export-compliance.sh
           case "$EXPORT_COMPLIANCE_STATUS" in
-            EXEMPT_APPROVED) ENCRYPTION_FLAG=NO ;;
-            NON_EXEMPT_APPROVED) ENCRYPTION_FLAG=YES ;;
+            EXEMPT_APPROVED) ENCRYPTION_FLAG=false ;;
+            NON_EXEMPT_APPROVED) ENCRYPTION_FLAG=true ;;
             *) echo "Approved export compliance is required." >&2; exit 1 ;;
           esac
+          # xtool Release iPhoneOS build with the store identity (scripts/apple-linux/ios_settings.py).
+          PASSVAULT_IOS_MARKETING_VERSION="$RELEASE_VERSION" \
+          PASSVAULT_IOS_BUILD_VERSION="$RELEASE_BUILD_NUMBER" \
+          PASSVAULT_IOS_BUNDLE_ID="$BUNDLE_ID" \
+          PASSVAULT_IOS_NON_EXEMPT_ENCRYPTION="$ENCRYPTION_FLAG" \
+            scripts/apple-linux/build-ios-app.sh device "$PRIVATE_RUNTIME/unsigned"
+
+          # App Store distribution signature (replaces xcodebuild -exportArchive, manual signing).
+          IPA_PATH="$PRIVATE_RUNTIME/export/PassVault.ipa"
+          IOS_SIGNING_SHA1="$CODESIGN_IDENTITY" scripts/apple-linux/sign-ios-ipa.sh \
+            "$PRIVATE_RUNTIME/unsigned/PassVault-unsigned.ipa" \
+            "$PRIVATE_RUNTIME/profile.mobileprovision" "$IPA_PATH"
           ARCHIVE_PATH="$PRIVATE_RUNTIME/PassVault.xcarchive"
-          xcodebuild archive -jobs 1 \
-            -derivedDataPath "${PASSVAULT_RELEASE_DERIVED_DATA:?}" \
-            -project iosApp/iosApp.xcodeproj \
-            -scheme PassVault \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$ARCHIVE_PATH" \
-            TEAM_ID="$TEAM_ID" \
-            DEVELOPMENT_TEAM="$TEAM_ID" \
-            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
-            MARKETING_VERSION="$RELEASE_VERSION" \
-            CURRENT_PROJECT_VERSION="$RELEASE_BUILD_NUMBER" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="$CODESIGN_IDENTITY" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
-            INFOPLIST_KEY_ITSAppUsesNonExemptEncryption="$ENCRYPTION_FLAG" \
-            LD_GENERATE_MAP_FILE=YES \
-            LD_MAP_FILE_PATH="$PRIVATE_RUNTIME/PassVault-LinkMap.txt"
+          python3 -I scripts/apple-linux/assemble-ios-xcarchive.py \
+            "$IPA_PATH" "$PRIVATE_RUNTIME/unsigned/PassVault.app.dSYM.zip" "$ARCHIVE_PATH" \
+            --team "$TEAM_ID" --signing-identity "$SIGNING_IDENTITY_NAME"
+          install -m 600 "$PRIVATE_RUNTIME/unsigned/PassVault-LinkMap.txt" \
+            "$PRIVATE_RUNTIME/PassVault-LinkMap.txt"
+          rm -rf -- "$PRIVATE_RUNTIME/unsigned"
 
           APP_PLIST="$ARCHIVE_PATH/Products/Applications/PassVault.app/Info.plist"
           ./scripts/validate-ios-export-compliance.sh "$APP_PLIST"
-
-          /usr/bin/plutil -create xml1 "$PRIVATE_RUNTIME/ExportOptions.plist"
-          /usr/libexec/PlistBuddy -c 'Add :method string app-store-connect' "$PRIVATE_RUNTIME/ExportOptions.plist"
-          /usr/libexec/PlistBuddy -c 'Add :signingStyle string manual' "$PRIVATE_RUNTIME/ExportOptions.plist"
-          /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM_ID" "$PRIVATE_RUNTIME/ExportOptions.plist"
-          /usr/libexec/PlistBuddy -c 'Add :manageAppVersionAndBuildNumber bool false' "$PRIVATE_RUNTIME/ExportOptions.plist"
-          /usr/libexec/PlistBuddy -c 'Add :uploadSymbols bool true' "$PRIVATE_RUNTIME/ExportOptions.plist"
-          /usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' "$PRIVATE_RUNTIME/ExportOptions.plist"
-          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$BUNDLE_ID string $PROFILE_NAME" \
-            "$PRIVATE_RUNTIME/ExportOptions.plist"
-          xcodebuild -exportArchive -jobs 1 \
-            -archivePath "$ARCHIVE_PATH" \
-            -exportPath "$PRIVATE_RUNTIME/export" \
-            -exportOptionsPlist "$PRIVATE_RUNTIME/ExportOptions.plist"
-          ipa_count="$(find "$PRIVATE_RUNTIME/export" -maxdepth 1 -type f -name '*.ipa' | wc -l | tr -d ' ')"
-          if [[ "$ipa_count" != 1 ]]; then
-            echo "The App Store export must produce exactly one IPA; found $ipa_count." >&2
-            exit 1
-          fi
-          IPA_PATH="$(find "$PRIVATE_RUNTIME/export" -maxdepth 1 -type f -name '*.ipa' -print)"
-          ./scripts/verify-ios-exported-artifact.sh \
+          IOS_SIGNING_SHA1="$CODESIGN_IDENTITY" ./scripts/verify-ios-exported-artifact.sh \
             "$ARCHIVE_PATH" "$IPA_PATH" "$TEAM_ID" "$BUNDLE_ID" "$PROFILE_UUID" \
             "$RELEASE_VERSION" "$RELEASE_BUILD_NUMBER" \
             "$PRIVATE_RUNTIME/PassVault-LinkMap.txt"
-          echo "IOS_IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
 
       - name: Bind exact signed iOS artifacts to candidate provenance
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py plain {0}
@@ -813,9 +817,9 @@ jobs:
             "$provenance_root/PassVault-$RECEIPT_VERSION-$RECEIPT_BUILD_NUMBER.ipa"
           install -m 600 "${IOS_LINK_MAP_PATH:?}" \
             "$provenance_root/PassVault-LinkMap.txt"
-          /usr/bin/ditto -c -k --sequesterRsrc --keepParent \
-            "${IOS_ARCHIVE_PATH:?}" \
-            "$provenance_root/PassVault-$RECEIPT_VERSION-$RECEIPT_BUILD_NUMBER.xcarchive.zip"
+          (cd "$(dirname "${IOS_ARCHIVE_PATH:?}")" &&
+            zip -qry -X "$provenance_root/PassVault-$RECEIPT_VERSION-$RECEIPT_BUILD_NUMBER.xcarchive.zip" \
+              "$(basename "$IOS_ARCHIVE_PATH")")
           chmod 600 "$provenance_root/PassVault-$RECEIPT_VERSION-$RECEIPT_BUILD_NUMBER.xcarchive.zip"
           source_tree="$(git rev-parse "$GITHUB_SHA^{tree}")"
           RECEIPT_PLATFORM=ios \
@@ -885,31 +889,12 @@ jobs:
           PASSVAULT_REQUIRED_TESTING_CONFIRMED: ${{ inputs.testing_confirmation }}
         run: bundle exec fastlane ios internal
 
-      - name: Remove private runtime inputs and keychain
+      - name: Remove private runtime inputs and signing identity
         if: always()
         run: |
           set -euo pipefail
-          source scripts/lib/macos-keychain.sh
-          # An interrupted archive/HOLD cannot authorize deleting its keychain or DerivedData.
+          # An interrupted build/HOLD cannot authorize deleting its private runtime.
           bash scripts/ci-python.sh scripts/release-build.py ready
-          profile_uuid="${PROFILE_UUID:-}"
-          if [[ -z "$profile_uuid" && -f "$PRIVATE_RUNTIME/profile.plist" ]]; then
-            profile_uuid="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PRIVATE_RUNTIME/profile.plist" 2>/dev/null || true)"
-          fi
-          if [[ "$profile_uuid" =~ ^[A-Fa-f0-9-]{36}$ ]]; then
-            profile="$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
-            test ! -f "$profile" || rm -f -- "$profile"
-          fi
-          if [[ -f "$PRIVATE_RUNTIME/original-user-keychains.txt" ]]; then
-            passvault_restore_user_keychains "$PRIVATE_RUNTIME/original-user-keychains.txt" || {
-              echo "HOLD: failed to restore the original keychain list." >&2; exit 1;
-            }
-          fi
-          if [[ -f "$KEYCHAIN_PATH" ]]; then
-            security delete-keychain "$KEYCHAIN_PATH" || {
-              echo "HOLD: failed to delete the owned signing keychain." >&2; exit 1;
-            }
-          fi
           if [[ -d "${PRIVATE_RUNTIME:-}" ]]; then
             if [[ "$PRIVATE_RUNTIME" != "$RUNNER_TEMP/passvault-release" || -L "$PRIVATE_RUNTIME" ]]; then
               echo "HOLD: unsafe private release cleanup path." >&2; exit 1
@@ -918,6 +903,7 @@ jobs:
               echo "HOLD: private release cleanup failed." >&2; exit 1;
             }
           fi
+          rm -rf -- "$RUNNER_TEMP/apple-inputs"
 
       - name: Remove retained local release outputs
         if: always()
@@ -1046,7 +1032,7 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
       RELEASE_BUILD_NUMBER: ${{ needs.validate.outputs.version_code }}
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: ${{ needs.validate.outputs.environment }}
     permissions:

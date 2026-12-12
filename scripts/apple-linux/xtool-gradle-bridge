@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Gradle entry point xtool uses for the PassVaultShared framework producer.
+# xtool itself runs with AppImage libraries; Gradle and Kotlin/Native must not inherit them.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true ]]
+if [[ -v PASSVAULT_HOST_LD_LIBRARY_PATH ]]; then
+  if [[ -n $PASSVAULT_HOST_LD_LIBRARY_PATH ]]; then
+    export LD_LIBRARY_PATH="$PASSVAULT_HOST_LD_LIBRARY_PATH"
+  else
+    unset LD_LIBRARY_PATH
+  fi
+fi
+exec "${KOTLIN_LINUX_APPLE:?}/scripts/native-tool" gradle "$PWD/gradlew" --console=plain "$@"

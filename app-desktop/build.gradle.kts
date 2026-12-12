@@ -863,7 +863,22 @@ val nativeBiometricBuildDirectory = project.layout.buildDirectory.dir("native-bi
 val nativeBiometricStagingDirectory = project.layout.buildDirectory.dir("native-biometric/staged")
 val hostOperatingSystem = System.getProperty("os.name").lowercase()
 val hostArchitecture = System.getProperty("os.arch").lowercase()
+// macOS Desktop images are assembled on Linux runners (docs/APPLE_ON_LINUX_CI.md):
+// -Ppassvault.desktop.crossTarget=macos-arm64|macos-x64 selects the macOS Compose runtime and
+// -Ppassvault.desktop.biometricBridge names the bridge cross-built against the macOS SDK.
+val desktopCrossTarget = providers.gradleProperty("passvault.desktop.crossTarget").orNull
+    ?.also { target ->
+        require(target == "macos-arm64" || target == "macos-x64") {
+            "passvault.desktop.crossTarget must be macos-arm64 or macos-x64"
+        }
+    }
+val desktopCrossBiometricBridge = desktopCrossTarget?.let {
+    providers.gradleProperty("passvault.desktop.biometricBridge").orNull
+        ?.let(::file)
+        ?: error("passvault.desktop.crossTarget requires passvault.desktop.biometricBridge")
+}
 val nativeBiometricPlatform = when {
+    desktopCrossTarget != null -> desktopCrossTarget
     hostOperatingSystem.contains("mac") && hostArchitecture in setOf("aarch64", "arm64") -> "macos-arm64"
     hostOperatingSystem.contains("mac") && hostArchitecture in setOf("amd64", "x86_64") -> "macos-x64"
     hostOperatingSystem.contains("win") && hostArchitecture in setOf("amd64", "x86_64") -> "windows-x64"
@@ -874,7 +889,7 @@ val nativeBiometricLibraryName = when {
     nativeBiometricPlatform == "windows-x64" -> "passvault_biometric.dll"
     else -> null
 }
-val configureDesktopBiometricBridge = nativeBiometricPlatform?.let { platform ->
+val configureDesktopBiometricBridge = nativeBiometricPlatform?.takeIf { desktopCrossTarget == null }?.let { platform ->
     tasks.register<Exec>("configureDesktopBiometricBridge") {
         group = "build setup"
         description = "Configures the reviewed native biometric bridge for $platform."
@@ -939,18 +954,22 @@ val testDesktopBiometricBridge = buildDesktopBiometricBridge?.let { buildTask ->
         )
     }
 }
-val stageDesktopBiometricBridge = buildDesktopBiometricBridge?.let { buildTask ->
+val stageDesktopBiometricBridge = nativeBiometricPlatform?.let {
     tasks.register<StageDesktopBiometricBridge>("stageDesktopBiometricBridge") {
         group = "build setup"
         description = "Stages the native biometric bridge with a strict checksum manifest."
-        dependsOn(buildTask)
-        sourceLibrary.set(nativeBiometricBuildDirectory.map { directory ->
-            if (nativeBiometricPlatform == "windows-x64") {
-                directory.file("Release/$nativeBiometricLibraryName")
-            } else {
-                directory.file(requireNotNull(nativeBiometricLibraryName))
-            }
-        })
+        if (desktopCrossBiometricBridge != null) {
+            sourceLibrary.set(desktopCrossBiometricBridge)
+        } else {
+            dependsOn(requireNotNull(buildDesktopBiometricBridge))
+            sourceLibrary.set(nativeBiometricBuildDirectory.map { directory ->
+                if (nativeBiometricPlatform == "windows-x64") {
+                    directory.file("Release/$nativeBiometricLibraryName")
+                } else {
+                    directory.file(requireNotNull(nativeBiometricLibraryName))
+                }
+            })
+        }
         platform.set(requireNotNull(nativeBiometricPlatform))
         libraryName.set(requireNotNull(nativeBiometricLibraryName))
         integrityPolicy.set(
@@ -1013,7 +1032,7 @@ tasks.configureEach {
     }
 }
 
-if (stageDesktopBiometricBridge != null) {
+if (stageDesktopBiometricBridge != null && desktopCrossTarget == null) {
     tasks.withType<JavaExec>().configureEach {
         if (name == "run" || name == "desktopRun") {
             dependsOn(stageDesktopBiometricBridge)
@@ -1070,7 +1089,15 @@ kotlin {
                 implementation(project(":core:designsystem"))
                 implementation(project(":core:devtools"))
                 implementation(project(":core:passkeys"))
-                implementation(compose.desktop.currentOs)
+                implementation(
+                    when (desktopCrossTarget) {
+                        // The named Compose accessors are deprecated; name the artifact directly.
+                        "macos-arm64", "macos-x64" ->
+                            "org.jetbrains.compose.desktop:desktop-jvm-$desktopCrossTarget:" +
+                                libs.versions.compose.multiplatform.get()
+                        else -> compose.desktop.currentOs
+                    },
+                )
                 implementation(libs.compose.components.resources)
                 implementation(libs.koin.core)
                 implementation(libs.lifecycle.viewmodel)
@@ -1345,6 +1372,7 @@ if (System.getenv("MACOS_SIGN")?.toBooleanStrictOrNull() == true) {
 
 val adHocSignUnsignedMacOsApp =
     if (
+        desktopCrossTarget == null &&
         nativeBiometricPlatform?.startsWith("macos-") == true &&
         System.getenv("MACOS_SIGN")?.toBooleanStrictOrNull() != true
     ) {
@@ -1484,4 +1512,104 @@ tasks.register<Zip>("packagePortable") {
 
 tasks.withType<AbstractJLinkTask>().configureEach {
     dependsOn(copyDistributionFiles)
+}
+
+/*
+ * macOS Desktop images assembled on Linux (docs/APPLE_ON_LINUX_CI.md). With
+ * -Ppassvault.desktop.crossTarget, stageMacOsCrossAppContent writes the launcher
+ * inputs that jpackage would place in PassVault.app/Contents/app: the release jars,
+ * the merged app resources and launch.json for scripts/apple-linux/assemble-macos-desktop-app.py.
+ * verifyMacOsCrossImage then runs the installed-image verifiers against the assembled .app.
+ */
+if (desktopCrossTarget != null) {
+    val crossRoot = project.layout.buildDirectory.dir("macos-cross/$desktopCrossTarget")
+    val desktopJarTask = tasks.named<Jar>("desktopJar")
+    val desktopRuntimeClasspath = configurations.named("desktopRuntimeClasspath")
+    val crossJvmArgs = compose.desktop.application.jvmArgs.toList()
+    val crossMainClass = requireNotNull(compose.desktop.application.mainClass)
+    val crossTargetName: String = desktopCrossTarget
+    val crossModules = compose.desktop.application.nativeDistributions.modules.toList()
+    val crossVersion = versionName
+    val crossCopyright = "© 2026 $copyrightHolder. All rights reserved."
+    val stageMacOsCrossAppContent = tasks.register<Sync>("stageMacOsCrossAppContent") {
+        group = "distribution"
+        description = "Stages the release jars and app resources for a macOS image assembled on Linux."
+        dependsOn(validateDesktopPublisherMetadata, prepareDesktopAppResources)
+        duplicatesStrategy = DuplicatesStrategy.FAIL
+        into(crossRoot.map { root -> root.dir("content") })
+        into("app") {
+            from(desktopJarTask)
+            from(desktopRuntimeClasspath)
+        }
+        into("app/resources") {
+            from(generatedDesktopAppResources.map { root -> root.dir("common") })
+            from(generatedDesktopAppResources.map { root -> root.dir("macos") })
+            from(generatedDesktopAppResources.map { root -> root.dir(crossTargetName) })
+        }
+        val launchFile = crossRoot.map { root -> root.file("launch.json") }
+        val classpathFiles = files(desktopJarTask, desktopRuntimeClasspath)
+        outputs.file(launchFile)
+        doLast {
+            fun json(value: String) = buildString {
+                append('"')
+                value.forEach { char ->
+                    when {
+                        char == '"' -> append("\\\"")
+                        char == '\\' -> append("\\\\")
+                        char < ' ' -> append("\\u%04x".format(char.code))
+                        else -> append(char)
+                    }
+                }
+                append('"')
+            }
+            val classpath = classpathFiles.files.map { file -> file.name }
+            check(classpath.size == classpath.toSet().size) { "Duplicate jar names in the macOS image." }
+            launchFile.get().asFile.writeText(
+                "{\n" +
+                    "  \"target\": ${json(crossTargetName)},\n" +
+                    "  \"mainClass\": ${json(crossMainClass)},\n" +
+                    "  \"version\": ${json(crossVersion)},\n" +
+                    "  \"bundleId\": \"com.passvault.desktop\",\n" +
+                    "  \"packageName\": \"PassVault\",\n" +
+                    "  \"minimumSystemVersion\": \"11.0\",\n" +
+                    "  \"appCategory\": \"public.app-category.productivity\",\n" +
+                    "  \"copyright\": ${json(crossCopyright)},\n" +
+                    "  \"classpath\": [${classpath.joinToString(", ") { name -> json(name) }}],\n" +
+                    "  \"modules\": [${crossModules.joinToString(", ") { module -> json(module) }}],\n" +
+                    "  \"jvmArgs\": [${crossJvmArgs.joinToString(", ") { arg -> json(arg) }}]\n" +
+                    "}\n",
+            )
+        }
+    }
+    val crossImage = providers.gradleProperty("passvault.desktop.crossImage")
+        .map { path -> project.layout.projectDirectory.dir(path) }
+        .orElse(crossRoot.map { root -> root.dir("image") })
+    val verifyCrossLegal = tasks.register<VerifyDesktopInstalledLegalNotices>("verifyMacOsCrossLegalNotices") {
+        group = "verification"
+        description = "Verifies the legal notices in the macOS image assembled on Linux."
+        distributableDirectory.set(crossImage)
+        legalDocuments.from(rootProject.files("LICENSE.txt", "NOTICE.txt", "THIRD_PARTY_NOTICES.md"))
+        thirdPartyLicenseDirectory.set(rootProject.layout.projectDirectory.dir("THIRD_PARTY_LICENSES"))
+    }
+    val verifyCrossRuntime = tasks.register<VerifyDesktopInstalledRuntime>("verifyMacOsCrossRuntime") {
+        group = "verification"
+        description = "Verifies the bundled SQLite target matrix in the macOS image assembled on Linux."
+        distributableDirectory.set(crossImage)
+        sqliteVersion.set(libs.versions.sqlite.bundled)
+    }
+    val verifyCrossBridge = tasks.register<VerifyDesktopInstalledBiometricBridge>("verifyMacOsCrossBiometricBridge") {
+        group = "verification"
+        description = "Verifies the checksum-bound biometric bridge in the macOS image assembled on Linux."
+        distributableDirectory.set(crossImage)
+        platform.set(crossTargetName)
+        libraryName.set("libpassvault_biometric.dylib")
+        integrityPolicy.set("sha256-or-developer-id")
+        requireMacOsDeveloperId.set(false)
+    }
+    tasks.register("verifyMacOsCrossImage") {
+        group = "verification"
+        description = "Runs the installed-image verifiers against the macOS image assembled on Linux."
+        dependsOn(verifyCrossLegal, verifyCrossRuntime, verifyCrossBridge)
+    }
+    stageMacOsCrossAppContent.configure { mustRunAfter(requireNotNull(stageDesktopBiometricBridge)) }
 }

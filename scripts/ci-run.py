@@ -192,16 +192,22 @@ def memory_fraction():
 
 
 def ci_resource_limits(environment):
-    """Bound the native CI profile separately; ordinary jobs keep their limits."""
+    """Bound the native CI profile separately; ordinary jobs keep their limits.
+
+    The iOS release link runs on GitHub-hosted ubuntu-24.04 through the
+    kotlin-linux-apple overlay: Gradle keeps a modest 2 GiB heap and the
+    Kotlin/Native linker runs out of process (its own -Xmx), with swap enabled.
+    """
     requested = environment.get("PASSVAULT_CI_IOS_RELEASE_LINK", "false")
     if requested == "false":
         return 2048, 35 * 60
-    if requested != "true" or sys.platform != "darwin":
-        raise RuntimeError("The iOS release-link heap requires an explicit macOS job")
-    total = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=10))
-    if total < 12 * 1024 ** 3:
-        raise RuntimeError("The iOS release-link heap requires at least 12 GiB host RAM")
-    return 4096, 50 * 60
+    if requested != "true" or not sys.platform.startswith("linux"):
+        raise RuntimeError("The iOS release-link profile requires an explicit Linux job")
+    fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+    total = int(fields["MemTotal"].split()[0]) * 1024
+    if total < 14 * 1024 ** 3:
+        raise RuntimeError("The iOS release-link profile requires at least 14 GiB host RAM")
+    return 2048, 50 * 60
 
 
 def main(script):
