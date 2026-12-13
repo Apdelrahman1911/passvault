@@ -140,11 +140,18 @@ def testflight_internal_upload
   ipa = required_env("IOS_IPA_PATH")
   UI.user_error!("Signed iOS IPA is missing") unless File.file?(ipa)
 
+  # fastlane's binary upload needs Apple's Transporter, which this Linux store job does
+  # not have: deliver the IPA through the App Store Connect Build Uploads REST API, then
+  # let pilot wait for processing and apply the same TestFlight metadata to that build.
+  uploader = File.expand_path("../scripts/upload-ios-build-to-app-store-connect.rb", __dir__)
+  system(RbConfig.ruby, uploader, exception: true)
+
   options = {
     api_key: asc_api_key,
     app_identifier: ios_bundle_id,
     apple_id: required_env("APP_STORE_APP_ID"),
-    ipa: ipa,
+    app_platform: "ios",
+    distribute_only: true,
     distribute_external: false,
     notify_external_testers: false,
     submit_beta_review: false,

@@ -53,8 +53,13 @@ Complete these items in Apple Developer and App Store Connect:
 9. When Desktop publication is planned, separately create a Developer ID
    Application certificate for production Desktop DMGs.
 
-The iOS store archive runs on `macos-26` and requires Xcode 26 or newer because
-of the linked Compose/UIKit SDK symbols.
+The iOS store build runs on `ubuntu-24.04` and requires the Xcode 26 or newer
+iPhoneOS SDK because of the linked Compose/UIKit SDK symbols. The job builds the
+Release IPA with xtool and signs it with `rcodesign`, using the Apple Distribution
+identity and App Store profile. It then uploads the IPA through the App Store
+Connect Build Uploads REST API (`scripts/upload-ios-build-to-app-store-connect.rb`)
+and runs `fastlane ios internal` with `distribute_only`. See
+[Apple on Linux CI](APPLE_ON_LINUX_CI.md).
 
 ## Google Play one-time setup
 

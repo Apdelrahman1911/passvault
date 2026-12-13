@@ -9,10 +9,11 @@ import re
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 
 from e2e import check_result, prepare
-from e2e.scenarios import sanitized_png, strong_secret
+from e2e.scenarios import UI, move_to_trash, sanitized_png, strong_secret, tap_above_dock
 from e2e.selectors import labels, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,6 +63,20 @@ class SelectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve([node, {**node, "id": "two"}], "fixture", literal=True)
 
+    def test_wait_retries_transient_duplicates_then_rejects_persistent_ones(self):
+        node = {"id": "one", "name": "fixture"}
+        frames = [[node, {**node, "id": "two"}], [node]]
+
+        class FakeUI(UI):
+            def nodes(self):
+                self.last_nodes = frames.pop(0) if len(frames) > 1 else frames[0]
+                return self.last_nodes
+
+        self.assertEqual(FakeUI(None).wait("fixture", literal=True, timeout=5)["id"], "one")
+        frames[:] = [[node, {**node, "id": "two"}]]
+        with self.assertRaises(ValueError):
+            FakeUI(None).wait("fixture", literal=True, timeout=0.6)
+
     def test_redacted_password_textbox_and_role_aliases(self):
         pwd = {"id": "p1", "role": "password text", "name": "", "properties": {"password": True, "editable": True}}
         self.assertIs(resolve([pwd], "ui_master_password", "en", "textbox"), pwd)
@@ -69,6 +84,12 @@ class SelectorTests(unittest.TestCase):
         self.assertIs(resolve([mac_pwd], "ui_master_password", "en", "textbox"), mac_pwd)
         ios_pwd = {"id": "i1", "role": "AXSecureTextField", "canonical_role": "textbox", "name": ""}
         self.assertIs(resolve([ios_pwd], "ui_master_password", "en", "textbox"), ios_pwd)
+        x86sim_pwd = {"id": "r1", "role": "textfield", "label": "Secure field", "value": "", "password": True,
+                      "accessibility_id": "", "properties": {"editable": True, "password": True}}
+        self.assertIs(resolve([x86sim_pwd], "ui_master_password", "en", "textbox"), x86sim_pwd)
+        x86sim_plain = {"id": "r2", "role": "textfield", "label": "Search", "accessibility_id": "",
+                        "properties": {"editable": True}}
+        self.assertIsNone(resolve([x86sim_plain], "ui_master_password", "en", "textbox"))
         android_other = {"id": "a1", "role": "textbox", "resource_id": "com.passvault:id/onboard.password",
                          "properties": {"password": True, "editable": True}}
         self.assertIsNone(resolve([android_other], "ui_confirm_password", "en", "textbox"))
@@ -128,6 +149,162 @@ class ScreenshotTests(unittest.TestCase):
         self.assertEqual(sanitized_png(with_metadata), png)
         with self.assertRaises(ValueError):
             sanitized_png(with_metadata[:-1])
+
+
+class TapAboveDockTests(unittest.TestCase):
+    def test_infers_nonzero_viewport_height_when_snapshot_omits_it(self):
+        label = labels("en")["item_trash"]
+        behind = {"id": "target", "role": "button", "name": label,
+                  "bounds": {"x": 0, "y": 800, "width": 100, "height": 40}}
+        cleared = {"id": "target", "role": "button", "name": label,
+                   "bounds": {"x": 0, "y": 300, "width": 100, "height": 40}}
+        sequence = [behind, cleared]
+        state = {"idx": -1, "node": None}
+        calls = []
+
+        class FakeUI:
+            def __init__(self):
+                self.language = "en"
+                self.diag = []
+                self.last_nodes = []
+                self.last_snapshot = {}  # "viewport" deliberately omitted
+
+            def wait(self, key, role=None, enabled=None):
+                state["idx"] += 1
+                state["node"] = sequence[state["idx"]]
+                return state["node"]
+
+            def nodes(self):
+                return [state["node"]]
+
+            def cmd(self, command, **params):
+                calls.append((command, params))
+                return {}
+
+        with mock.patch("e2e.scenarios.time.sleep"):
+            tap_above_dock(FakeUI(), "item_trash")
+
+        self.assertEqual([c for c, _ in calls], ["pointer.drag", "pointer.click"])
+        _, drag = calls[0]
+        _, click = calls[1]
+        # A docked control (cy=820) sits below dock_top-24, so it must be dragged clear first.
+        self.assertEqual(set(drag), {"x", "y", "end_x", "end_y", "duration_ms"})
+        self.assertNotEqual(drag["y"], drag["end_y"])
+        self.assertGreater(drag["y"], 0)
+        self.assertGreater(drag["end_y"], 0)
+        self.assertGreater(drag["x"], 0)
+        self.assertEqual(drag["end_x"], drag["x"])
+        # Once scrolled clear (cy=320), the single tap lands above the inferred dock.
+        self.assertGreater(click["y"], 0)
+        self.assertLess(click["y"], int(844 * 0.88) - 24)
+
+
+class MoveToTrashTests(unittest.TestCase):
+    def test_ignores_item_history_restore_on_live_detail_and_retries_on_ios(self):
+        node_to_trash = {"id": "t1", "role": "button", "name": labels("en")["item_to_trash"]}
+        node_restore = {"id": "r1", "role": "button", "name": labels("en")["item_restore"]}
+        node_edit = {"id": "e1", "role": "button", "name": labels("en")["action_edit"]}
+        notice = {"id": "n1", "role": "button", "name": labels("en")["item_trash_notice"]}
+
+        class FakeUI:
+            language = "en"
+
+            def __init__(self):
+                self.diag = []
+                self.optional_calls = 0
+                self.click_calls = []
+
+            def nodes(self):
+                return [node_to_trash, node_restore, node_edit]
+
+            def optional(self, key, **opts):
+                self.optional_calls += 1
+                return None if self.optional_calls == 1 else notice
+
+            def click(self, key, **opts):
+                self.click_calls.append(key)
+
+        ui = FakeUI()
+        with mock.patch.dict(os.environ, {"PV_ROW": "ios"}), mock.patch("e2e.scenarios.tap_above_dock") as tap:
+            move_to_trash(ui)
+
+        self.assertEqual([c.args for c in tap.call_args_list],
+                         [(ui, "item_to_trash"), (ui, "item_to_trash")])
+        self.assertNotIn("trash_confirmed_by_retry=1", ui.diag)
+        self.assertIn("retry=item_to_trash reason=notice_missing attempt=1", ui.diag)
+        self.assertEqual(ui.click_calls, ["item_to_trash"])
+
+    def test_accepts_vault_home_return_as_already_trashed(self):
+        search_node = {"id": "s1", "role": "button", "name": labels("en")["ui_search_credentials"]}
+
+        class FakeUI:
+            language = "en"
+
+            def __init__(self):
+                self.diag = []
+                self.wait_calls = []
+                self.click_calls = []
+
+            def nodes(self):
+                return [search_node]
+
+            def optional(self, key, **opts):
+                return None
+
+            def click(self, key, **opts):
+                self.click_calls.append(key)
+
+            def wait(self, key, **opts):
+                self.wait_calls.append((key, opts))
+                return None
+
+        ui = FakeUI()
+        with mock.patch.dict(os.environ, {"PV_ROW": "android"}):
+            result = move_to_trash(ui)
+
+        self.assertIsNone(result)
+        self.assertIn("trash_confirmed_by_retry=1", ui.diag)
+        self.assertFalse(any(key == "item_trash_notice" for key, _ in ui.wait_calls))
+
+    def test_clicks_top_bar_delete_directly_without_tap_above_dock_on_ios(self):
+        delete_node = {"id": "d1", "role": "button", "accessibility_id": "credential.delete",
+                       "name": labels("en")["ui_delete_credential"]}
+        notice = {"id": "n1", "role": "button", "name": labels("en")["item_trash_notice"]}
+
+        for include_trash, expected in (
+            (False, ["ui_delete_credential", "action_delete"]),
+            (True, ["ui_delete_credential", "item_to_trash"]),
+        ):
+            nodes = [delete_node]
+            if include_trash:
+                nodes.append({"id": "t1", "role": "button", "name": labels("en")["item_to_trash"]})
+
+            class FakeUI:
+                language = "en"
+
+                def __init__(self):
+                    self.diag = []
+                    self.optional_calls = 0
+                    self.click_calls = []
+
+                def nodes(self):
+                    return nodes
+
+                def optional(self, key, **opts):
+                    self.optional_calls += 1
+                    return notice if self.optional_calls == 1 else None
+
+                def click(self, key, **opts):
+                    self.click_calls.append(key)
+
+            ui = FakeUI()
+            with mock.patch.dict(os.environ, {"PV_ROW": "ios"}), \
+                    mock.patch("e2e.scenarios.tap_above_dock") as tap:
+                move_to_trash(ui)
+
+            with self.subTest(include_trash=include_trash):
+                tap.assert_not_called()
+                self.assertEqual(ui.click_calls, expected)
 
 
 class ResultTests(unittest.TestCase):
@@ -195,8 +372,12 @@ class WorkflowTests(unittest.TestCase):
         actions = re.findall(r"(?m)^\s*-?\s*uses:\s*(.+)$", yaml)
         self.assertGreaterEqual(len(actions), 5)
         for action in actions:
+            if action == "./.github/actions/apple-linux-setup":
+                continue
             self.assertRegex(action, r"^[\w./-]+@[a-f0-9]{40} # v[\d.]+$")
-        self.assertEqual(yaml.count("9216597542a100c0e504a99c3082cb90eb6661e4"), 2)
+        self.assertEqual(yaml.count("dd95dbc3753afdef667c9d6ca12ef0b45ba66c88"), 2)
+        self.assertNotIn("macos-", yaml)
+        self.assertIn("ios-backend: ${{ matrix.row == 'ios' && 'x86sim' || 'auto' }}", yaml)
         self.assertIn('path: ${{ env.PV_WORK }}/junit.xml', yaml)
         self.assertIn('${{ env.PV_WORK }}/evidence.json', yaml)
         self.assertIn('${{ env.PV_WORK }}/screenshots/*.png', yaml)

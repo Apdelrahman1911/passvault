@@ -35,4 +35,35 @@ Dir.mktmpdir("passvault-signing-boundary.") do |temporary|
     puts "PASS #{name}"
   end
 end
-puts "#{cases.length} static Apple signing boundary cases passed; temporary fixtures removed."
+
+# Linux-hosted rcodesign signing: the workflows must keep the stdin-only identity stager.
+release = File.read(File.join(root, ".github/workflows/release.yml"))
+mobile = File.read(File.join(root, ".github/workflows/mobile-store-release.yml"))
+stage_call = 'printf \'%s\\n\' "$ios_certificate_password" |'
+workflow_cases = [
+  ["linux workflows accepted", release, mobile, true],
+  ["iOS stager bypass refused", release, mobile.sub(stage_call, 'printf \'%s\\n\' "$ios_certificate_password" >/dev/null; cat /dev/null |'), false],
+  ["rcodesign password argv refused", release,
+   mobile.sub("--team \"$TEAM_ID\" --signing-identity", "--team \"$TEAM_ID\" --p12-password \"$x\" --signing-identity"), false],
+  ["openssl pass argv refused", release.sub("openssl base64 -d -A -out \"$certificate_path\"",
+   "openssl base64 -d -A -out \"$certificate_path\"; openssl pkcs12 -passin pass:fixture"), mobile, false],
+]
+Dir.mktmpdir("passvault-signing-workflows.") do |temporary|
+  release_path = File.join(temporary, "release.yml")
+  mobile_path = File.join(temporary, "mobile.yml")
+  workflow_cases.each do |name, release_source, mobile_source, expected|
+    if !expected && release_source == release && mobile_source == mobile
+      abort("Fixture mutation not applied: #{name}")
+    end
+    File.write(release_path, release_source)
+    File.write(mobile_path, mobile_source)
+    stdout, stderr, status = Open3.capture3(
+      RbConfig.ruby, File.join(__dir__, "validate-apple-signing-secret-boundary.rb"),
+      release_path, mobile_path, File.join(__dir__, "import-apple-signing-certificate.sh"),
+      File.join(__dir__, "verify-ios-release-signing.sh"), File.join(__dir__, "import-apple-key-from-stdin.py"),
+    )
+    abort("FAIL #{name}: #{stdout}#{stderr}") unless status.success? == expected
+    puts "PASS #{name}"
+  end
+end
+puts "#{cases.length + workflow_cases.length} static Apple signing boundary cases passed; temporary fixtures removed."

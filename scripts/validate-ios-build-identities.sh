@@ -12,7 +12,8 @@ localized_info_plists=(
     "$repository_root/iosApp/iosApp/ar.lproj/InfoPlist.strings"
 )
 
-for command in xcodebuild ruby; do
+# Resolved from the Xcode project file itself, so this runs on ubuntu-24.04 (no Xcode).
+for command in python3 ruby; do
     command -v "$command" >/dev/null 2>&1 || {
         echo "$command is required to validate iOS build identities." >&2
         exit 1
@@ -24,11 +25,18 @@ if [[ ! -d "$project" || -L "$project" || ! -f "$scheme" || -L "$scheme" ||
     echo "The PassVault Xcode project or shared scheme is missing or unsafe." >&2
     exit 1
 fi
-plutil -lint "$entitlements" >/dev/null
-if [[ "$(/usr/libexec/PlistBuddy -c \
-        'Print :com.apple.developer.default-data-protection' "$entitlements")" != \
+plist_value() {
+    python3 -I -c '
+import plistlib, sys
+value = plistlib.load(open(sys.argv[1], "rb"))
+for key in sys.argv[2].split(":"):
+    value = value[int(key)] if isinstance(value, list) else value[key]
+print(value)
+' "$1" "$2"
+}
+if [[ "$(plist_value "$entitlements" com.apple.developer.default-data-protection)" != \
       NSFileProtectionComplete ||
-      "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' "$entitlements")" != \
+      "$(plist_value "$entitlements" keychain-access-groups:0)" != \
       '$(AppIdentifierPrefix)$(CFBundleIdentifier)' ]]; then
     echo "The iOS entitlements do not enforce complete default data protection and the app Keychain group." >&2
     exit 1
@@ -86,16 +94,10 @@ validate_configuration() {
     local expected_code_sign_style="$4"
     local settings_file="$temporary_root/$configuration.settings"
 
-    if ! xcodebuild \
-          -project "$project" \
-          -scheme PassVault \
-          -configuration "$configuration" \
-          -sdk iphoneos \
-          -derivedDataPath "$temporary_root/DerivedData-$configuration" \
-          -showBuildSettings \
-          CODE_SIGNING_ALLOWED=NO \
-          > "$settings_file" 2> "$temporary_root/$configuration.xcodebuild.log"; then
-        cat "$temporary_root/$configuration.xcodebuild.log" >&2
+    if ! python3 -I "$repository_root/scripts/xcode-build-settings.py" \
+          "$project" PassVault "$configuration" \
+          > "$settings_file" 2> "$temporary_root/$configuration.settings.log"; then
+        cat "$temporary_root/$configuration.settings.log" >&2
         exit 1
     fi
 
@@ -132,21 +134,15 @@ validate_shared_release_signing_mapping() {
     local expected_team="ABCDE12345"
     local expected_profile="Mobile Release Validation Profile"
 
-    if ! xcodebuild \
-          -project "$project" \
-          -scheme PassVault \
-          -configuration Release \
-          -sdk iphoneos \
-          -derivedDataPath "$temporary_root/DerivedData-Release-shared-signing" \
-          -showBuildSettings \
-          CODE_SIGNING_ALLOWED=NO \
+    if ! python3 -I "$repository_root/scripts/xcode-build-settings.py" \
+          "$project" PassVault Release \
           "MOBILE_RELEASE_IOS_CODE_SIGN_IDENTITY=$expected_identity" \
           "MOBILE_RELEASE_IOS_CODE_SIGN_STYLE=$expected_style" \
           "MOBILE_RELEASE_IOS_DEVELOPMENT_TEAM=$expected_team" \
           "MOBILE_RELEASE_IOS_PROVISIONING_PROFILE_SPECIFIER=$expected_profile" \
           > "$settings_file" \
-          2> "$temporary_root/Release-shared-signing.xcodebuild.log"; then
-        cat "$temporary_root/Release-shared-signing.xcodebuild.log" >&2
+          2> "$temporary_root/Release-shared-signing.settings.log"; then
+        cat "$temporary_root/Release-shared-signing.settings.log" >&2
         exit 1
     fi
 

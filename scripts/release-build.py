@@ -69,6 +69,16 @@ def stage_outputs(repo, destination, kind, private_runtime=None):
             target = destination / source.name
             source.rename(target)
             exports[key] = str(target)
+    elif kind == "macos-desktop":
+        # Linux-assembled macOS candidate (scripts/apple-linux/package-macos-desktop.sh).
+        runtime = Path(private_runtime)
+        app = runtime / "image" / "PassVault.app"
+        if runtime.is_symlink() or not runtime.is_dir() or app.is_symlink() or not app.is_dir():
+            raise RuntimeError("Required macOS Desktop app image is missing or unsafe")
+        if any(p.is_symlink() for p in app.parents if p == runtime or runtime in p.parents):
+            raise RuntimeError("Unsafe macOS Desktop deliverable parent")
+        (destination / "app").mkdir()
+        shutil.move(str(app), str(destination / "app" / app.name))
     elif kind == "desktop":
         root = repo / "app-desktop/build/compose/binaries/main-release"
         extensions = {"linux": ("deb", "rpm"), "win32": ("msi", "exe"), "darwin": ("dmg",)}[sys.platform]
@@ -217,7 +227,8 @@ def main(mode, script=None):
         scope = guard.ProcessScope()
         scopes.append(scope)
         scope.launch(Path(script).resolve(), env)
-        deadline = time.monotonic() + (30 if mode == "smoke" else 50 * 60)
+        # The Linux iOS batch compiles, links (xtool) and signs in one producer step.
+        deadline = time.monotonic() + (30 if mode == "smoke" else (90 if mode == "ios" else 50) * 60)
         while scope.process.poll() is None:
             free, available = shutil.disk_usage(repo).free, guard.memory_fraction()
             result["minimum_free_bytes"] = min(result.get("minimum_free_bytes", free), free)
@@ -277,7 +288,9 @@ def main(mode, script=None):
                 raise RuntimeError("Synthetic cleanup HOLD; retain all private/generated roots")
             if mode == "ios" and result["exit"] != 0:
                 raise RuntimeError("Xcode failure/interruption: XPC worker settlement unproven; retain HOLD")
-            if result["exit"] == 0 and mode in ("android", "desktop", "ios"):
+            if result["exit"] == 0 and mode in ("android", "desktop", "ios", "macos-desktop"):
+                if mode == "macos-desktop" and Path(env.get("PRIVATE_RUNTIME", "")).absolute() != Path(env["RUNNER_TEMP"]).absolute() / "passvault-macos-desktop":
+                    raise RuntimeError("Unexpected macOS Desktop private runtime path")
                 if mode == "ios" and Path(env.get("PRIVATE_RUNTIME", "")).absolute() != Path(env["RUNNER_TEMP"]).absolute() / "passvault-release":
                     raise RuntimeError("Unexpected iOS private runtime path")
                 exports = stage_outputs(repo, outputs, mode, env.get("PRIVATE_RUNTIME"))
@@ -310,6 +323,6 @@ def main(mode, script=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ("plain", "android", "desktop", "ios", "smoke", "dispose", "ready"):
-        sys.exit("Usage: release-build.py plain|android|desktop|ios <script> | smoke | dispose | ready")
+    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ("plain", "android", "desktop", "ios", "macos-desktop", "smoke", "dispose", "ready"):
+        sys.exit("Usage: release-build.py plain|android|desktop|ios|macos-desktop <script> | smoke | dispose | ready")
     sys.exit(main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None))

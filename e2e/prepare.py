@@ -2,16 +2,44 @@ import hashlib
 import json
 import os
 import platform
+import re
 import secrets
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
+# The iOS row runs the arm64 Simulator app in x86sim on an x86_64 Linux runner.
 HOSTS = {"android": ("Linux", "x86_64"), "linux": ("Linux", "x86_64"),
-         "ios": ("Darwin", "arm64"), "macos-arm64": ("Darwin", "arm64"),
-         "macos-intel": ("Darwin", "x86_64"), "windows": ("Windows", "amd64")}
+         "ios": ("Linux", "x86_64"), "windows": ("Windows", "amd64")}
 
+
+RESOLUTION_REFUSED = re.compile(
+    r"was not found in any of the following sources|Could not resolve all|Could not GET|"
+    r"Received status code (403|429|5[0-9][0-9])"
+)
+REPOSITORY_PROBES = (
+    "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/multiplatform/"
+    "org.jetbrains.kotlin.multiplatform.gradle.plugin/maven-metadata.xml",
+    "https://plugins.gradle.org/m2/org/gradle/toolchains/foojay-resolver-convention/"
+    "org.gradle.toolchains.foojay-resolver-convention.gradle.plugin/maven-metadata.xml",
+)
+
+
+def probe_repositories():
+    """Log only the HTTP status of the reviewed public repositories (no response bodies)."""
+    import urllib.error
+    import urllib.request
+    for url in REPOSITORY_PROBES:
+        host = url.split("/")[2]
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=20) as reply:
+                status = reply.status
+        except urllib.error.HTTPError as error:
+            status = error.code
+        except OSError as error:
+            status = type(error).__name__
+        print(f"repository probe: {status} {host}", flush=True)
 
 def verify_host(row, system, machine):
     expected_system, arch = HOSTS[row]
@@ -48,15 +76,23 @@ def main():
         subprocess.run(args, check=True)
 
     def run_gradle(*args):
+        # A cold CI Gradle home is sometimes refused by the plugin/dependency repositories for
+        # minutes; such refusals log the repositories' HTTP status and back off longer.
         for attempt in range(3):
-            try:
-                subprocess.run((gradle, *args), check=True)
+            process = subprocess.Popen((gradle, *args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       text=True, errors="replace")
+            refused = False
+            for line in process.stdout:
+                print(line, end="", flush=True)
+                refused = refused or bool(RESOLUTION_REFUSED.search(line))
+            if process.wait() == 0:
                 return
-            except subprocess.CalledProcessError:
-                if attempt < 2:
-                    time.sleep(10 * (attempt + 1))
-                    continue
-                raise
+            if attempt == 2:
+                raise subprocess.CalledProcessError(process.returncode, (gradle, *args))
+            if refused:
+                print(f"::warning::Gradle repository resolution was refused (attempt {attempt + 1} of 3)", flush=True)
+                probe_repositories()
+            time.sleep((60 if refused else 10) * (attempt + 1))
 
     gradle = str(Path("gradlew.bat" if row == "windows" else "gradlew").resolve())
     if row == "android":
@@ -68,20 +104,18 @@ def main():
         run("adb", "install", "-r", str(apk))
         run("adb", "shell", "pm", "clear", app)
     elif row == "ios":
+        from e2e import x86sim
         app = "com.passvault.ios.debug"
-        device = os.environ["AXE_DEVICE"]
-        build = work / "ios"
-        run("xcodebuild", "-project", "iosApp/iosApp.xcodeproj", "-scheme", "PassVault",
-            "-configuration", "Debug", "-destination", f"id={device}", "-derivedDataPath",
-            build, "CODE_SIGNING_ALLOWED=NO", "build")
-        bundle, = (build / "Build/Products/Debug-iphonesimulator").glob("*.app")
-        run("xcrun", "simctl", "install", device, bundle)
+        # Built by xtool earlier in the job (scripts/apple-linux/build-ios-app.sh simulator).
+        bundle = Path(os.environ["PV_IOS_APP"])
+        if not (bundle / "Info.plist").is_file():
+            raise RuntimeError("Simulator app bundle missing")
+        x86sim.install(bundle)
     else:
         app = "passvault"
         run_gradle(":app-desktop:createReleaseDistributable")
         package = Path("app-desktop/build/compose/binaries/main-release/app").resolve()
-        launcher = package / {"Linux": "PassVault/bin/PassVault", "Darwin":
-                              "PassVault.app/Contents/MacOS/PassVault",
+        launcher = package / {"Linux": "PassVault/bin/PassVault",
                               "Windows": "PassVault/PassVault.exe"}[platform.system()]
         if not launcher.is_file():
             raise RuntimeError("Packaged launcher missing")

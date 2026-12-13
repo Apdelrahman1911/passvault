@@ -1,0 +1,52 @@
+# Pinned inputs for PassVault's Apple-on-Linux CI (ubuntu-24.04). Sourced by
+# scripts/apple-linux/*.sh. Every download is checked against the SHA-256 below and
+# every Git source against its full 40-character commit.
+
+# age (encryption of the private Apple input store)
+AGE_VERSION=1.4.0
+AGE_LINUX_AMD64_SHA256=63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+AGE_DARWIN_ARM64_SHA256=4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876
+
+# oras (OCI push/pull of the private Apple input store)
+ORAS_VERSION=1.4.0
+ORAS_LINUX_AMD64_SHA256=d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
+ORAS_DARWIN_ARM64_SHA256=0a7f499bb28793a97bd0939de8654607e753ff6082fd72697a700868b9cdab53
+
+# ios-linux/darwinkit (unified successor of the split ios-linux repositories). The composite
+# actions in .github/ are pinned to DARWINKIT_COMMIT; the one AppImage (x86Sim engine + xtool)
+# is installed by darwinkit's actions/setup-toolchain with this release and SHA-256
+# (docs/CURRENT_STATE_MANIFEST.md at DARWINKIT_COMMIT).
+DARWINKIT_REPOSITORY=ios-linux/darwinkit
+DARWINKIT_COMMIT=0ec46852677a5ac97bcea29424cc52d1e6654cc5
+DARWINKIT_RELEASE_TAG=v1.0.2
+DARWINKIT_APPIMAGE=darwinkit-1.0.2-x86_64.AppImage
+DARWINKIT_SHA256=822af60b1feae23c4eef6790b6ab3fb21340e7d84bc36cb6eb88c4fd447c3c02
+X86SIM_IOS_RUNTIME=24B8117
+# skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh at DARWINKIT_COMMIT
+DARWINKIT_CRASH_COLLECTOR_SHA256=417826d756612e246c5c1e2477d7eed5979a57b2404cd70c347037ba42bcecbc
+
+# rcodesign (Mach-O/.app/.ipa signing and notarization on Linux)
+RCODESIGN_VERSION=0.29.0
+RCODESIGN_LINUX_AMD64_SHA256=dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+
+# kotlin-linux-apple overlay: DARWINKIT_REPOSITORY integrations/kotlin-linux-apple at
+# DARWINKIT_COMMIT (file manifest ci/apple-linux/kotlin-linux-apple.sha256).
+
+# Qualified Apple inputs
+XCODE_VERSION=27.2
+XCODE_BUILD=27B52
+APPLE_SDK_VERSION=27.2
+
+# Swift 6.4.3 for ubuntu-24.04 (builds darwinkit's actool used by xtool's asset catalogs).
+# Verified by SHA-256 and by the Swift 6.x release key (ci/apple-linux/swift-6-release-key.asc).
+SWIFT_VERSION=6.4.3
+SWIFT_UBUNTU2404_SHA256=9456e95bcbf73849dde44c90e94c6e4f747f72b35f70891eb7ea8562a2aea202
+SWIFT_RELEASE_KEY_FINGERPRINT=52BB7E3DE28A71BE22EC05FFEF80A866B47A981F
+# actool source: DARWINKIT_REPOSITORY engine/tools/dev/actool at DARWINKIT_COMMIT.
+
+# Eclipse Temurin 17 (cross-jlink of the macOS desktop runtime on Linux; jlink and the
+# macOS jmods must be the same JDK build).
+TEMURIN_RELEASE=jdk-17.0.21.1+2
+TEMURIN_LINUX_X64_SHA256=0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
+TEMURIN_MAC_AARCH64_SHA256=2a88ccb044a8fb00957be93245da6357c11b55717511509d147cbcc5d93b2109
+TEMURIN_MAC_X64_SHA256=63a1469b52a8063a9f70e539f815093f3a33ef71e6f901b5f43545dbe4e72858

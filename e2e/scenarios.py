@@ -74,21 +74,33 @@ class UI:
                 if error.code not in {"unsupported_command", "invalid_arguments"}:
                     raise
         elif row == "ios":
-            # Never call iOS `keyboard.dismiss`: AXe's fallback presses Return/Done,
-            # which triggers ImeAction.Done/Next and submits the active form. Use
-            # PassVault's dedicated `nav.dismissKeyboard` accessory when present.
+            # Never press Return to dismiss the iOS keyboard: it triggers ImeAction.Done/Next
+            # and submits the active form. Use PassVault's dedicated `nav.dismissKeyboard`
+            # accessory when present.
+            nodes = [n for n in self.nodes() if n.get("visible", True) and n.get("enabled", True) is not False]
             btn = next(
                 (
-                    n for n in self.nodes()
-                    if n.get("visible", True)
-                    and n.get("enabled", True) is not False
-                    and "nav.dismissKeyboard" in (
+                    n for n in nodes
+                    if "nav.dismissKeyboard" in (
                         (n.get("resource_id") or "").split(":id/")[-1],
                         n.get("accessibility_id") or "",
                     )
                 ),
                 None,
             )
+            if btn is None:
+                # x86sim exposes no Compose test tags, so find the accessory by its "Done" label
+                # and button role. Keyboard keys report role "key"; their Done key would submit.
+                done = labels(self.language)["ui_done"]
+                btn = next(
+                    (
+                        n for n in nodes
+                        if str(n.get("role") or "").strip().lower() != "key"
+                        and role_matches(n, "button")
+                        and done in (n.get("name"), n.get("label"), n.get("text"))
+                    ),
+                    None,
+                )
             if btn is not None:
                 try:
                     self.cmd("element.click", **self.target(btn))
@@ -102,11 +114,25 @@ class UI:
         scrolled = False
         safe_key = "<literal>" if literal else key
         self.diag.append(f"wait={safe_key} role={role} enabled={enabled}")
+        ambiguous = False
+
+        def find():
+            # Navigation transitions briefly render the outgoing and incoming screens together, so
+            # a duplicate match is retried until the deadline instead of failing at once.
+            nonlocal ambiguous
+            try:
+                found = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+            except ValueError:
+                ambiguous = True
+                return None
+            ambiguous = False
+            return found
+
         while time.monotonic() < deadline:
-            node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+            node = find()
             if node and (enabled is None or node.get("enabled") is enabled):
                 return node
-            if not node and not scrolled and time.monotonic() > deadline - timeout + 2:
+            if not node and not ambiguous and not scrolled and time.monotonic() > deadline - timeout + 2:
                 focus_desktop_window(self)
                 label = key if literal else labels(self.language)[key]
                 if substitution:
@@ -114,7 +140,7 @@ class UI:
                 from agent import ClientError
                 if os.environ["PV_ROW"] in ("android", "ios"):
                     self.dismiss_mobile_keyboard()
-                    node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                    node = find()
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
                 top_bar_keys = {
@@ -128,7 +154,7 @@ class UI:
                         if error.code not in {"element_not_found", "target_not_found", "unsupported_command",
                                               "condition_timeout", "scroll_container_not_found"}:
                             raise
-                node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                node = find()
                 if node and (enabled is None or node.get("enabled") is enabled):
                     return node
                 directions = (
@@ -149,7 +175,7 @@ class UI:
                             vp = self.last_snapshot.get("viewport") or {}
                             cx = int((vp.get("width") or 800) // 2)
                             cy = int((vp.get("height") or 600) // 2)
-                            self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600 if direction == "down" else 600)
+                            self.cmd("pointer.scroll", x=cx, y=cy, dy=-6 if direction == "down" else 6)
                             did_scroll = True
                         except ClientError:
                             try:
@@ -160,11 +186,14 @@ class UI:
                     if not did_scroll:
                         continue
                     time.sleep(0.2)
-                    node = resolve(self.nodes(), key, self.language, role, literal, substitution, unique=unique)
+                    node = find()
                     if node and (enabled is None or node.get("enabled") is enabled):
                         return node
                 scrolled = True
             time.sleep(0.25)
+        if ambiguous:
+            self.diag.append(f"ambiguous={safe_key} role={role}")
+            raise ValueError("Ambiguous UI selector")
         from collections import Counter
         from e2e.selectors import TAGS
         roles = Counter((n.get("canonical_role") or n.get("role") or "unknown") for n in self.last_nodes)
@@ -191,11 +220,35 @@ class UI:
             for part in line.split(",")
             if part.strip() in reverse_labels
         })
+        english_keys = []
+        if self.language != "en":
+            english = {v: k for k, v in labels("en").items() if v}
+            english_keys = sorted({
+                english[part.strip()]
+                for n in self.last_nodes
+                for raw in (n.get("name"), n.get("label"), n.get("text"))
+                if isinstance(raw, str)
+                for line in raw.splitlines()
+                for part in line.split(",")
+                if part.strip() in english
+            })
+            labelled = sum(1 for n in self.last_nodes if (n.get("name") or n.get("label") or n.get("text")))
+            arabic = sum(1 for n in self.last_nodes
+                         if any("\u0600" <= c <= "\u06ff" for c in str(n.get("name") or n.get("label") or n.get("text") or "")))
+            self.diag.append(f"language={self.language} labelled={labelled} arabic_script={arabic} english_keys={english_keys[:10]}")
         self.diag.append(
             f"timeout={safe_key} role={role} nodes={len(self.last_nodes)} "
             f"match={match_state} roles={dict(roles.most_common(8))} "
             f"engine={perf.get('engine') or 'unknown'} owners={owners[:4]} tags={seen_tags[:8]} keys={seen_keys[:14]}"
         )
+        if role == "textbox":
+            # Shape only, never values: which text-entry nodes exist and why none resolved.
+            shapes = [
+                f"{n.get('role')}:pw={(n.get('properties') or {}).get('password') is True}"
+                f":label={bool(n.get('name') or n.get('label'))}:id={bool(n.get('accessibility_id') or n.get('resource_id'))}"
+                for n in self.last_nodes if role_matches(n, "textbox")
+            ]
+            self.diag.append(f"textbox_shapes={shapes[:6]}")
         raise TimeoutError(f"Required UI state missing: {safe_key} (role={role})")
 
     def click(self, key, **options):
@@ -220,8 +273,11 @@ class UI:
                         self.dismiss_mobile_keyboard()
                         node = self.wait(key, **opts)
                 prev_bounds = node.get("bounds")
-                for _ in range(3):
-                    time.sleep(0.2)
+                # An iOS tap during scroll deceleration only stops the scroll, so iOS waits
+                # longer for the control's bounds to repeat before tapping.
+                settle_rounds, settle_delay = (8, 0.4) if os.environ["PV_ROW"] == "ios" else (3, 0.2)
+                for _ in range(settle_rounds):
+                    time.sleep(settle_delay)
                     refreshed = resolve(self.nodes(), key, self.language, opts.get("role"),
                                         opts.get("literal", False), opts.get("substitution"),
                                         unique=opts.get("unique", True))
@@ -272,7 +328,7 @@ class UI:
                         mid_x = int(vp_w // 2)
                         from_y, to_y = (int(vp_h * 0.28), int(vp_h * 0.65)) if direction == "up" else (int(vp_h * 0.62), int(vp_h * 0.22))
                         try:
-                            self.cmd("pointer.drag", from_x=mid_x, from_y=from_y, to_x=mid_x, to_y=to_y, duration_ms=250)
+                            self.cmd("pointer.drag", x=mid_x, y=from_y, end_x=mid_x, end_y=to_y, duration_ms=250)
                             time.sleep(0.3)
                             node = self.wait(key, **opts)
                         except ClientError:
@@ -290,7 +346,7 @@ class UI:
                                 vp = self.last_snapshot.get("viewport") or {}
                                 cx = int((vp.get("width") or 800) // 2)
                                 cy = int((vp.get("height") or dock_top) // 2)
-                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
+                                self.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
                             except ClientError:
                                 break
                         time.sleep(0.25)
@@ -336,7 +392,17 @@ class UI:
                         return
                     if attempt < 2:
                         continue
+                if error.code == "element_not_found" and attempt < 2:
+                    # The node was replaced between the snapshot and the tap (for example while a
+                    # save navigates back); the next attempt resolves it from a fresh snapshot.
+                    time.sleep(0.5)
+                    continue
                 if error.code in {"stale_snapshot", "element_not_actionable"} and attempt < 2:
+                    if os.environ["PV_ROW"] == "ios" and error.code == "stale_snapshot":
+                        # The tree changed after the snapshot (a scroll still settling); scrolling
+                        # again would keep it moving, so let it settle and resolve afresh.
+                        time.sleep(0.6)
+                        continue
                     if os.environ["PV_ROW"] in ("android", "ios"):
                         try:
                             self.cmd("element.scroll", direction="down", distance=0.35)
@@ -352,6 +418,16 @@ class UI:
                                 pass
                     time.sleep(0.25)
                     continue
+                if error.code == "stale_snapshot" and os.environ["PV_ROW"] in ("android", "ios"):
+                    # Last resort for a tree that keeps changing: tap the centre of the control
+                    # as resolved from a fresh snapshot.
+                    self.diag.append(f"pointer_fallback={key}")
+                    node = self.wait(key, **opts)
+                    bounds = node.get("bounds") or {}
+                    if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                        self.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] // 2),
+                                 y=int(bounds["y"] + bounds["height"] // 2))
+                        return
                 raise
 
     def fill(self, key, value):
@@ -377,52 +453,25 @@ class UI:
             try:
                 if row == "ios":
                     from e2e.selectors import PASSWORD_KEYS
-                    if attempt == 0:
-                        # Native AXe typing appends. text.clear handles Compose refusing Select All.
-                        self.cmd("text.clear", **target)
-                        field = self.wait(key, "textbox", enabled=True)
-                        self.cmd("text.insert", **self.target(field), text=value, method="native")
-                    elif attempt == 1:
-                        # Fallback for Compose modal dialogs (e.g. AlertDialog) where a second focus
-                        # tap or AXe HID read-back fails: focus once, wait for dialog/keyboard shift,
-                        # and paste atomically via simulator clipboard.
-                        b = field.get("bounds") or {}
-                        if (b.get("width") or 0) > 0 and (b.get("height") or 0) > 0:
-                            self.cmd(
-                                "pointer.click",
-                                x=int(b["x"] + max(16, min(48, b["width"] // 4))),
-                                y=int(b["y"] + b["height"] // 2),
-                            )
-                        else:
-                            self.cmd("element.click", **target)
-                        time.sleep(0.5)
-                        self.cmd("text.insert", text=value, method="clipboard", replace=True)
+                    secret = key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True
+                    # ui-test-actions >= v5.4.3 types into x86sim fields natively, including verified
+                    # secure fields (answer secure: true, never read back); iOS empties a secure
+                    # field when editing restarts, so the whole value is always replaced.
+                    try:
+                        self.cmd("text.replace", **target, text=value)
+                    except (ClientError, RuntimeError):
+                        self.diag.append(f"ios_replace_retry={key} attempt={attempt}")
+                        if attempt < attempts - 1:
+                            time.sleep(0.5)
+                            continue
+                        raise
+                    if not secret:
                         time.sleep(0.35)
-                        if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
-                            self.cmd("clipboard.set", text="")
-                        else:
-                            after = resolve(self.nodes(), key, self.language, "textbox")
-                            observed = (after.get("value") or after.get("text") or "") if after else ""
-                            self.diag.append(
-                                f"ios_fill_clip={key} matched={value in observed} "
-                                f"obs_len={len(observed)} exp_len={len(value)}"
-                            )
-                            if value not in observed and attempt < attempts - 1:
-                                continue
-                    else:
-                        self.cmd("element.click", **target)
-                        time.sleep(0.5)
-                        self.cmd("text.insert", text=value, method="native", verify_text=False)
-                        time.sleep(0.35)
-                        if key not in PASSWORD_KEYS and (field.get("properties") or {}).get("password") is not True:
-                            after = resolve(self.nodes(), key, self.language, "textbox")
-                            observed = (after.get("value") or after.get("text") or "") if after else ""
-                            self.diag.append(
-                                f"ios_fill_unscoped={key} matched={value in observed} "
-                                f"obs_len={len(observed)} exp_len={len(value)}"
-                            )
-                            if value not in observed and attempt < attempts - 1:
-                                continue
+                        after = resolve(self.nodes(), key, self.language, "textbox")
+                        observed = (after.get("value") or after.get("text") or "") if after else ""
+                        self.diag.append(f"ios_replace={key} matched={value in observed}")
+                        if value not in observed and attempt < attempts - 1:
+                            continue
                     self.dismiss_mobile_keyboard()
                 elif row == "android":
                     if attempt == 0:
@@ -660,6 +709,66 @@ def desktop_dock_top(ui):
     return min(ys) if ys else 0
 
 
+def open_trash(ui):
+    """Expand Trash in-place inside Advanced Security, retrying on phones if the tap is swallowed."""
+    if os.environ["PV_ROW"] not in ("android", "ios"):
+        ui.click("item_trash")
+        return
+    if resolve(ui.nodes(), "item_purge_expired", ui.language, "button", unique=False):
+        return
+    for attempt in range(3):
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "item_trash")
+        else:
+            ui.click("item_trash")
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            if resolve(ui.nodes(), "item_purge_expired", ui.language, "button", unique=False):
+                return
+            time.sleep(0.4)
+        ui.diag.append(f"retry=item_trash reason=trash_not_expanded attempt={attempt + 1}")
+    raise TimeoutError("Required UI state missing: trash (item_purge_expired absent)")
+
+
+def tap_above_dock(ui, key, role="button", attempts=8):
+    """Tap KEY once its scroll view has settled and its centre is clear of the dock.
+
+    On iOS a tap during scroll deceleration only stops the scroll, and a control at the end of
+    a long column can sit behind the bottom navigation, so the control's bounds must be
+    identical in consecutive snapshots and clear of the dock before the tap.
+    """
+    for _ in range(attempts):
+        node = ui.wait(key, role=role, enabled=True)
+        bounds = node.get("bounds") or {}
+        for _ in range(8):
+            time.sleep(0.5)
+            settled = resolve(ui.nodes(), key, ui.language, role, unique=False)
+            settled_bounds = (settled or {}).get("bounds") or {}
+            if settled_bounds == bounds:
+                break
+            bounds = settled_bounds
+        else:
+            ui.diag.append(f"unsettled={key}")
+        vp = ui.last_snapshot.get("viewport") or {}
+        dock_top = desktop_dock_top(ui)
+        vp_h = vp.get("height") or (dock_top + 84 if dock_top else 844)
+        vp_w = vp.get("width") or 390
+        dock_top = dock_top or int(vp_h * 0.88)
+        if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+            cy = bounds["y"] + bounds["height"] / 2
+            if max(64, int(vp_h * 0.08)) < cy < dock_top - 24:
+                ui.diag.append(f"tap={key} cy={int(cy)} dock_top={dock_top} vp_h={vp_h}")
+                ui.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] / 2), y=int(cy))
+                return
+            ui.diag.append(f"dock_clear={key} cy={int(cy)} dock_top={dock_top}")
+            from_y, to_y = (int(vp_h * 0.70), int(vp_h * 0.40)) if cy >= dock_top - 24 else (int(vp_h * 0.35), int(vp_h * 0.65))
+        else:
+            from_y, to_y = int(vp_h * 0.70), int(vp_h * 0.40)
+        ui.cmd("pointer.drag", x=int(vp_w // 2), y=from_y, end_x=int(vp_w // 2), end_y=to_y, duration_ms=900)
+        time.sleep(0.6)
+    raise TimeoutError(f"Required UI state missing: {key} clear of the navigation dock")
+
+
 def dock_center_x(ui):
     xs = []
     for k in ("ui_home", "action_settings", "ui_password_generator", "ui_add_credential"):
@@ -777,11 +886,28 @@ def return_to_vault_home(ui):
 
 
 def move_to_trash(ui):
-    if resolve(ui.nodes(), "ui_delete_credential", ui.language, "button", unique=False):
-        ui.click("ui_delete_credential")
+    for attempt in range(3):
+        if resolve(ui.nodes(), "ui_delete_credential", ui.language, "button", unique=False):
+            ui.click("ui_delete_credential")
+        elif os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "item_to_trash")
+        else:
+            ui.click("item_to_trash")
+        if ui.optional("item_trash_notice", unique=False, timeout=6):
+            break
+        nodes = ui.nodes()
+        # Only treat as already trashed if the detail screen closed back to vault home.
+        # Never match item_restore here: live ItemDetails also renders item_restore in ItemHistory.
+        if (
+            resolve(nodes, "ui_search_credentials", ui.language, "button", unique=False)
+            and not resolve(nodes, "action_edit", ui.language, "button", unique=False)
+            and not resolve(nodes, "ui_edit_credential", ui.language, "button", unique=False)
+        ):
+            ui.diag.append("trash_confirmed_by_retry=1")
+            return
+        ui.diag.append(f"retry=item_to_trash reason=notice_missing attempt={attempt + 1}")
     else:
-        ui.click("item_to_trash")
-    ui.wait("item_trash_notice", unique=False)
+        ui.wait("item_trash_notice", unique=False)
     confirm = resolve(ui.nodes(), "item_to_trash", ui.language, "button", unique=False)
     if confirm and role_matches(confirm, "button"):
         ui.click("item_to_trash")
@@ -996,7 +1122,16 @@ def exercise(client, evidence, screenshots, diag=None):
     if len(words) != 8 or not all(words):
         raise AssertionError("Unexpected generated passphrase format")
     ui.cmd("clipboard.set", text="")
-    ui.click("ui_open_password_health")
+    # The control sits below the generator options; a tap that lands while the scroll into view
+    # is still settling leaves the generator open, so confirm the navigation and tap again.
+    for _ in range(3):
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "ui_open_password_health")
+        else:
+            ui.click("ui_open_password_health")
+        if ui.optional("health_tab_weak", role="tab", enabled=True):
+            break
+        ui.diag.append("retry=ui_open_password_health reason=no_navigation")
     ui.click("health_tab_weak", role="tab")
     for fixture in health_titles:
         ui.wait(fixture, literal=True, unique=False)
@@ -1019,7 +1154,7 @@ def exercise(client, evidence, screenshots, diag=None):
                 from_x, to_x = (int(vp_w * 0.85), int(vp_w * 0.15)) if key == "health_tab_old" else (int(vp_w * 0.15), int(vp_w * 0.85))
                 for _ in range(3):
                     try:
-                        ui.cmd("pointer.drag", from_x=from_x, from_y=tab_y, to_x=to_x, to_y=tab_y, duration_ms=250)
+                        ui.cmd("pointer.drag", x=from_x, y=tab_y, end_x=to_x, end_y=tab_y, duration_ms=250)
                     except Exception:
                         break
                     time.sleep(0.3)
@@ -1040,13 +1175,45 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_dark", role="radio")
     capture("settings-dark")
     before = ui.wait("ui_go_back", "button")["bounds"]["x"]
-    ui.click("ui_language_arabic", role="radio")
+    if os.environ["PV_ROW"] == "ios":
+        tap_above_dock(ui, "ui_language_arabic", role="radio")
+    else:
+        ui.click("ui_language_arabic", role="radio")
+    # A radio tap on x86sim can be swallowed while the sheet settles; if the screen is still
+    # English, select Arabic again before measuring the mirrored back control.
+    for _ in range(2):
+        ui.language = "ar"
+        if ui.optional("ui_go_back", role="button"):
+            break
+        ui.language = "en"
+        if not ui.optional("ui_language_arabic", role="radio", enabled=True, timeout=4):
+            break
+        ui.diag.append("retry=ui_language_arabic reason=still_english")
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "ui_language_arabic", role="radio")
+        else:
+            ui.click("ui_language_arabic", role="radio")
     ui.language = "ar"
     after = ui.wait("ui_go_back", "button")["bounds"]["x"]
     if after <= before:
         raise AssertionError("Back control did not mirror")
     capture("settings-ar-rtl")
-    ui.click("ui_language_english", role="radio")
+    if os.environ["PV_ROW"] == "ios":
+        tap_above_dock(ui, "ui_language_english", role="radio")
+    else:
+        ui.click("ui_language_english", role="radio")
+    for _ in range(2):
+        ui.language = "en"
+        if ui.optional("ui_app_language", timeout=6):
+            break
+        ui.language = "ar"
+        if not ui.optional("ui_language_english", role="radio", enabled=True, timeout=4):
+            break
+        ui.diag.append("retry=ui_language_english reason=still_arabic")
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "ui_language_english", role="radio")
+        else:
+            ui.click("ui_language_english", role="radio")
     ui.language = "en"
     ui.wait("ui_app_language")
     ui.click("ui_go_back")
@@ -1068,21 +1235,40 @@ def exercise(client, evidence, screenshots, diag=None):
         if not scrolled or track is None:
             try:
                 vp = ui.last_snapshot.get("viewport") or {}
-                cx = dock_center_x(ui) or int((vp.get("width") or 800) // 2)
-                cy = int((dock_top or vp.get("height") or 700) // 2)
-                ui.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
+                if os.environ["PV_ROW"] == "ios":
+                    vp_h = vp.get("height") or (dock_top + 84 if dock_top else 844)
+                    vp_w = vp.get("width") or 390
+                    ui.cmd(
+                        "pointer.drag",
+                        x=int(vp_w // 2),
+                        y=int(vp_h * 0.70),
+                        end_x=int(vp_w // 2),
+                        end_y=int(vp_h * 0.40),
+                        duration_ms=900,
+                    )
+                else:
+                    cx = dock_center_x(ui) or int((vp.get("width") or 800) // 2)
+                    cy = int((dock_top or vp.get("height") or 700) // 2)
+                    ui.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
             except ClientError:
                 pass
         time.sleep(0.35)
         slider = ui.wait("ui_auto_lock", "slider")
         dock_top = desktop_dock_top(ui)
         track = slider_track_bounds(ui, slider)
-    try:
-        ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
-        time.sleep(0.35)
-    except ClientError as error:
-        if error.code not in {"element_not_actionable", "unsupported_command"}:
-            raise
+    for adjust_attempt in range(2):
+        try:
+            ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
+            time.sleep(0.35)
+            break
+        except ClientError as error:
+            if error.code == "stale_snapshot" and adjust_attempt == 0:
+                time.sleep(0.35)
+                slider = ui.wait("ui_auto_lock", "slider")
+                continue
+            if error.code not in {"element_not_actionable", "unsupported_command", "stale_snapshot"}:
+                raise
+            break
     if (
         os.environ["PV_ROW"] == "linux"
         and not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False)
@@ -1158,7 +1344,11 @@ def exercise(client, evidence, screenshots, diag=None):
     evidence.finish()
 
     evidence.begin("lock-cooldown")
-    ui.click("ui_lock_vault")
+    for attempt in range(3):
+        ui.click("ui_lock_vault")
+        if ui.optional("ui_master_password", role="textbox", timeout=6):
+            break
+        ui.diag.append(f"retry=ui_lock_vault reason=still_unlocked attempt={attempt + 1}")
     for i in range(5):
         ui.fill("ui_master_password", master + str(i))
         ui.click("ui_unlock_vault")
@@ -1214,7 +1404,7 @@ def exercise(client, evidence, screenshots, diag=None):
             time.sleep(0.5)
             if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                 ui.click("exp_security")
-        ui.click("item_trash")
+        open_trash(ui)
         ui.wait(title, literal=True, unique=False)
         ui.click("item_restore")
         ui.wait_absent(title)
@@ -1235,7 +1425,7 @@ def exercise(client, evidence, screenshots, diag=None):
             time.sleep(0.5)
             if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                 ui.click("exp_security")
-        ui.click("item_trash")
+        open_trash(ui)
         ui.wait(title, literal=True, unique=False)
         capture("trash")
         if ui.optional("credential_delete_permanently_action", role="button"):
@@ -1253,7 +1443,7 @@ def exercise(client, evidence, screenshots, diag=None):
                 time.sleep(0.5)
                 if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                     ui.click("exp_security")
-            ui.click("item_trash")
+            open_trash(ui)
             ui.absent(title)
             status = "pass"
         else:

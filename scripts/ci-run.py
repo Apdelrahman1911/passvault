@@ -167,7 +167,15 @@ def preserve_reports(roots, repo, evidence):
                 shutil.copy2(source, destination)
 
 
-def memory_fraction():
+def linux_memory_fraction(meminfo, include_swap=False):
+    """MemAvailable (plus SwapFree when [include_swap]) as a fraction of MemTotal."""
+    fields = dict(line.split(":", 1) for line in meminfo.splitlines() if ":" in line)
+    kib = lambda name: int(fields[name].split()[0])
+    available = kib("MemAvailable") + (kib("SwapFree") if include_swap and "SwapFree" in fields else 0)
+    return available / kib("MemTotal")
+
+
+def memory_fraction(include_swap=False):
     if os.name == "nt":
         class Memory(ctypes.Structure):
             _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
@@ -187,21 +195,53 @@ def memory_fraction():
                     for name in ("Pages free", "Pages inactive", "Pages speculative"))
         total = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True))
         return pages * page_size / total
-    fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
-    return int(fields["MemAvailable"].split()[0]) / int(fields["MemTotal"].split()[0])
+    return linux_memory_fraction(Path("/proc/meminfo").read_text(), include_swap)
+
+
+def private_home_processes(private_name, self_pid=None):
+    if os.name == "nt":
+        return []
+    own_pid = os.getpid() if self_pid is None else self_pid
+    output = subprocess.check_output(["ps", "-axww", "-o", "pid=", "-o", "command="], text=True)
+    matches = []
+    for line in output.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        pid_text, command = parts
+        if pid_text.isdigit() and int(pid_text) == own_pid:
+            continue
+        if private_name in command:
+            matches.append(line.strip())
+    return matches
+
+
+def wait_for_private_home_settlement(private_name, timeout_seconds=15.0):
+    deadline = time.monotonic() + timeout_seconds
+    remaining = private_home_processes(private_name)
+    while remaining and time.monotonic() < deadline:
+        time.sleep(0.25)
+        remaining = private_home_processes(private_name)
+    return remaining
 
 
 def ci_resource_limits(environment):
-    """Bound the native CI profile separately; ordinary jobs keep their limits."""
+    """Bound the native CI profile separately; ordinary jobs keep their limits.
+
+    The iOS release link runs on GitHub-hosted ubuntu-24.04 through the
+    kotlin-linux-apple overlay: Gradle keeps a modest 2 GiB heap and the
+    Kotlin/Native linker runs out of process (its own -Xmx), with swap enabled.
+    """
     requested = environment.get("PASSVAULT_CI_IOS_RELEASE_LINK", "false")
     if requested == "false":
         return 2048, 35 * 60
-    if requested != "true" or sys.platform != "darwin":
-        raise RuntimeError("The iOS release-link heap requires an explicit macOS job")
-    total = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=10))
-    if total < 12 * 1024 ** 3:
-        raise RuntimeError("The iOS release-link heap requires at least 12 GiB host RAM")
-    return 4096, 50 * 60
+    if requested != "true" or not sys.platform.startswith("linux"):
+        raise RuntimeError("The iOS release-link profile requires an explicit Linux job")
+    fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+    total = int(fields["MemTotal"].split()[0]) * 1024
+    if total < 14 * 1024 ** 3:
+        raise RuntimeError("The iOS release-link profile requires at least 14 GiB host RAM")
+    return 2048, 50 * 60
 
 
 def main(script):
@@ -215,6 +255,10 @@ def main(script):
     if shutil.disk_usage(repo).free < 3 * 1024 ** 3:
         raise RuntimeError("Insufficient hosted disk headroom before startup")
     heap_mib, batch_timeout_seconds = ci_resource_limits(os.environ)
+    # The explicit Linux release-link profile runs with a disk swap file sized for the Kotlin/Native
+    # link spike, so its floor counts free swap: the kernel only starts swapping near its own
+    # watermarks, and running out of RAM plus swap is what would take the runner down.
+    swap_backed = os.environ.get("PASSVAULT_CI_IOS_RELEASE_LINK") == "true"
     roots = generated_roots(repo)
     if any(p.exists() for p in roots):
         raise RuntimeError("Unowned pre-existing build output; refusing adoption")
@@ -260,8 +304,12 @@ def main(script):
         while scope.process.poll() is None:
             free = shutil.disk_usage(repo).free
             result["minimum_free_bytes"] = min(result.get("minimum_free_bytes", free), free)
-            available = memory_fraction()
-            result["minimum_available_ram_fraction"] = min(result.get("minimum_available_ram_fraction", available), available)
+            ram = memory_fraction()
+            available = memory_fraction(include_swap=True) if swap_backed else ram
+            result["minimum_available_ram_fraction"] = min(result.get("minimum_available_ram_fraction", ram), ram)
+            if swap_backed:
+                result["minimum_available_ram_and_swap_fraction"] = min(
+                    result.get("minimum_available_ram_and_swap_fraction", available), available)
             if available < 0.20:
                 raise RuntimeError("Hosted RAM floor reached; stop owned work")
             if free < 3 * 1024 ** 3:
@@ -310,9 +358,10 @@ def main(script):
             if not all(s.empty() for s in scopes):
                 raise RuntimeError("Owned workers did not settle")
             if os.name != "nt":
-                # Gradle may detach its single-use JVM from the shell session.
-                process_lines = subprocess.check_output(["ps", "-axww", "-o", "pid=", "-o", "command="], text=True)
-                if private.name in process_lines:
+                # Gradle may detach its single-use JVM from the shell session; allow bounded exit settlement.
+                remaining = wait_for_private_home_settlement(private.name)
+                if remaining:
+                    result["private_home_remaining_count"] = len(remaining)
                     raise RuntimeError("Private-home process remains outside scope")
             preserve_reports(roots, repo, evidence)
             result["reports"] = "post-settlement snapshot"

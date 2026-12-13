@@ -186,23 +186,7 @@ abstract class VerifyDependencyMetadataTask : DefaultTask() {
             "PassVault's reviewed checksum-only policy must not silently change modes."
         }
 
-        val artifactStartCount = Regex("<artifact name=").findAll(metadata).count()
-        val artifactBlocks = Regex(
-            pattern = """<artifact name="[^"]+">(.*?)</artifact>""",
-            option = RegexOption.DOT_MATCHES_ALL,
-        ).findAll(metadata).toList()
-        val sha256Pattern = Regex("""<sha256 value="[0-9a-f]{64}"(?: [^>]*)?/>""")
-        val everyArtifactHasOneSha256 = artifactBlocks.all { artifact ->
-            sha256Pattern.findAll(artifact.value).count() == 1
-        }
-        check(
-            artifactStartCount > 0 &&
-                artifactBlocks.size == artifactStartCount &&
-                everyArtifactHasOneSha256 &&
-                sha256Pattern.findAll(metadata).count() == artifactStartCount,
-        ) {
-            "Every verified dependency artifact must have exactly one lowercase SHA-256 checksum."
-        }
+        verifyArtifactChecksums(metadata)
         verifyAppleHostCompilers(metadata)
         check(!Regex("<(?:md5|sha1|sha512) ").containsMatchIn(metadata)) {
             "Dependency verification must not contain unreviewed alternate digests."
@@ -231,6 +215,43 @@ abstract class VerifyDependencyMetadataTask : DefaultTask() {
             "Validated SHA-256 dependency verification metadata " +
                 "(${file.length()} bytes).",
         )
+    }
+
+    private fun verifyArtifactChecksums(metadata: String) {
+        val artifactStartCount = Regex("<artifact name=").findAll(metadata).count()
+        val artifactBlocks = Regex(
+            pattern = """<artifact name="([^"]+)">(.*?)</artifact>""",
+            option = RegexOption.DOT_MATCHES_ALL,
+        ).findAll(metadata).toList()
+        val sha256Pattern = Regex("""<sha256 value="[0-9a-f]{64}"(?: [^>]*)?/>""")
+        /*
+         * The only reviewed alternate digest: a Gradle plugin marker POM published to both Maven
+         * Central and the Gradle Plugin Portal with different bytes for the same single
+         * dependency. Gradle falls back to the Portal when Central refuses a request, so both
+         * reviewed marker digests are recorded; the plugin artifacts themselves keep one SHA-256.
+         */
+        val markerSha256Pattern = Regex(
+            """<sha256 value="[0-9a-f]{64}"(?: [^>]*)?>\s*<also-trust value="[0-9a-f]{64}"/>\s*</sha256>""",
+        )
+        val markerPom = Regex("""[A-Za-z0-9_.-]+[.]gradle[.]plugin-[A-Za-z0-9_.+-]+[.]pom""")
+        val everyArtifactHasOneSha256 = artifactBlocks.all { artifact ->
+            val (name, body) = artifact.destructured
+            val single = sha256Pattern.findAll(body).count()
+            val marker = markerSha256Pattern.findAll(body).count()
+            Regex("<sha256 ").findAll(body).count() == 1 &&
+                (single == 1 || (marker == 1 && markerPom.matches(name)))
+        }
+        val markerAlternates = artifactBlocks.sumOf { markerSha256Pattern.findAll(it.groupValues[2]).count() }
+        check(
+            artifactStartCount > 0 &&
+                artifactBlocks.size == artifactStartCount &&
+                everyArtifactHasOneSha256 &&
+                sha256Pattern.findAll(metadata).count() + markerAlternates == artifactStartCount &&
+                Regex("<also-trust ").findAll(metadata).count() == markerAlternates,
+        ) {
+            "Every verified dependency artifact must have exactly one lowercase SHA-256 checksum " +
+                "(a Gradle plugin marker POM may also trust its reviewed Plugin Portal digest)."
+        }
     }
 
     private fun verifyAppleHostCompilers(metadata: String) {

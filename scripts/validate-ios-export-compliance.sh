@@ -51,6 +51,9 @@ read_plist_value() {
         /usr/libexec/PlistBuddy -c "Print :$key" "$plist_path" 2>/dev/null
     elif command -v plutil >/dev/null 2>&1; then
         plutil -extract "$key" raw -o - "$plist_path" 2>/dev/null
+    elif command -v python3 >/dev/null 2>&1; then
+        # Linux store job: xtool may write a binary Info.plist.
+        python3 -I "$(dirname "${BASH_SOURCE[0]}")/apple-linux/plist-get.py" "$plist_path" "$key" 2>/dev/null
     else
         ruby -rrexml/document -e '
           document = REXML::Document.new(File.binread(ARGV.fetch(0)))

@@ -44,7 +44,8 @@ checkout_index = ios_steps.index do |step|
   step.fetch("uses", "").start_with?("actions/checkout@")
 end
 archive_index = ios_steps.index do |step|
-  step.fetch("run", "").match?(/\bxcodebuild\s+archive\b/)
+  # Linux-hosted release: xtool links the Kotlin framework and builds the device app here.
+  step.fetch("run", "").match?(%r{\bscripts/apple-linux/build-ios-app\.sh\s+device\b})
 end
 wrapper_index = wrapper_steps.first
 unless checkout_index && archive_index && checkout_index < wrapper_index && wrapper_index < archive_index

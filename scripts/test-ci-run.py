@@ -178,19 +178,57 @@ class ResourceGuardTest(unittest.TestCase):
     def test_native_release_limits_are_opt_in_and_host_bounded(self):
         self.assertEqual(runner.ci_resource_limits({}), (2048, 35 * 60))
         self.assertEqual(runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "false"}), (2048, 35 * 60))
-        with patch.object(runner.sys, "platform", "linux"):
-            with self.assertRaisesRegex(RuntimeError, "explicit macOS"):
+        for host in ("darwin", "win32"):
+            with patch.object(runner.sys, "platform", host):
+                with self.assertRaisesRegex(RuntimeError, "explicit Linux"):
+                    runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "true"})
+
+        def meminfo(kib):
+            return f"MemTotal:       {kib} kB\nMemAvailable:   {kib // 2} kB\n"
+
+        with patch.object(runner.sys, "platform", "linux"), \
+                patch.object(runner.Path, "read_text", return_value=meminfo(16 * 1024 ** 2)) as probe:
+            self.assertEqual(runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "true"}), (2048, 50 * 60))
+            probe.assert_called_once_with()
+            probe.return_value = meminfo(14 * 1024 ** 2 - 1)
+            with self.assertRaisesRegex(RuntimeError, "at least 14 GiB"):
                 runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "true"})
-        with patch.object(runner.sys, "platform", "darwin"), \
-                patch.object(runner.subprocess, "check_output", return_value=str(12 * 1024 ** 3)) as probe:
-            self.assertEqual(runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "true"}), (4096, 50 * 60))
-            probe.assert_called_once_with(["sysctl", "-n", "hw.memsize"], text=True, timeout=10)
-            probe.return_value = str(12 * 1024 ** 3 - 1)
-            with self.assertRaisesRegex(RuntimeError, "at least 12 GiB"):
-                runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "true"})
-            with self.assertRaisesRegex(RuntimeError, "explicit macOS"):
+            with self.assertRaisesRegex(RuntimeError, "explicit Linux"):
                 runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "TRUE"})
 
+    def test_linux_memory_fraction_counts_swap_only_on_request(self):
+        meminfo = "MemTotal: 16000 kB\nMemFree: 1000 kB\nMemAvailable: 2000 kB\nSwapTotal: 8000 kB\nSwapFree: 6000 kB\n"
+        self.assertAlmostEqual(runner.linux_memory_fraction(meminfo), 0.125)
+        self.assertAlmostEqual(runner.linux_memory_fraction(meminfo, include_swap=True), 0.5)
+        no_swap = "MemTotal: 16000 kB\nMemAvailable: 2000 kB\n"
+        self.assertAlmostEqual(runner.linux_memory_fraction(no_swap, include_swap=True), 0.125)
+
+    @unittest.skipIf(os.name == "nt", "POSIX ps probe")
+    def test_private_home_settlement_waits_for_exiting_detached_jvm(self):
+        private_name = "passvault-ci-settle123"
+        ps_outputs = [
+            f"{os.getpid()} python3 scripts/ci-run.py {private_name}\n"
+            f"42424 /opt/jdk/bin/java -Duser.home=/tmp/{private_name}/home\n",
+            f"{os.getpid()} python3 scripts/ci-run.py {private_name}\n",
+        ]
+        with patch.object(runner.subprocess, "check_output", side_effect=ps_outputs) as probe, \
+                patch.object(runner.time, "sleep") as sleep:
+            remaining = runner.wait_for_private_home_settlement(private_name, timeout_seconds=5.0)
+        self.assertEqual(remaining, [])
+        self.assertEqual(probe.call_count, 2)
+        sleep.assert_called_once_with(0.25)
+
+    @unittest.skipIf(os.name == "nt", "POSIX ps probe")
+    def test_private_home_settlement_reports_persistent_leaked_process(self):
+        private_name = "passvault-ci-leak999"
+        leaked = f"42425 /opt/jdk/bin/java -Duser.home=/tmp/{private_name}/home\n"
+        ticks = iter([0.0, 0.25, 1.0, 2.0])
+        with patch.object(runner.subprocess, "check_output", return_value=leaked), \
+                patch.object(runner.time, "monotonic", side_effect=lambda: next(ticks)), \
+                patch.object(runner.time, "sleep"):
+            remaining = runner.wait_for_private_home_settlement(private_name, timeout_seconds=1.0)
+        self.assertEqual(len(remaining), 1)
+        self.assertIn(private_name, remaining[0])
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Gradle entry point xtool uses for the PassVaultShared framework producer.
+# darwinkit's xtool leaves LD_LIBRARY_PATH untouched, so Gradle and Kotlin/Native start
+# with the host environment.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true ]]
+# xtool's Gradle producer already passes --no-daemon --console=plain.
+exec "${KOTLIN_LINUX_APPLE:?}/scripts/native-tool" gradle "$PWD/gradlew" "$@"
