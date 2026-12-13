@@ -756,7 +756,7 @@ def tap_above_dock(ui, key, role="button", attempts=8):
         dock_top = dock_top or int(vp_h * 0.88)
         if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
             cy = bounds["y"] + bounds["height"] / 2
-            if vp_h * 0.15 < cy < dock_top - 24:
+            if max(64, int(vp_h * 0.08)) < cy < dock_top - 24:
                 ui.diag.append(f"tap={key} cy={int(cy)} dock_top={dock_top} vp_h={vp_h}")
                 ui.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] / 2), y=int(cy))
                 return
@@ -888,10 +888,7 @@ def return_to_vault_home(ui):
 def move_to_trash(ui):
     for attempt in range(3):
         if resolve(ui.nodes(), "ui_delete_credential", ui.language, "button", unique=False):
-            if os.environ["PV_ROW"] == "ios":
-                tap_above_dock(ui, "ui_delete_credential")
-            else:
-                ui.click("ui_delete_credential")
+            ui.click("ui_delete_credential")
         elif os.environ["PV_ROW"] == "ios":
             tap_above_dock(ui, "item_to_trash")
         else:
@@ -1347,7 +1344,11 @@ def exercise(client, evidence, screenshots, diag=None):
     evidence.finish()
 
     evidence.begin("lock-cooldown")
-    ui.click("ui_lock_vault")
+    for attempt in range(3):
+        ui.click("ui_lock_vault")
+        if ui.optional("ui_master_password", role="textbox", timeout=6):
+            break
+        ui.diag.append(f"retry=ui_lock_vault reason=still_unlocked attempt={attempt + 1}")
     for i in range(5):
         ui.fill("ui_master_password", master + str(i))
         ui.click("ui_unlock_vault")

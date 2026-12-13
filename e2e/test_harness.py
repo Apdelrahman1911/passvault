@@ -266,6 +266,46 @@ class MoveToTrashTests(unittest.TestCase):
         self.assertIn("trash_confirmed_by_retry=1", ui.diag)
         self.assertFalse(any(key == "item_trash_notice" for key, _ in ui.wait_calls))
 
+    def test_clicks_top_bar_delete_directly_without_tap_above_dock_on_ios(self):
+        delete_node = {"id": "d1", "role": "button", "accessibility_id": "credential.delete",
+                       "name": labels("en")["ui_delete_credential"]}
+        notice = {"id": "n1", "role": "button", "name": labels("en")["item_trash_notice"]}
+
+        for include_trash, expected in (
+            (False, ["ui_delete_credential", "action_delete"]),
+            (True, ["ui_delete_credential", "item_to_trash"]),
+        ):
+            nodes = [delete_node]
+            if include_trash:
+                nodes.append({"id": "t1", "role": "button", "name": labels("en")["item_to_trash"]})
+
+            class FakeUI:
+                language = "en"
+
+                def __init__(self):
+                    self.diag = []
+                    self.optional_calls = 0
+                    self.click_calls = []
+
+                def nodes(self):
+                    return nodes
+
+                def optional(self, key, **opts):
+                    self.optional_calls += 1
+                    return notice if self.optional_calls == 1 else None
+
+                def click(self, key, **opts):
+                    self.click_calls.append(key)
+
+            ui = FakeUI()
+            with mock.patch.dict(os.environ, {"PV_ROW": "ios"}), \
+                    mock.patch("e2e.scenarios.tap_above_dock") as tap:
+                move_to_trash(ui)
+
+            with self.subTest(include_trash=include_trash):
+                tap.assert_not_called()
+                self.assertEqual(ui.click_calls, expected)
+
 
 class ResultTests(unittest.TestCase):
     revision = "a" * 40
