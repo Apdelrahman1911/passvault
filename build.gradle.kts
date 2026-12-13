@@ -186,6 +186,38 @@ abstract class VerifyDependencyMetadataTask : DefaultTask() {
             "PassVault's reviewed checksum-only policy must not silently change modes."
         }
 
+        verifyArtifactChecksums(metadata)
+        verifyAppleHostCompilers(metadata)
+        check(!Regex("<(?:md5|sha1|sha512) ").containsMatchIn(metadata)) {
+            "Dependency verification must not contain unreviewed alternate digests."
+        }
+        check(
+            !Regex("<pgp(?:\\s|>)").containsMatchIn(metadata) &&
+                "<trusted-keys" !in metadata &&
+                "<key-servers" !in metadata,
+        ) {
+            "PGP metadata is not allowed by the current checksum-only policy. " +
+                "Migrate atomically with independently authenticated, coordinate-scoped keys."
+        }
+
+        val trustedArtifactCount = Regex("<trust ").findAll(metadata).count()
+        val allowedTrustRules = listOf(
+            """<trust file=".*-javadoc[.]jar" regex="true" reason="""",
+            """<trust file=".*-sources[.]jar" regex="true" reason="""",
+            """<trust group="org[.]apache[.]groovy" version="4[.]0[.]32" """ +
+                """file=".*[.]module" regex="true" reason="""",
+        )
+        check(trustedArtifactCount == allowedTrustRules.size && allowedTrustRules.all(metadata::contains)) {
+            "Dependency verification contains an unreviewed or overly broad trust rule."
+        }
+
+        logger.lifecycle(
+            "Validated SHA-256 dependency verification metadata " +
+                "(${file.length()} bytes).",
+        )
+    }
+
+    private fun verifyArtifactChecksums(metadata: String) {
         val artifactStartCount = Regex("<artifact name=").findAll(metadata).count()
         val artifactBlocks = Regex(
             pattern = """<artifact name="([^"]+)">(.*?)</artifact>""",
@@ -220,34 +252,6 @@ abstract class VerifyDependencyMetadataTask : DefaultTask() {
             "Every verified dependency artifact must have exactly one lowercase SHA-256 checksum " +
                 "(a Gradle plugin marker POM may also trust its reviewed Plugin Portal digest)."
         }
-        verifyAppleHostCompilers(metadata)
-        check(!Regex("<(?:md5|sha1|sha512) ").containsMatchIn(metadata)) {
-            "Dependency verification must not contain unreviewed alternate digests."
-        }
-        check(
-            !Regex("<pgp(?:\\s|>)").containsMatchIn(metadata) &&
-                "<trusted-keys" !in metadata &&
-                "<key-servers" !in metadata,
-        ) {
-            "PGP metadata is not allowed by the current checksum-only policy. " +
-                "Migrate atomically with independently authenticated, coordinate-scoped keys."
-        }
-
-        val trustedArtifactCount = Regex("<trust ").findAll(metadata).count()
-        val allowedTrustRules = listOf(
-            """<trust file=".*-javadoc[.]jar" regex="true" reason="""",
-            """<trust file=".*-sources[.]jar" regex="true" reason="""",
-            """<trust group="org[.]apache[.]groovy" version="4[.]0[.]32" """ +
-                """file=".*[.]module" regex="true" reason="""",
-        )
-        check(trustedArtifactCount == allowedTrustRules.size && allowedTrustRules.all(metadata::contains)) {
-            "Dependency verification contains an unreviewed or overly broad trust rule."
-        }
-
-        logger.lifecycle(
-            "Validated SHA-256 dependency verification metadata " +
-                "(${file.length()} bytes).",
-        )
     }
 
     private fun verifyAppleHostCompilers(metadata: String) {
