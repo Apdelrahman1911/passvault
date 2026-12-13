@@ -40,7 +40,7 @@ gradle_properties=(
   "-Ppassvault.desktop.crossImage=$out/image"
   "$@"
 )
-(cd "$root" && ./gradlew :app-desktop:stageMacOsCrossAppContent "${gradle_properties[@]}" --stacktrace)
+(cd "$root" && scripts/gradle-resolution-retry.sh ./gradlew :app-desktop:stageMacOsCrossAppContent "${gradle_properties[@]}" --stacktrace)
 
 cross="$root/app-desktop/build/macos-cross/$target"
 python3 -I "$root/scripts/apple-linux/assemble-macos-desktop-app.py" \
