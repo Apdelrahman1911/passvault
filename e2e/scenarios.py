@@ -827,7 +827,14 @@ def move_to_trash(ui):
         ui.click("ui_delete_credential")
     else:
         ui.click("item_to_trash")
-    ui.wait("item_trash_notice", unique=False)
+    if not ui.optional("item_trash_notice", unique=False):
+        # A retried tap can land on the dialog's confirm button, so the credential may already be
+        # in the trash (its detail then offers Restore) before the notice was observed.
+        if resolve(ui.nodes(), "item_restore", ui.language, "button", unique=False):
+            ui.diag.append("trash_confirmed_by_retry=1")
+            return_to_vault_home(ui)
+            return
+        ui.wait("item_trash_notice", unique=False)
     confirm = resolve(ui.nodes(), "item_to_trash", ui.language, "button", unique=False)
     if confirm and role_matches(confirm, "button"):
         ui.click("item_to_trash")
