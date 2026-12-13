@@ -706,6 +706,33 @@ def desktop_dock_top(ui):
     return min(ys) if ys else 0
 
 
+def tap_above_dock(ui, key, attempts=8):
+    """Slow-drag a mobile scroll view until KEY's centre clears the dock, then tap that point.
+
+    A control at the end of a long column can stay behind the bottom navigation after a fling
+    or a short element.scroll; tapping its centre then selects the dock item underneath.
+    """
+    for _ in range(attempts):
+        node = ui.wait(key, role="button", enabled=True)
+        bounds = node.get("bounds") or {}
+        vp = ui.last_snapshot.get("viewport") or {}
+        vp_h = vp.get("height") or 0
+        vp_w = vp.get("width") or 320
+        dock_top = desktop_dock_top(ui) or int(vp_h * 0.88)
+        if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+            cy = bounds["y"] + bounds["height"] / 2
+            if vp_h * 0.15 < cy < dock_top - 24:
+                ui.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] / 2), y=int(cy))
+                return
+            ui.diag.append(f"dock_clear={key} cy={int(cy)} dock_top={dock_top}")
+            from_y, to_y = (int(vp_h * 0.70), int(vp_h * 0.40)) if cy >= dock_top - 24 else (int(vp_h * 0.35), int(vp_h * 0.65))
+        else:
+            from_y, to_y = int(vp_h * 0.70), int(vp_h * 0.40)
+        ui.cmd("pointer.drag", from_x=int(vp_w // 2), from_y=from_y, to_x=int(vp_w // 2), to_y=to_y, duration_ms=900)
+        time.sleep(0.6)
+    raise TimeoutError(f"Required UI state missing: {key} clear of the navigation dock")
+
+
 def dock_center_x(ui):
     xs = []
     for k in ("ui_home", "action_settings", "ui_password_generator", "ui_add_credential"):
@@ -1052,7 +1079,10 @@ def exercise(client, evidence, screenshots, diag=None):
     # The control sits below the generator options; a tap that lands while the scroll into view
     # is still settling leaves the generator open, so confirm the navigation and tap again.
     for _ in range(3):
-        ui.click("ui_open_password_health")
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "ui_open_password_health")
+        else:
+            ui.click("ui_open_password_health")
         if ui.optional("health_tab_weak", role="tab", enabled=True):
             break
         ui.diag.append("retry=ui_open_password_health reason=no_navigation")
