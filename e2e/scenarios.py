@@ -710,22 +710,27 @@ def desktop_dock_top(ui):
 
 
 def open_trash(ui):
-    """Open Trash from the security settings, tapping again if a phone's settings stay open."""
+    """Expand Trash in-place inside Advanced Security, retrying on phones if the tap is swallowed."""
     if os.environ["PV_ROW"] not in ("android", "ios"):
         ui.click("item_trash")
         return
+    if resolve(ui.nodes(), "item_purge_expired", ui.language, "button", unique=False):
+        return
     for attempt in range(3):
-        ui.click("item_trash")
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "item_trash")
+        else:
+            ui.click("item_trash")
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
-            if not resolve(ui.nodes(), "exp_security", ui.language, "button", unique=False):
+            if resolve(ui.nodes(), "item_purge_expired", ui.language, "button", unique=False):
                 return
             time.sleep(0.4)
-        ui.diag.append(f"retry=item_trash reason=no_navigation attempt={attempt + 1}")
-    raise TimeoutError("Required UI state missing: trash (settings stayed open)")
+        ui.diag.append(f"retry=item_trash reason=trash_not_expanded attempt={attempt + 1}")
+    raise TimeoutError("Required UI state missing: trash (item_purge_expired absent)")
 
 
-def tap_above_dock(ui, key, attempts=8):
+def tap_above_dock(ui, key, role="button", attempts=8):
     """Tap KEY once its scroll view has settled and its centre is clear of the dock.
 
     On iOS a tap during scroll deceleration only stops the scroll, and a control at the end of
@@ -733,11 +738,11 @@ def tap_above_dock(ui, key, attempts=8):
     identical in consecutive snapshots and clear of the dock before the tap.
     """
     for _ in range(attempts):
-        node = ui.wait(key, role="button", enabled=True)
+        node = ui.wait(key, role=role, enabled=True)
         bounds = node.get("bounds") or {}
         for _ in range(8):
             time.sleep(0.5)
-            settled = resolve(ui.nodes(), key, ui.language, "button", unique=False)
+            settled = resolve(ui.nodes(), key, ui.language, role, unique=False)
             settled_bounds = (settled or {}).get("bounds") or {}
             if settled_bounds == bounds:
                 break
@@ -1159,7 +1164,10 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_dark", role="radio")
     capture("settings-dark")
     before = ui.wait("ui_go_back", "button")["bounds"]["x"]
-    ui.click("ui_language_arabic", role="radio")
+    if os.environ["PV_ROW"] == "ios":
+        tap_above_dock(ui, "ui_language_arabic", role="radio")
+    else:
+        ui.click("ui_language_arabic", role="radio")
     # A radio tap on x86sim can be swallowed while the sheet settles; if the screen is still
     # English, select Arabic again before measuring the mirrored back control.
     for _ in range(2):
@@ -1170,13 +1178,31 @@ def exercise(client, evidence, screenshots, diag=None):
         if not ui.optional("ui_language_arabic", role="radio", enabled=True, timeout=4):
             break
         ui.diag.append("retry=ui_language_arabic reason=still_english")
-        ui.click("ui_language_arabic", role="radio")
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "ui_language_arabic", role="radio")
+        else:
+            ui.click("ui_language_arabic", role="radio")
     ui.language = "ar"
     after = ui.wait("ui_go_back", "button")["bounds"]["x"]
     if after <= before:
         raise AssertionError("Back control did not mirror")
     capture("settings-ar-rtl")
-    ui.click("ui_language_english", role="radio")
+    if os.environ["PV_ROW"] == "ios":
+        tap_above_dock(ui, "ui_language_english", role="radio")
+    else:
+        ui.click("ui_language_english", role="radio")
+    for _ in range(2):
+        ui.language = "en"
+        if ui.optional("ui_app_language", timeout=6):
+            break
+        ui.language = "ar"
+        if not ui.optional("ui_language_english", role="radio", enabled=True, timeout=4):
+            break
+        ui.diag.append("retry=ui_language_english reason=still_arabic")
+        if os.environ["PV_ROW"] == "ios":
+            tap_above_dock(ui, "ui_language_english", role="radio")
+        else:
+            ui.click("ui_language_english", role="radio")
     ui.language = "en"
     ui.wait("ui_app_language")
     ui.click("ui_go_back")
