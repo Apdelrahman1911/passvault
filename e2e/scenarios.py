@@ -1225,21 +1225,40 @@ def exercise(client, evidence, screenshots, diag=None):
         if not scrolled or track is None:
             try:
                 vp = ui.last_snapshot.get("viewport") or {}
-                cx = dock_center_x(ui) or int((vp.get("width") or 800) // 2)
-                cy = int((dock_top or vp.get("height") or 700) // 2)
-                ui.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
+                if os.environ["PV_ROW"] == "ios":
+                    vp_h = vp.get("height") or (dock_top + 84 if dock_top else 844)
+                    vp_w = vp.get("width") or 390
+                    ui.cmd(
+                        "pointer.drag",
+                        x=int(vp_w // 2),
+                        y=int(vp_h * 0.70),
+                        end_x=int(vp_w // 2),
+                        end_y=int(vp_h * 0.40),
+                        duration_ms=900,
+                    )
+                else:
+                    cx = dock_center_x(ui) or int((vp.get("width") or 800) // 2)
+                    cy = int((dock_top or vp.get("height") or 700) // 2)
+                    ui.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
             except ClientError:
                 pass
         time.sleep(0.35)
         slider = ui.wait("ui_auto_lock", "slider")
         dock_top = desktop_dock_top(ui)
         track = slider_track_bounds(ui, slider)
-    try:
-        ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
-        time.sleep(0.35)
-    except ClientError as error:
-        if error.code not in {"element_not_actionable", "unsupported_command"}:
-            raise
+    for adjust_attempt in range(2):
+        try:
+            ui.cmd("element.adjust", **ui.target(slider), direction="increment", steps=1)
+            time.sleep(0.35)
+            break
+        except ClientError as error:
+            if error.code == "stale_snapshot" and adjust_attempt == 0:
+                time.sleep(0.35)
+                slider = ui.wait("ui_auto_lock", "slider")
+                continue
+            if error.code not in {"element_not_actionable", "unsupported_command", "stale_snapshot"}:
+                raise
+            break
     if (
         os.environ["PV_ROW"] == "linux"
         and not resolve(ui.nodes(), "Lock after 6 minutes of inactivity", ui.language, literal=True, unique=False)

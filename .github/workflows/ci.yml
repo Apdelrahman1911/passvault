@@ -125,7 +125,7 @@ jobs:
             -validity 2 \
             -dname "CN=PassVault CI Validation, O=Non-Publishing Test" \
             -noprompt
-          ./gradlew \
+          scripts/gradle-resolution-retry.sh ./gradlew \
             :app-android:assembleDebug \
             :app-android:verifyDebugComposeResources \
             :app-android:verifyReleaseSigningConfiguration \
