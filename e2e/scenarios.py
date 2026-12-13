@@ -707,14 +707,24 @@ def desktop_dock_top(ui):
 
 
 def tap_above_dock(ui, key, attempts=8):
-    """Slow-drag a mobile scroll view until KEY's centre clears the dock, then tap that point.
+    """Tap KEY once its scroll view has settled and its centre is clear of the dock.
 
-    A control at the end of a long column can stay behind the bottom navigation after a fling
-    or a short element.scroll; tapping its centre then selects the dock item underneath.
+    On iOS a tap during scroll deceleration only stops the scroll, and a control at the end of
+    a long column can sit behind the bottom navigation, so the control's bounds must be
+    identical in consecutive snapshots and clear of the dock before the tap.
     """
     for _ in range(attempts):
         node = ui.wait(key, role="button", enabled=True)
         bounds = node.get("bounds") or {}
+        for _ in range(8):
+            time.sleep(0.5)
+            settled = resolve(ui.nodes(), key, ui.language, "button", unique=False)
+            settled_bounds = (settled or {}).get("bounds") or {}
+            if settled_bounds == bounds:
+                break
+            bounds = settled_bounds
+        else:
+            ui.diag.append(f"unsettled={key}")
         vp = ui.last_snapshot.get("viewport") or {}
         vp_h = vp.get("height") or 0
         vp_w = vp.get("width") or 320
@@ -722,6 +732,7 @@ def tap_above_dock(ui, key, attempts=8):
         if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
             cy = bounds["y"] + bounds["height"] / 2
             if vp_h * 0.15 < cy < dock_top - 24:
+                ui.diag.append(f"tap={key} cy={int(cy)} dock_top={dock_top} vp_h={vp_h}")
                 ui.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] / 2), y=int(cy))
                 return
             ui.diag.append(f"dock_clear={key} cy={int(cy)} dock_top={dock_top}")
