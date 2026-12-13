@@ -188,10 +188,12 @@ class TapAboveDockTests(unittest.TestCase):
         _, drag = calls[0]
         _, click = calls[1]
         # A docked control (cy=820) sits below dock_top-24, so it must be dragged clear first.
-        self.assertNotEqual(drag["from_y"], drag["to_y"])
-        self.assertGreater(drag["from_y"], 0)
-        self.assertGreater(drag["to_y"], 0)
-        self.assertGreater(drag["from_x"], 0)
+        self.assertEqual(set(drag), {"x", "y", "end_x", "end_y", "duration_ms"})
+        self.assertNotEqual(drag["y"], drag["end_y"])
+        self.assertGreater(drag["y"], 0)
+        self.assertGreater(drag["end_y"], 0)
+        self.assertGreater(drag["x"], 0)
+        self.assertEqual(drag["end_x"], drag["x"])
         # Once scrolled clear (cy=320), the single tap lands above the inferred dock.
         self.assertGreater(click["y"], 0)
         self.assertLess(click["y"], int(844 * 0.88) - 24)

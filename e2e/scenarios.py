@@ -175,7 +175,7 @@ class UI:
                             vp = self.last_snapshot.get("viewport") or {}
                             cx = int((vp.get("width") or 800) // 2)
                             cy = int((vp.get("height") or 600) // 2)
-                            self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600 if direction == "down" else 600)
+                            self.cmd("pointer.scroll", x=cx, y=cy, dy=-6 if direction == "down" else 6)
                             did_scroll = True
                         except ClientError:
                             try:
@@ -328,7 +328,7 @@ class UI:
                         mid_x = int(vp_w // 2)
                         from_y, to_y = (int(vp_h * 0.28), int(vp_h * 0.65)) if direction == "up" else (int(vp_h * 0.62), int(vp_h * 0.22))
                         try:
-                            self.cmd("pointer.drag", from_x=mid_x, from_y=from_y, to_x=mid_x, to_y=to_y, duration_ms=250)
+                            self.cmd("pointer.drag", x=mid_x, y=from_y, end_x=mid_x, end_y=to_y, duration_ms=250)
                             time.sleep(0.3)
                             node = self.wait(key, **opts)
                         except ClientError:
@@ -346,7 +346,7 @@ class UI:
                                 vp = self.last_snapshot.get("viewport") or {}
                                 cx = int((vp.get("width") or 800) // 2)
                                 cy = int((vp.get("height") or dock_top) // 2)
-                                self.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
+                                self.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
                             except ClientError:
                                 break
                         time.sleep(0.25)
@@ -764,7 +764,7 @@ def tap_above_dock(ui, key, role="button", attempts=8):
             from_y, to_y = (int(vp_h * 0.70), int(vp_h * 0.40)) if cy >= dock_top - 24 else (int(vp_h * 0.35), int(vp_h * 0.65))
         else:
             from_y, to_y = int(vp_h * 0.70), int(vp_h * 0.40)
-        ui.cmd("pointer.drag", from_x=int(vp_w // 2), from_y=from_y, to_x=int(vp_w // 2), to_y=to_y, duration_ms=900)
+        ui.cmd("pointer.drag", x=int(vp_w // 2), y=from_y, end_x=int(vp_w // 2), end_y=to_y, duration_ms=900)
         time.sleep(0.6)
     raise TimeoutError(f"Required UI state missing: {key} clear of the navigation dock")
 
@@ -1144,7 +1144,7 @@ def exercise(client, evidence, screenshots, diag=None):
                 from_x, to_x = (int(vp_w * 0.85), int(vp_w * 0.15)) if key == "health_tab_old" else (int(vp_w * 0.15), int(vp_w * 0.85))
                 for _ in range(3):
                     try:
-                        ui.cmd("pointer.drag", from_x=from_x, from_y=tab_y, to_x=to_x, to_y=tab_y, duration_ms=250)
+                        ui.cmd("pointer.drag", x=from_x, y=tab_y, end_x=to_x, end_y=tab_y, duration_ms=250)
                     except Exception:
                         break
                     time.sleep(0.3)
@@ -1227,7 +1227,7 @@ def exercise(client, evidence, screenshots, diag=None):
                 vp = ui.last_snapshot.get("viewport") or {}
                 cx = dock_center_x(ui) or int((vp.get("width") or 800) // 2)
                 cy = int((dock_top or vp.get("height") or 700) // 2)
-                ui.cmd("pointer.scroll", x=cx, y=cy, delta_y=-600)
+                ui.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
             except ClientError:
                 pass
         time.sleep(0.35)
