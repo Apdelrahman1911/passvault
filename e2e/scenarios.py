@@ -750,9 +750,10 @@ def tap_above_dock(ui, key, role="button", attempts=8):
         else:
             ui.diag.append(f"unsettled={key}")
         vp = ui.last_snapshot.get("viewport") or {}
-        vp_h = vp.get("height") or 0
-        vp_w = vp.get("width") or 320
-        dock_top = desktop_dock_top(ui) or int(vp_h * 0.88)
+        dock_top = desktop_dock_top(ui)
+        vp_h = vp.get("height") or (dock_top + 84 if dock_top else 844)
+        vp_w = vp.get("width") or 390
+        dock_top = dock_top or int(vp_h * 0.88)
         if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
             cy = bounds["y"] + bounds["height"] / 2
             if vp_h * 0.15 < cy < dock_top - 24:

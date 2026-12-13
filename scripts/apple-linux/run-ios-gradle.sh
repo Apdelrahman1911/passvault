@@ -38,7 +38,7 @@ log="$log_dir/gradle-$target-$(date +%s%N).log"
 cd "$repo"
 "$repo/scripts/apple-linux/trust-overlay-jars.sh" "$target"
 set +e
-"$XTOOL_NATIVE_TOOL" gradle "$repo/gradlew" --console=plain "$@" 2>&1 | tee "$log"
+"$repo/scripts/gradle-resolution-retry.sh" "$XTOOL_NATIVE_TOOL" gradle "$repo/gradlew" --console=plain "$@" 2>&1 | tee "$log"
 status=${PIPESTATUS[0]}
 set -e
 if [[ $status != 0 ]]; then

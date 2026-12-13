@@ -9,10 +9,11 @@ import re
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 
 from e2e import check_result, prepare
-from e2e.scenarios import UI, sanitized_png, strong_secret
+from e2e.scenarios import UI, sanitized_png, strong_secret, tap_above_dock
 from e2e.selectors import labels, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +149,52 @@ class ScreenshotTests(unittest.TestCase):
         self.assertEqual(sanitized_png(with_metadata), png)
         with self.assertRaises(ValueError):
             sanitized_png(with_metadata[:-1])
+
+
+class TapAboveDockTests(unittest.TestCase):
+    def test_infers_nonzero_viewport_height_when_snapshot_omits_it(self):
+        label = labels("en")["item_trash"]
+        behind = {"id": "target", "role": "button", "name": label,
+                  "bounds": {"x": 0, "y": 800, "width": 100, "height": 40}}
+        cleared = {"id": "target", "role": "button", "name": label,
+                   "bounds": {"x": 0, "y": 300, "width": 100, "height": 40}}
+        sequence = [behind, cleared]
+        state = {"idx": -1, "node": None}
+        calls = []
+
+        class FakeUI:
+            def __init__(self):
+                self.language = "en"
+                self.diag = []
+                self.last_nodes = []
+                self.last_snapshot = {}  # "viewport" deliberately omitted
+
+            def wait(self, key, role=None, enabled=None):
+                state["idx"] += 1
+                state["node"] = sequence[state["idx"]]
+                return state["node"]
+
+            def nodes(self):
+                return [state["node"]]
+
+            def cmd(self, command, **params):
+                calls.append((command, params))
+                return {}
+
+        with mock.patch("e2e.scenarios.time.sleep"):
+            tap_above_dock(FakeUI(), "item_trash")
+
+        self.assertEqual([c for c, _ in calls], ["pointer.drag", "pointer.click"])
+        _, drag = calls[0]
+        _, click = calls[1]
+        # A docked control (cy=820) sits below dock_top-24, so it must be dragged clear first.
+        self.assertNotEqual(drag["from_y"], drag["to_y"])
+        self.assertGreater(drag["from_y"], 0)
+        self.assertGreater(drag["to_y"], 0)
+        self.assertGreater(drag["from_x"], 0)
+        # Once scrolled clear (cy=320), the single tap lands above the inferred dock.
+        self.assertGreater(click["y"], 0)
+        self.assertLess(click["y"], int(844 * 0.88) - 24)
 
 
 class ResultTests(unittest.TestCase):
