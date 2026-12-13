@@ -273,8 +273,11 @@ class UI:
                         self.dismiss_mobile_keyboard()
                         node = self.wait(key, **opts)
                 prev_bounds = node.get("bounds")
-                for _ in range(3):
-                    time.sleep(0.2)
+                # An iOS tap during scroll deceleration only stops the scroll, so iOS waits
+                # longer for the control's bounds to repeat before tapping.
+                settle_rounds, settle_delay = (8, 0.4) if os.environ["PV_ROW"] == "ios" else (3, 0.2)
+                for _ in range(settle_rounds):
+                    time.sleep(settle_delay)
                     refreshed = resolve(self.nodes(), key, self.language, opts.get("role"),
                                         opts.get("literal", False), opts.get("substitution"),
                                         unique=opts.get("unique", True))
@@ -704,6 +707,22 @@ def desktop_dock_top(ui):
         if (b.get("y") or 0) > 200:
             ys.append(b["y"])
     return min(ys) if ys else 0
+
+
+def open_trash(ui):
+    """Open Trash from the security settings, tapping again if a phone's settings stay open."""
+    if os.environ["PV_ROW"] not in ("android", "ios"):
+        ui.click("item_trash")
+        return
+    for attempt in range(3):
+        ui.click("item_trash")
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            if not resolve(ui.nodes(), "exp_security", ui.language, "button", unique=False):
+                return
+            time.sleep(0.4)
+        ui.diag.append(f"retry=item_trash reason=no_navigation attempt={attempt + 1}")
+    raise TimeoutError("Required UI state missing: trash (settings stayed open)")
 
 
 def tap_above_dock(ui, key, attempts=8):
@@ -1325,7 +1344,7 @@ def exercise(client, evidence, screenshots, diag=None):
             time.sleep(0.5)
             if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                 ui.click("exp_security")
-        ui.click("item_trash")
+        open_trash(ui)
         ui.wait(title, literal=True, unique=False)
         ui.click("item_restore")
         ui.wait_absent(title)
@@ -1346,7 +1365,7 @@ def exercise(client, evidence, screenshots, diag=None):
             time.sleep(0.5)
             if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                 ui.click("exp_security")
-        ui.click("item_trash")
+        open_trash(ui)
         ui.wait(title, literal=True, unique=False)
         capture("trash")
         if ui.optional("credential_delete_permanently_action", role="button"):
@@ -1364,7 +1383,7 @@ def exercise(client, evidence, screenshots, diag=None):
                 time.sleep(0.5)
                 if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                     ui.click("exp_security")
-            ui.click("item_trash")
+            open_trash(ui)
             ui.absent(title)
             status = "pass"
         else:
