@@ -9,6 +9,13 @@ PassVault uses Gradle's strict dependency verification with module-metadata veri
 SHA-256 value for every recorded artifact. `./gradlew verifyDependencies` rejects missing hashes, alternate digests,
 signature/key-server metadata, and changes to the three narrow trusted-artifact rules.
 
+The single reviewed exception is a Gradle plugin marker POM (`<id>.gradle.plugin-<version>.pom`). Maven Central and
+the Gradle Plugin Portal publish these markers with different bytes that declare the same single plugin dependency,
+and Gradle falls back to the Portal when Central refuses a request. Twelve marker POMs (the Kotlin, Compose and detekt
+plugin markers) therefore carry one `also-trust` SHA-256 for the Portal copy, each checked to declare the same
+coordinates as the Central copy. The gate accepts `also-trust` only on marker POMs, at most one per artifact; the plugin
+jars those markers point to keep exactly one SHA-256.
+
 This is deliberately a **checksum-only integrity policy**. It detects changed cache, mirror, or repository bytes after
 the reviewed checksum was committed. It does not prove who originally published those bytes. Generated checksums and
 free-text `origin` attributes are not publisher provenance, and bootstrapping from a compromised repository could pin
