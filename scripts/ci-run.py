@@ -198,6 +198,33 @@ def memory_fraction(include_swap=False):
     return linux_memory_fraction(Path("/proc/meminfo").read_text(), include_swap)
 
 
+def private_home_processes(private_name, self_pid=None):
+    if os.name == "nt":
+        return []
+    own_pid = os.getpid() if self_pid is None else self_pid
+    output = subprocess.check_output(["ps", "-axww", "-o", "pid=", "-o", "command="], text=True)
+    matches = []
+    for line in output.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        pid_text, command = parts
+        if pid_text.isdigit() and int(pid_text) == own_pid:
+            continue
+        if private_name in command:
+            matches.append(line.strip())
+    return matches
+
+
+def wait_for_private_home_settlement(private_name, timeout_seconds=15.0):
+    deadline = time.monotonic() + timeout_seconds
+    remaining = private_home_processes(private_name)
+    while remaining and time.monotonic() < deadline:
+        time.sleep(0.25)
+        remaining = private_home_processes(private_name)
+    return remaining
+
+
 def ci_resource_limits(environment):
     """Bound the native CI profile separately; ordinary jobs keep their limits.
 
@@ -331,9 +358,10 @@ def main(script):
             if not all(s.empty() for s in scopes):
                 raise RuntimeError("Owned workers did not settle")
             if os.name != "nt":
-                # Gradle may detach its single-use JVM from the shell session.
-                process_lines = subprocess.check_output(["ps", "-axww", "-o", "pid=", "-o", "command="], text=True)
-                if private.name in process_lines:
+                # Gradle may detach its single-use JVM from the shell session; allow bounded exit settlement.
+                remaining = wait_for_private_home_settlement(private.name)
+                if remaining:
+                    result["private_home_remaining_count"] = len(remaining)
                     raise RuntimeError("Private-home process remains outside scope")
             preserve_reports(roots, repo, evidence)
             result["reports"] = "post-settlement snapshot"

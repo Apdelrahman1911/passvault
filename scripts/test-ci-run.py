@@ -203,5 +203,32 @@ class ResourceGuardTest(unittest.TestCase):
         no_swap = "MemTotal: 16000 kB\nMemAvailable: 2000 kB\n"
         self.assertAlmostEqual(runner.linux_memory_fraction(no_swap, include_swap=True), 0.125)
 
+    @unittest.skipIf(os.name == "nt", "POSIX ps probe")
+    def test_private_home_settlement_waits_for_exiting_detached_jvm(self):
+        private_name = "passvault-ci-settle123"
+        ps_outputs = [
+            f"{os.getpid()} python3 scripts/ci-run.py {private_name}\n"
+            f"42424 /opt/jdk/bin/java -Duser.home=/tmp/{private_name}/home\n",
+            f"{os.getpid()} python3 scripts/ci-run.py {private_name}\n",
+        ]
+        with patch.object(runner.subprocess, "check_output", side_effect=ps_outputs) as probe, \
+                patch.object(runner.time, "sleep") as sleep:
+            remaining = runner.wait_for_private_home_settlement(private_name, timeout_seconds=5.0)
+        self.assertEqual(remaining, [])
+        self.assertEqual(probe.call_count, 2)
+        sleep.assert_called_once_with(0.25)
+
+    @unittest.skipIf(os.name == "nt", "POSIX ps probe")
+    def test_private_home_settlement_reports_persistent_leaked_process(self):
+        private_name = "passvault-ci-leak999"
+        leaked = f"42425 /opt/jdk/bin/java -Duser.home=/tmp/{private_name}/home\n"
+        ticks = iter([0.0, 0.25, 1.0, 2.0])
+        with patch.object(runner.subprocess, "check_output", return_value=leaked), \
+                patch.object(runner.time, "monotonic", side_effect=lambda: next(ticks)), \
+                patch.object(runner.time, "sleep"):
+            remaining = runner.wait_for_private_home_settlement(private_name, timeout_seconds=1.0)
+        self.assertEqual(len(remaining), 1)
+        self.assertIn(private_name, remaining[0])
+
 if __name__ == "__main__":
     unittest.main()

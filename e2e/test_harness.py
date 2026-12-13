@@ -13,7 +13,7 @@ from unittest import mock
 import zlib
 
 from e2e import check_result, prepare
-from e2e.scenarios import UI, sanitized_png, strong_secret, tap_above_dock
+from e2e.scenarios import UI, move_to_trash, sanitized_png, strong_secret, tap_above_dock
 from e2e.selectors import labels, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -197,6 +197,74 @@ class TapAboveDockTests(unittest.TestCase):
         # Once scrolled clear (cy=320), the single tap lands above the inferred dock.
         self.assertGreater(click["y"], 0)
         self.assertLess(click["y"], int(844 * 0.88) - 24)
+
+
+class MoveToTrashTests(unittest.TestCase):
+    def test_ignores_item_history_restore_on_live_detail_and_retries_on_ios(self):
+        node_to_trash = {"id": "t1", "role": "button", "name": labels("en")["item_to_trash"]}
+        node_restore = {"id": "r1", "role": "button", "name": labels("en")["item_restore"]}
+        node_edit = {"id": "e1", "role": "button", "name": labels("en")["action_edit"]}
+        notice = {"id": "n1", "role": "button", "name": labels("en")["item_trash_notice"]}
+
+        class FakeUI:
+            language = "en"
+
+            def __init__(self):
+                self.diag = []
+                self.optional_calls = 0
+                self.click_calls = []
+
+            def nodes(self):
+                return [node_to_trash, node_restore, node_edit]
+
+            def optional(self, key, **opts):
+                self.optional_calls += 1
+                return None if self.optional_calls == 1 else notice
+
+            def click(self, key, **opts):
+                self.click_calls.append(key)
+
+        ui = FakeUI()
+        with mock.patch.dict(os.environ, {"PV_ROW": "ios"}), mock.patch("e2e.scenarios.tap_above_dock") as tap:
+            move_to_trash(ui)
+
+        self.assertEqual([c.args for c in tap.call_args_list],
+                         [(ui, "item_to_trash"), (ui, "item_to_trash")])
+        self.assertNotIn("trash_confirmed_by_retry=1", ui.diag)
+        self.assertIn("retry=item_to_trash reason=notice_missing attempt=1", ui.diag)
+        self.assertEqual(ui.click_calls, ["item_to_trash"])
+
+    def test_accepts_vault_home_return_as_already_trashed(self):
+        search_node = {"id": "s1", "role": "button", "name": labels("en")["ui_search_credentials"]}
+
+        class FakeUI:
+            language = "en"
+
+            def __init__(self):
+                self.diag = []
+                self.wait_calls = []
+                self.click_calls = []
+
+            def nodes(self):
+                return [search_node]
+
+            def optional(self, key, **opts):
+                return None
+
+            def click(self, key, **opts):
+                self.click_calls.append(key)
+
+            def wait(self, key, **opts):
+                self.wait_calls.append((key, opts))
+                return None
+
+        ui = FakeUI()
+        with mock.patch.dict(os.environ, {"PV_ROW": "android"}):
+            result = move_to_trash(ui)
+
+        self.assertIsNone(result)
+        self.assertIn("trash_confirmed_by_retry=1", ui.diag)
+        self.assertFalse(any(key == "item_trash_notice" for key, _ in ui.wait_calls))
 
 
 class ResultTests(unittest.TestCase):
