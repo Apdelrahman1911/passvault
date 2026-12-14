@@ -50,10 +50,15 @@ internal val expansionModule get() = module {
                 scope.get<TypedAttachmentFiles> { parametersOf(session) }.create(title, folder, expiry)
             },
             rotate = { current, replacement ->
-                scope.get<VaultRepositoryImpl>().rotateMasterKeyAndPassword(
-                    current, replacement, scope.get<VaultDatabase>(),
-                    scope.get<AttachmentRepository>() as AttachmentRepositoryImpl,
-                ).getOrThrow()
+                val activeSlot = scope.getOrNull<ActiveVaultSlot>()
+                if (activeSlot != null) {
+                    activeSlot.rotateCurrentCompromisedSlots(current, replacement)
+                } else {
+                    scope.get<VaultRepositoryImpl>().rotateMasterKeyAndPassword(
+                        current, replacement, scope.get<VaultDatabase>(),
+                        scope.get<AttachmentRepository>() as AttachmentRepositoryImpl,
+                    ).getOrThrow()
+                }
             },
             purgeTrash = { scope.get<VaultItemAccess>().purgeExpiredTrash() },
             catalogSession = getOrNull<ActiveVaultSlot>()?.let { slot -> slot::catalogSession },

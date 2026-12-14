@@ -38,6 +38,12 @@ import org.koin.dsl.koinApplication
 
 internal const val LEGACY_VAULT_HANDLE = "legacy"
 
+internal data class CrossSlotRotationReport(
+    val rotatedSlotIds: List<String>,
+    val separatePasswordSlotIds: List<String>,
+    val totalSlots: Int,
+)
+
 internal class VaultSlotManager(
     private val bootstrap: (VaultStorageSlot) -> VaultDatabaseBootstrap,
     catalogDirectory: () -> Path,
@@ -153,6 +159,82 @@ internal class VaultSlotManager(
             }
         }
 
+    suspend fun rotateCompromisedSlots(
+        slot: ActiveVaultSlot,
+        session: SessionId,
+        currentPassword: SensitiveText,
+        replacementPassword: SensitiveText,
+    ): CrossSlotRotationReport = transitions.withLock {
+        val activeRepository = requireCurrent(slot, session)
+        val activeDb = slot.application.koin.get<com.passvault.core.database.VaultDatabase>()
+        val activeAttachments = slot.application.koin.get<com.passvault.core.domain.repository.AttachmentRepository>()
+            as com.passvault.core.database.attachment.AttachmentRepositoryImpl
+        activeRepository.rotateMasterKeyAndPassword(
+            currentPassword,
+            replacementPassword,
+            activeDb,
+            activeAttachments,
+        ).getOrThrow()
+
+        val entries = withContext(Dispatchers.IO) { catalog.list() }
+        val rotated = mutableListOf(slot.handle)
+        val separate = mutableListOf<String>()
+        for (entry in entries) {
+            if (entry.id == slot.handle) continue
+            val siblingSlot = if (entry.id == LEGACY_VAULT_HANDLE) {
+                VaultStorageSlot.Legacy
+            } else {
+                VaultStorageSlot.restore(entry.id)
+            }
+            if (rotateSiblingSlotIfMatching(entry.id, siblingSlot, currentPassword, replacementPassword)) {
+                rotated.add(entry.id)
+            } else {
+                separate.add(entry.id)
+            }
+        }
+        health.clear()
+        CrossSlotRotationReport(
+            rotatedSlotIds = rotated,
+            separatePasswordSlotIds = separate,
+            totalSlots = maxOf(entries.size, rotated.size),
+        )
+    }
+
+    private suspend fun rotateSiblingSlotIfMatching(
+        handle: String,
+        storageSlot: VaultStorageSlot,
+        currentPassword: SensitiveText,
+        replacementPassword: SensitiveText,
+    ): Boolean {
+        val siblingBootstrap = withContext(Dispatchers.IO) { bootstrap(storageSlot) }
+        val siblingHolder = ActiveVaultSlot(handle, siblingBootstrap, this)
+        val siblingApp = koinApplication { modules(slotModules(siblingHolder)) }
+        siblingHolder.application = siblingApp
+        return try {
+            val siblingRepo = siblingApp.koin.get<VaultRepositoryImpl>()
+            val siblingDb = siblingApp.koin.get<com.passvault.core.database.VaultDatabase>()
+            val siblingAttachments = siblingApp.koin.get<com.passvault.core.domain.repository.AttachmentRepository>()
+                as com.passvault.core.database.attachment.AttachmentRepositoryImpl
+            val unlocked = siblingRepo.unlock(currentPassword)
+            if (unlocked.isFailure) return false
+            try {
+                siblingRepo.rotateMasterKeyAndPassword(
+                    currentPassword,
+                    replacementPassword,
+                    siblingDb,
+                    siblingAttachments,
+                ).getOrThrow()
+                true
+            } finally {
+                siblingRepo.lock(LockReason.Manual)
+            }
+        } finally {
+            siblingHolder.observer?.cancel()
+            siblingBootstrap.checkpointAndClose()
+            siblingApp.close()
+        }
+    }
+
     private suspend fun requireCurrent(slot: ActiveVaultSlot, session: SessionId): VaultRepositoryImpl {
         val repository = checkNotNull(slot.repository)
         check(current.value === slot && repository.unlockedSessionId() == session) { "Vault session unavailable" }
@@ -201,6 +283,13 @@ internal class ActiveVaultSlot(
 
     fun catalogSession(session: SessionId) = LiveCatalogSession(owner, this, session)
     fun currentCatalogSession() = owner.currentSession(this)?.let(::catalogSession)
+    suspend fun rotateCurrentCompromisedSlots(
+        currentPassword: SensitiveText,
+        replacementPassword: SensitiveText,
+    ): CrossSlotRotationReport {
+        val session = checkNotNull(owner.currentSession(this)) { "Vault session unavailable" }
+        return owner.rotateCompromisedSlots(this, session, currentPassword, replacementPassword)
+    }
 }
 
 internal class ActiveVaultRepository(

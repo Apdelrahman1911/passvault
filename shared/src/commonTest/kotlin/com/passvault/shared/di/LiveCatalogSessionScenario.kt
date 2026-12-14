@@ -66,6 +66,94 @@ internal suspend fun VaultSlotManager.verifyCatalogIsolation(): String {
     }
 }
 
+internal suspend fun VaultSlotManager.verifyCrossSlotCompromiseRotation(): CrossSlotRotationReport {
+    val sharedCompromised = SensitiveText.from("Shared-Compromised-Password!71")
+    val replacement = SensitiveText.from("Fresh-Rotated-Password!93")
+    val distinctPassword = SensitiveText.from("Separate-Vault-Password!59")
+    val primaryCred = TestData.credential(title = "Primary rotated item")
+    val siblingCred = TestData.credential(title = "Shared sibling rotated item")
+    val separateCred = TestData.credential(title = "Separate isolated item")
+    return try {
+        var primary = startVerified()
+        primary.repository.create(sharedCompromised).getOrThrow()
+        var primarySession = primary.unlock(sharedCompromised)
+        primary.credentials.save(primaryCred).getOrThrow()
+
+        var sharedSiblingId = ""
+        var distinctSiblingId = ""
+        primarySession.access { catalog ->
+            sharedSiblingId = catalog.create(
+                "SharedSibling", sharedCompromised, VaultSecurityMode.INDEPENDENT_PASSWORD,
+            ).id
+            distinctSiblingId = catalog.create(
+                "DistinctSibling", distinctPassword, VaultSecurityMode.INDEPENDENT_PASSWORD,
+            ).id
+        }
+
+        primarySession.transition { it.switch(sharedSiblingId) }
+        val sharedSlot = startVerified()
+        val sharedSession = sharedSlot.unlock(sharedCompromised)
+        sharedSlot.credentials.save(siblingCred).getOrThrow()
+
+        sharedSession.transition { it.switch(distinctSiblingId) }
+        val distinctSlot = startVerified()
+        val distinctSession = distinctSlot.unlock(distinctPassword)
+        distinctSlot.credentials.save(separateCred).getOrThrow()
+
+        distinctSession.transition { it.switch(LEGACY_VAULT_HANDLE) }
+        primary = startVerified()
+        val sessionId = primary.repository.unlock(sharedCompromised).getOrThrow()
+
+        val report = rotateCompromisedSlots(primary.slot, sessionId, sharedCompromised, replacement)
+        assertEquals(setOf(LEGACY_VAULT_HANDLE, sharedSiblingId), report.rotatedSlotIds.toSet())
+        assertEquals(listOf(distinctSiblingId), report.separatePasswordSlotIds)
+        assertEquals(3, report.totalSlots)
+
+        // Old password must fail on primary; new password unlocks with primary credential intact.
+        primary.repository.lock().getOrThrow()
+        assertTrue(primary.repository.unlock(sharedCompromised).isFailure)
+        primarySession = primary.unlock(replacement)
+        assertEquals(listOf(primaryCred.id), primary.credentials.getAllSummaries().getOrThrow().map { it.id })
+
+        // Verify shared sibling rotated and distinct sibling stayed isolated.
+        verifyPostRotationSiblingStates(
+            primarySession, sharedSiblingId, distinctSiblingId,
+            sharedCompromised, replacement, distinctPassword, siblingCred.id, separateCred.id,
+        )
+        report
+    } finally {
+        sharedCompromised.clear()
+        replacement.clear()
+        distinctPassword.clear()
+        primaryCred.clearSensitiveValues()
+        siblingCred.clearSensitiveValues()
+        separateCred.clearSensitiveValues()
+    }
+}
+
+private suspend fun VaultSlotManager.verifyPostRotationSiblingStates(
+    primarySession: LiveCatalogSession,
+    sharedSiblingId: String,
+    distinctSiblingId: String,
+    sharedCompromised: SensitiveText,
+    replacement: SensitiveText,
+    distinctPassword: SensitiveText,
+    siblingCredId: com.passvault.core.domain.model.CredentialId,
+    separateCredId: com.passvault.core.domain.model.CredentialId,
+) {
+    primarySession.transition { it.switch(sharedSiblingId) }
+    val rotatedSibling = startVerified()
+    assertTrue(rotatedSibling.repository.unlock(sharedCompromised).isFailure)
+    val rotatedSiblingSession = rotatedSibling.unlock(replacement)
+    assertEquals(listOf(siblingCredId), rotatedSibling.credentials.getAllSummaries().getOrThrow().map { it.id })
+
+    rotatedSiblingSession.transition { it.switch(distinctSiblingId) }
+    val untouched = startVerified()
+    assertTrue(untouched.repository.unlock(replacement).isFailure)
+    untouched.unlock(distinctPassword)
+    assertEquals(listOf(separateCredId), untouched.credentials.getAllSummaries().getOrThrow().map { it.id })
+}
+
 private suspend fun VaultSlotManager.startVerified(): OpenSlot {
     start()
     val slot = assertNotNull(active.value)
