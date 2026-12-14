@@ -12,7 +12,46 @@ FULL = SMOKE + (
     "detail-edit", "favorites-search", "folders", "generator-health", "settings-rtl",
     "backup", "migration", "lock-cooldown", "delete", "trash-restore", "trash-purge", "multi-vault",
 )
+GALLERY_CASES = (
+    "onboarding", "vault-empty-and-create", "credential-detail-edit",
+    "search-favorites-folders", "generator-and-health-tabs", "settings-themes-rtl",
+    "backup-and-migration", "security-trash-recovery", "sync-and-devtools",
+    "lock-and-multivault",
+)
+GALLERY_SCREENS = {
+    "01-welcome",
+    "02-onboarding-create-vault",
+    "03-vault-empty",
+    "04-credential-create-form",
+    "05-vault-home-populated",
+    "06-credential-detail",
+    "07-credential-edit",
+    "08-favorites-filtered",
+    "09-search-results",
+    "10-folders-view",
+    "11-generator",
+    "12-health-overview",
+    "13-health-weak",
+    "14-health-duplicates",
+    "15-health-old",
+    "16-settings-main",
+    "17-settings-appearance-light",
+    "18-settings-appearance-dark",
+    "19-settings-arabic-rtl",
+    "20-backup-restore",
+    "21-data-management",
+    "22-migration-wizard",
+    "23-security-settings",
+    "24-advanced-security",
+    "25-trash",
+    "26-sync-devices",
+    "27-developer-tools",
+    "28-lock-screen",
+    "29-multi-vault-create",
+    "30-multi-vault-switched",
+}
 OPTIONAL = {"trash-restore", "trash-purge", "multi-vault"}
+GALLERY_OPTIONAL = {"security-trash-recovery", "sync-and-devtools", "lock-and-multivault"}
 SCREENS = {
     "welcome", "vault-home", "credential-detail", "generator", "health", "settings-dark",
     "settings-ar-rtl", "backup", "migration", "trash",
@@ -21,7 +60,11 @@ STATUSES = {"pass", "fail", "unreached", "unsupported"}
 
 
 def cases(mode):
-    return {"smoke": SMOKE, "full": FULL}[mode]
+    return {"smoke": SMOKE, "full": FULL, "gallery": GALLERY_CASES}[mode]
+
+
+def optional_cases(mode):
+    return GALLERY_OPTIONAL if mode == "gallery" else OPTIONAL
 
 
 class Evidence:
@@ -37,7 +80,8 @@ class Evidence:
 
     def finish(self, status="pass"):
         key, started = self.active
-        assert status in {"pass", "fail"} or (status == "unsupported" and key in OPTIONAL)
+        assert status in {"pass", "fail"} or (
+            status == "unsupported" and key in optional_cases(self.mode))
         self.results[key] = status, round((time.monotonic() - started) * 1000)
         self.active = None
 
@@ -77,17 +121,19 @@ def verify(raw, manifest, mode, platform, revision, status):
     if not isinstance(checkpoints, list) or len(checkpoints) != len(cases(mode)):
         raise ValueError("invalid checkpoints")
     results = {}
+    optional = optional_cases(mode)
     for key, item in zip(cases(mode), checkpoints):
         if (not isinstance(item, dict) or set(item) != {"id", "status", "elapsed_ms"}
                 or item["id"] != key or item["status"] not in STATUSES
                 or type(item["elapsed_ms"]) is not int or not 0 <= item["elapsed_ms"] <= 6_000_000
-                or (item["status"] == "unsupported" and key not in OPTIONAL)
+                or (item["status"] == "unsupported" and key not in optional)
                 or (item["status"] == "unreached" and item["elapsed_ms"] != 0)):
             raise ValueError("invalid checkpoint")
         results[key] = item["status"], item["elapsed_ms"]
     screenshots = manifest["screenshots"]
+    allowed_screens = GALLERY_SCREENS if mode == "gallery" else SCREENS
     if (not isinstance(screenshots, list)
-            or any(name not in {f"{screen}.png" for screen in SCREENS} for name in screenshots)
+            or any(name not in {f"{screen}.png" for screen in allowed_screens} for name in screenshots)
             or screenshots != sorted(set(screenshots))):
         raise ValueError("invalid screenshot list")
     if raw != report(results):

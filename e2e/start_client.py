@@ -46,7 +46,11 @@ def drive():
             driver = ((reply.get("result") or {}).get("driver") or {}).get("name") if reply.get("ok") else None
             if driver != "ios_x86sim":
                 raise RuntimeError("The session did not select the x86sim iOS backend")
-        exercise(client, evidence, screenshots, diag=diag)
+        if os.environ["PV_MODE"] == "gallery":
+            from e2e.gallery import exercise_gallery
+            exercise_gallery(client, evidence, screenshots, diag=diag)
+        else:
+            exercise(client, evidence, screenshots, diag=diag)
         status = 0
     except Exception as exc:
         if evidence.active is not None:
