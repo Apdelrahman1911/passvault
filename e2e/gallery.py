@@ -738,12 +738,20 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         evidence.finish()
 
         evidence.begin("backup-and-migration")
-        ui.click("ui_backup")
+        for _ in range(3):
+            ui.click("ui_backup")
+            if ui.optional("ui_backup_and_restore", unique=False, timeout=5):
+                break
+            ui.diag.append("retry=ui_backup reason=no_navigation")
         ui.wait("ui_backup_and_restore", unique=False)
         shot("20-backup-restore")
         ui.click("action_back")
         _wait_settings_root(ui)
-        ui.click("ui_data_management")
+        for _ in range(3):
+            ui.click("ui_data_management")
+            if ui.optional("ui_export_vault", unique=False, timeout=5):
+                break
+            ui.diag.append("retry=ui_data_management reason=no_navigation")
         ui.wait("ui_export_vault", unique=False)
         _scroll_top(ui)
         shot("21-data-management")
@@ -769,7 +777,15 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.wait(health_titles[0], literal=True, unique=False)
         ui.absent(health_titles[1])
         ui.click("action_settings")
-        ui.click("ui_security_settings")
+        _wait_settings_root(ui)
+        for _ in range(3):
+            if os.environ["PV_ROW"] in ("android", "ios"):
+                tap_above_dock(ui, "ui_security_settings")
+            else:
+                ui.click("ui_security_settings")
+            if ui.optional("ui_change_master_password", unique=False, timeout=5):
+                break
+            ui.diag.append("retry=ui_security_settings reason=no_navigation")
         ui.wait("ui_change_master_password", unique=False)
         shot("23-security-settings")
         if ui.optional("exp_security", role="button", timeout=5):
