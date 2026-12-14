@@ -28,12 +28,13 @@ internal class ExpansionIdentity(
     private val authoritySeed: ByteArray,
 ) : AutoCloseable {
     val local = ExpansionPeer(InitializedEd25519.publicKey(signingSeed), agreement.publicKey)
+    val authorityPublicKey: ByteArray get() = InitializedEd25519.publicKey(authoritySeed)
 
     fun signing(resolve: (String) -> ByteArray?): DeviceIdentity =
         ExpansionSigner(signingSeed, local.signing, resolve)
 
     fun authority(): DeviceIdentity =
-        ExpansionSigner(authoritySeed, InitializedEd25519.publicKey(authoritySeed)) { null }
+        ExpansionSigner(authoritySeed, authorityPublicKey) { null }
 
     override fun close() {
         signingSeed.fill(0)
@@ -71,6 +72,18 @@ private class ExpansionSigner(
     private fun key(id: String) = if (id == deviceId) publicKey else resolve(id)
     override fun fingerprint(deviceId: String) = key(deviceId)?.toByteString()?.sha256()?.hex()
     override fun sign(bytes: ByteArray) = InitializedEd25519.sign(seed, bytes)
+    override fun verify(deviceId: String, bytes: ByteArray, signature: ByteArray) =
+        key(deviceId)?.let { InitializedEd25519.verify(it, bytes, signature) } == true
+}
+
+internal class VerifyOnlyDeviceIdentity(
+    private val pinnedPublicKey: ByteArray,
+    private val resolve: (String) -> ByteArray? = { null },
+) : DeviceIdentity {
+    override val deviceId = pinnedPublicKey.toByteString().sha256().hex()
+    private fun key(id: String) = if (id == deviceId) pinnedPublicKey else resolve(id)
+    override fun fingerprint(deviceId: String) = key(deviceId)?.toByteString()?.sha256()?.hex()
+    override fun sign(bytes: ByteArray): ByteArray = error("Read-only authority identity cannot sign")
     override fun verify(deviceId: String, bytes: ByteArray, signature: ByteArray) =
         key(deviceId)?.let { InitializedEd25519.verify(it, bytes, signature) } == true
 }

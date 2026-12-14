@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.feature.settings.ui.SyncProvider
 import org.jetbrains.compose.resources.stringResource
@@ -18,10 +20,13 @@ import kotlin.time.Instant
 internal fun LiveSyncControls(controller: LiveSyncDevicesController) {
     val details by controller.status.collectAsState()
     val devices by controller.state.collectAsState()
+    val issuedGrant by controller.lastIssuedGrant.collectAsState()
     LaunchedEffect(controller) { controller.refresh() }
     var provider by remember(details.provider) { mutableStateOf(details.provider) }
     var endpoint by remember(details.endpoint) { mutableStateOf(details.endpoint) }
     var namespace by remember(details.namespace) { mutableStateOf(details.namespace) }
+    var peerCard by remember { mutableStateOf("") }
+    var incomingGrant by remember { mutableStateOf("") }
     val token = rememberSecretInput()
     val working = details.status == SyncStatus.Working
     PanelChoice(provider.title(), devices.supported.sortedBy { it.ordinal }, { it.title() }) { provider = it }
@@ -38,10 +43,55 @@ internal fun LiveSyncControls(controller: LiveSyncDevicesController) {
         token.clear()
     }
     PanelButton(Res.string.live_sync_now, !working && details.provider != SyncProvider.Off) { controller.syncNow() }
-    if (controller.canManageMembership && details.provider in setOf(SyncProvider.Server, SyncProvider.WebDav)) {
-        PanelButton(Res.string.live_sync_register, !working) { controller.pair() }
+    if (controller.canManageMembership) {
+        LiveSyncPairingControls(
+            controller = controller,
+            details = details,
+            working = working,
+            peerCard = peerCard,
+            onPeerCard = { peerCard = it },
+            incomingGrant = incomingGrant,
+            onIncomingGrant = { incomingGrant = it },
+            issuedGrant = issuedGrant,
+        )
     }
     ShowSyncStatus(details)
+}
+
+@Composable
+private fun LiveSyncPairingControls(
+    controller: LiveSyncDevicesController,
+    details: SyncDetails,
+    working: Boolean,
+    peerCard: String,
+    onPeerCard: (String) -> Unit,
+    incomingGrant: String,
+    onIncomingGrant: (String) -> Unit,
+    issuedGrant: String?,
+) {
+    val clipboard = LocalClipboardManager.current
+    if (controller.localPairingCard.isNotEmpty()) {
+        PanelButton(Res.string.live_share_copy_identity, !working) {
+            clipboard.setText(AnnotatedString(controller.localPairingCard))
+        }
+    }
+    if (details.provider in setOf(SyncProvider.Server, SyncProvider.WebDav)) {
+        PanelInput(peerCard, { onPeerCard(it.take(512)) }, Res.string.live_share_identity)
+        PanelButton(Res.string.live_sync_register, !working && peerCard.isNotBlank()) {
+            controller.pairWithCard(peerCard)
+            onPeerCard("")
+        }
+    }
+    issuedGrant?.let { grant ->
+        PanelButton(Res.string.action_copy, !working) {
+            clipboard.setText(AnnotatedString(grant))
+        }
+    }
+    PanelInput(incomingGrant, { onIncomingGrant(it.take(65_536)) }, Res.string.live_share_import)
+    PanelButton(Res.string.live_share_import, !working && incomingGrant.isNotBlank()) {
+        controller.joinWithGrant(incomingGrant)
+        onIncomingGrant("")
+    }
 }
 
 @Composable

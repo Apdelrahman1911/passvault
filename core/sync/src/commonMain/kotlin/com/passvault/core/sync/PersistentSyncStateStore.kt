@@ -23,9 +23,13 @@ class StoredSyncCheckpoint(
 ) : RedactedSyncValue() {
     fun restore() = SyncCheckpoint(revision, epoch, headHash, base, addresses)
 
+    fun encode(): ByteArray = SyncWire.encode(this)
+
     companion object {
         fun from(pin: SyncCheckpoint) =
             StoredSyncCheckpoint(pin.revision, pin.epoch, pin.headHash, pin.base, pin.addresses)
+
+        fun decode(bytes: ByteArray): StoredSyncCheckpoint = SyncWire.decode(bytes)
     }
 }
 
@@ -63,8 +67,14 @@ class PersistentSyncStateStore(
         vaultKey: ByteArray,
         transform: (PersistentSyncState) -> PersistentSyncState,
     ): PersistentSyncState = mutex.withLock {
-        val next = transform(read(vaultKey))
-        require(next.membershipHistory.all { it.revision.vaultId == vaultId })
+        val previous = read(vaultKey)
+        val next = transform(previous)
+        val lineageIds = next.membershipHistory.map { it.revision.vaultId }.distinct()
+        require(lineageIds.size <= 1) { "Sync membership history must belong to a single vault lineage" }
+        val priorVaultId = previous.membershipHistory.firstOrNull()?.revision?.vaultId
+        if (priorVaultId != null && lineageIds.isNotEmpty()) {
+            require(lineageIds.single() == priorVaultId) { "Sync vault lineage cannot change" }
+        }
         require(next.pendingChanges.map { it.changeId }.distinct().size == next.pendingChanges.size)
         write(vaultKey, next)
         next
