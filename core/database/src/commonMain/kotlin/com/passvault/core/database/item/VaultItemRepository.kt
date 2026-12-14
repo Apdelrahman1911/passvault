@@ -41,7 +41,7 @@ import kotlin.uuid.Uuid
 class VaultItemRepository(
     private val database: VaultDatabase,
     private val session: VaultSessionManager,
-    crypto: CryptoEngine,
+    private val crypto: CryptoEngine,
     private val legacy: CredentialRepositoryImpl,
     private val attachmentLifecycle: AttachmentLifecycleManager,
     private val maxRevisions: Int = 20,
@@ -91,9 +91,33 @@ class VaultItemRepository(
             }
         }
 
+    suspend fun readSyncCheckpoint(requireCurrent: suspend () -> Unit): ByteArray? =
+        session.withUnlockedSession { key ->
+            requireCurrent()
+            database.useReaderConnection { connection ->
+                connection.deferredTransaction {
+                    SyncCheckpointTable.read(connection, crypto, key)
+                }
+            }
+        }
+
+    suspend fun writeSyncCheckpoint(
+        checkpointBytes: ByteArray,
+        requireCurrent: suspend () -> Unit,
+    ) = session.withUnlockedSession { key ->
+        requireCurrent()
+        database.useWriterConnection { connection ->
+            connection.immediateTransaction {
+                SyncCheckpointTable.write(connection, crypto, key, checkpointBytes)
+                requireCurrent()
+            }
+        }
+    }
+
     suspend fun applySyncSnapshot(
         expected: Map<String, String>,
         replacement: Map<String, String>,
+        checkpointBytes: ByteArray? = null,
         requireCurrent: suspend () -> Unit,
     ): Boolean = session.withUnlockedSession { key ->
         requireCurrent()
@@ -105,6 +129,9 @@ class VaultItemRepository(
                 }
                 replacement.forEach { (id, encoded) ->
                     if (expected[id] != encoded) applySyncRecord(id, encoded, key)
+                }
+                if (checkpointBytes != null) {
+                    SyncCheckpointTable.write(connection, crypto, key, checkpointBytes)
                 }
                 requireCurrent()
                 true

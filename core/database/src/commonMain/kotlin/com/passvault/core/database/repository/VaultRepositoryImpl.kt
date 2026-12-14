@@ -16,6 +16,7 @@ import com.passvault.core.database.backup.BackupGenerationAnchor
 import com.passvault.core.database.dao.PasswordAttemptState
 import com.passvault.core.database.dao.VaultMetadataDao
 import com.passvault.core.database.entity.VaultMetadataEntity
+import com.passvault.core.database.item.SyncCheckpointTable
 import com.passvault.core.domain.model.MasterPasswordPolicy
 import com.passvault.core.domain.model.SessionId
 import com.passvault.core.domain.model.SensitiveText
@@ -570,6 +571,7 @@ class VaultRepositoryImpl(
                                     caller.ensureActive()
                                     lockIntents.verify(lockGeneration)
                                 }
+                            SyncCheckpointTable.rekey(connection, cryptoEngine, oldVek, newVek)
                             database.vaultMetadataDao().update(updated)
                             BackupGenerationAnchor(database).advance(metadata.vaultId)
                             caller.ensureActive()

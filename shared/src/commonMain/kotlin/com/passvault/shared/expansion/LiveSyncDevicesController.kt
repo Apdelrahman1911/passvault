@@ -43,9 +43,20 @@ internal fun interface SyncRuntimeFactory {
  */
 internal interface SyncMembershipHost {
     val localDeviceId: String
+    val localPairingCard: String get() = ""
+    val lastIssuedGrant: StateFlow<String?> get() = EMPTY_GRANT_FLOW
+    fun stagePeerCard(peerCard: String) {
+        error("Peer card staging is unavailable")
+    }
+    suspend fun ensureInitialized(state: PersistentSyncState): PersistentSyncState = state
     suspend fun verifiedPairing(): EnrolledDevice?
     suspend fun publish(enrollment: Enrollment)
+    suspend fun joinWithGrant(bundle: String) {
+        error("Joining via sync grant is unavailable")
+    }
 }
+
+private val EMPTY_GRANT_FLOW: StateFlow<String?> = MutableStateFlow(null)
 
 internal data class SyncDetails(
     val provider: SyncProvider = SyncProvider.Off,
@@ -72,6 +83,7 @@ internal class LiveSyncDevicesController(
     private val clock: Clock = Clock.System,
     private val audit: ExpansionAudit? = null,
     private val localDeviceId: String = requireNotNull(host).localDeviceId,
+    val requiresServerToken: Boolean = host == null,
 ) : SyncDeviceActions {
     private val supported = providers + SyncProvider.Off
     private val mutex = Mutex()
@@ -79,7 +91,8 @@ internal class LiveSyncDevicesController(
     private val screens = MutableStateFlow(SyncDeviceState(supported = supported))
     private val details = MutableStateFlow(SyncDetails())
     val canManageMembership = host != null
-    val requiresServerToken = host == null
+    val localPairingCard: String get() = host?.localPairingCard.orEmpty()
+    val lastIssuedGrant: StateFlow<String?> get() = host?.lastIssuedGrant ?: EMPTY_GRANT_FLOW
     val state = screens.asStateFlow()
     val status = details.asStateFlow()
 
@@ -118,20 +131,51 @@ internal class LiveSyncDevicesController(
         configure(provider, current.endpoint, current.namespace)
     }
 
-    override fun pair() {
-        val host = host ?: return
-        act {
+    fun pairWithCard(peerCard: String): Job {
+        val membershipHost = host ?: return scope.launch {}
+        return act {
             check(details.value.provider != SyncProvider.Off)
-            val device = host.verifiedPairing() ?: return@act
-            load { state ->
-                val membership = state.membershipHistory.last()
-                require(localDeviceId in membership.revision.active)
-                host.publish(registry.enroll(vaultId, membership, device))
-            }
+            membershipHost.stagePeerCard(peerCard)
+            performPair(membershipHost)
+        }
+    }
+
+    fun joinWithGrant(bundle: String): Job {
+        val membershipHost = host ?: return scope.launch {}
+        return act(ExpansionEvent.SyncPaired) {
+            membershipHost.joinWithGrant(bundle)
             clearConflict()
             load(::display)
-            audit?.record(ExpansionEvent.SyncPaired, AuditOutcome.Succeeded)
         }
+    }
+
+    override fun pair() {
+        val membershipHost = host ?: return
+        act {
+            check(details.value.provider != SyncProvider.Off)
+            performPair(membershipHost)
+        }
+    }
+
+    private suspend fun performPair(membershipHost: SyncMembershipHost) {
+        val device = membershipHost.verifiedPairing() ?: return
+        load { state ->
+            val current = if (state.membershipHistory.isEmpty()) {
+                membershipHost.ensureInitialized(state)
+            } else {
+                state
+            }
+            val membership = current.membershipHistory.last()
+            require(localDeviceId in membership.revision.active)
+            try {
+                membershipHost.publish(registry.enroll(membership.revision.vaultId, membership, device))
+            } finally {
+                if (current !== state) current.epochRoots.values.forEach { it.fill(0) }
+            }
+        }
+        clearConflict()
+        load(::display)
+        audit?.record(ExpansionEvent.SyncPaired, AuditOutcome.Succeeded)
     }
 
     override fun revoke(id: String) {
