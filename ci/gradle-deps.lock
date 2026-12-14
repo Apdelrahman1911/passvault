@@ -1,0 +1,7 @@
+# Pinned public offline Maven dependency archive for PassVault CI runners.
+# Contains strictly public Maven/Gradle artifacts verified against gradle/verification-metadata.xml
+# (zero secrets, zero Apple SDKs). Refresh via .github/workflows/publish-gradle-deps.yml.
+GRADLE_DEPS_REF=PENDING
+GRADLE_DEPS_TAG=pending
+GRADLE_DEPS_ARCHIVE_SHA256=PENDING
+GRADLE_DEPS_VERIFICATION_SHA256=PENDING

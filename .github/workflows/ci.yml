@@ -54,6 +54,11 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
 
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
@@ -90,6 +95,11 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
+
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -172,12 +182,18 @@ jobs:
         run: |
           bash scripts/ci-python.sh scripts/test-ci-run.py
           bash scripts/ci-python.sh scripts/test-release-build.py
+          bash scripts/ci-python.sh scripts/gradle-deps/test_gradle_deps.py
 
       - name: Setup JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
+
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -236,6 +252,11 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
+
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -324,12 +345,18 @@ jobs:
         run: |
           bash scripts/ci-python.sh scripts/test-ci-run.py
           bash scripts/ci-python.sh scripts/test-release-build.py
+          bash scripts/ci-python.sh scripts/gradle-deps/test_gradle_deps.py
 
       - name: Setup JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
+
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -377,6 +404,11 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
 
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
@@ -418,6 +450,11 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
+
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
@@ -524,6 +561,11 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
 
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
+
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
@@ -605,6 +647,11 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
+
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:

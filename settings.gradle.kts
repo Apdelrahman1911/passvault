@@ -1,17 +1,37 @@
 import org.gradle.api.initialization.resolve.RepositoriesMode
 
 pluginManagement {
+    val offlineMavenRepoPath = providers.environmentVariable("PASSVAULT_OFFLINE_MAVEN_REPO").orNull
+        ?: providers.gradleProperty("passvault.offlineMavenRepo").orNull
+    val offlineMavenRepoDir = offlineMavenRepoPath
+        ?.takeIf { it.isNotBlank() }
+        ?.let { file(it) }
+        ?.takeIf { it.isDirectory }
+    val offlineOnly = providers.environmentVariable("PASSVAULT_OFFLINE_ONLY").orNull.equals("true", ignoreCase = true)
+        || providers.gradleProperty("passvault.offlineOnly").orNull.equals("true", ignoreCase = true)
+
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+        if (offlineMavenRepoDir != null) {
+            maven {
+                name = "PassVaultOfflineRepo"
+                url = uri(offlineMavenRepoDir)
             }
         }
-
-        mavenCentral()
-        gradlePluginPortal()
+        if (!offlineOnly) {
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
+            maven {
+                name = "GoogleMavenCentralMirror"
+                url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            }
+            mavenCentral()
+            gradlePluginPortal()
+        }
     }
 }
 
@@ -22,9 +42,30 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
 
+    val offlineMavenRepoPath = providers.environmentVariable("PASSVAULT_OFFLINE_MAVEN_REPO").orNull
+        ?: providers.gradleProperty("passvault.offlineMavenRepo").orNull
+    val offlineMavenRepoDir = offlineMavenRepoPath
+        ?.takeIf { it.isNotBlank() }
+        ?.let { file(it) }
+        ?.takeIf { it.isDirectory }
+    val offlineOnly = providers.environmentVariable("PASSVAULT_OFFLINE_ONLY").orNull.equals("true", ignoreCase = true)
+        || providers.gradleProperty("passvault.offlineOnly").orNull.equals("true", ignoreCase = true)
+
     repositories {
-        google()
-        mavenCentral()
+        if (offlineMavenRepoDir != null) {
+            maven {
+                name = "PassVaultOfflineRepo"
+                url = uri(offlineMavenRepoDir)
+            }
+        }
+        if (!offlineOnly) {
+            google()
+            maven {
+                name = "GoogleMavenCentralMirror"
+                url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            }
+            mavenCentral()
+        }
     }
 }
 
