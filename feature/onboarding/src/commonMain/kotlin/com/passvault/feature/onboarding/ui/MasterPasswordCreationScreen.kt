@@ -13,6 +13,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -52,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -68,6 +71,7 @@ import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
+import com.passvault.core.designsystem.tokens.Breakpoints
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.core.domain.model.MasterPasswordPolicy
@@ -163,17 +167,21 @@ private fun CreationContent(
     onSubmit: () -> Unit,
     modifier: Modifier,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        // On roomy desktop/tablet windows, drop the form to an optical centre instead of pinning it to the top.
+        val opticalTop = if (maxWidth >= Breakpoints.mediumMin && maxHeight >= 560.dp) maxHeight * 0.08f else 0.dp
         Column(
             modifier = modifier
                 .widthIn(max = ComponentSpacing.formMaxWidth)
                 .fillMaxWidth()
                 .padding(
-                    horizontal = ComponentSpacing.screenHorizontal,
-                    vertical = ComponentSpacing.screenVertical,
+                    start = ComponentSpacing.screenHorizontal,
+                    end = ComponentSpacing.screenHorizontal,
+                    top = ComponentSpacing.screenVertical + opticalTop,
+                    bottom = ComponentSpacing.screenVertical,
                 ),
             verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
         ) {
@@ -333,18 +341,24 @@ private fun PasswordStrengthMeter(
         PasswordStrength.STRONG -> MaterialTheme.colorScheme.primary to 0.9f
         PasswordStrength.VERY_STRONG -> MaterialTheme.colorScheme.primary to 1f
     }
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Text(
             stringResource(Res.string.ui_password_strength),
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         LinearProgressIndicator(
             progress = { progress },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(6.dp),
             color = color,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            strokeCap = StrokeCap.Round,
         )
         Text(feedback, style = MaterialTheme.typography.bodySmall, color = color)
+        Spacer(Modifier.height(2.dp))
         PasswordRequirements(password)
     }
 }
@@ -387,8 +401,8 @@ private fun RequirementItem(text: String, met: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            modifier = Modifier.size(20.dp),
-            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.size(18.dp),
+            shape = CircleShape,
             color = if (met) {
                 MaterialTheme.colorScheme.primary
             } else {

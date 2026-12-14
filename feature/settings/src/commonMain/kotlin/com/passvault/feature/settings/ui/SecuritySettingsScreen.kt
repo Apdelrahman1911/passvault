@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,8 +56,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.EditorialNavigationGroup
 import com.passvault.core.designsystem.components.EditorialPageHeader
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
@@ -78,7 +83,7 @@ fun SecuritySettingsScreen(
     state: SettingsViewModel.SettingsState,
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     modifier: Modifier = Modifier,
-    expansionLinks: @Composable () -> Unit = {},
+    expansionLinks: (@Composable () -> Unit)? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessage = state.statusMessage?.resolve()
@@ -107,7 +112,7 @@ fun SecuritySettingsScreen(
 
 @Composable
 private fun SecuritySettingsContent(
-    expansionLinks: @Composable () -> Unit,
+    expansionLinks: (@Composable () -> Unit)?,
     state: SettingsViewModel.SettingsState,
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     modifier: Modifier = Modifier,
@@ -118,9 +123,11 @@ private fun SecuritySettingsContent(
             .fillMaxWidth()
             .imePadding()
             .padding(
-                horizontal = ComponentSpacing.screenHorizontal,
-                vertical = ComponentSpacing.screenVertical,
-        ),
+                start = ComponentSpacing.screenHorizontal,
+                end = ComponentSpacing.screenHorizontal,
+                top = ComponentSpacing.screenVertical,
+                bottom = dockAwareBottomPadding(),
+            ),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
     ) {
         SettingsScrollableTopBar(
@@ -130,7 +137,7 @@ private fun SecuritySettingsContent(
             eyebrow = stringResource(Res.string.action_settings),
             title = stringResource(Res.string.ui_security_settings),
         )
-        expansionLinks()
+        expansionLinks?.let { links -> EditorialNavigationGroup { links() } }
         MasterPasswordCard(onEvent)
         BiometricCard(state, onEvent)
         AutoLockCard(state.autoLockTimeoutMinutes, onEvent)
@@ -148,11 +155,21 @@ private fun MasterPasswordCard(onEvent: (SettingsViewModel.SettingsEvent) -> Uni
     ) {
         Button(
             onClick = { onEvent(SettingsViewModel.SettingsEvent.OnChangePasswordClick) },
-            modifier = Modifier.testTag("settings.changePassword").fillMaxWidth(),
+            modifier = Modifier
+                .testTag("settings.changePassword")
+                .fillMaxWidth()
+                .heightIn(min = ComponentSpacing.touchTargetMin),
+            contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.smMd),
         ) {
-            Icon(Icons.Default.Edit, contentDescription = null)
+            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(Spacing.sm))
-            Text(stringResource(Res.string.ui_change_master_password))
+            // One centered line on 320dp phones; ellipsis only as a last resort for very large text.
+            Text(
+                stringResource(Res.string.ui_change_master_password),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -401,14 +418,14 @@ private fun SecurityCard(
 ) {
     EditorialPanel(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(Spacing.lg),
+        contentPadding = PaddingValues(Spacing.mdLg),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Surface(
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(44.dp),
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
@@ -429,9 +446,9 @@ private fun SecurityCard(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(Spacing.md))
-        HorizontalDivider()
-        Spacer(modifier = Modifier.height(Spacing.md))
+        Spacer(modifier = Modifier.height(Spacing.xs))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        Spacer(modifier = Modifier.height(Spacing.xs))
         content()
     }
 }

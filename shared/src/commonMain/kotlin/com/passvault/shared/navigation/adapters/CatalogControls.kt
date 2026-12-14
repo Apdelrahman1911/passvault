@@ -1,14 +1,30 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,8 +37,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.SecureTextField
 import com.passvault.core.designsystem.components.VaultChoice
@@ -68,7 +86,12 @@ internal enum class CatalogCommand(val title: StringResource) {
     Switch(Res.string.exp_confirm), Lock(Res.string.ui_lock_vault), Delete(Res.string.item_vault_wipe),
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Multi-vault controls grouped in one compact card: the active-vault switcher (with lock-all) on top and a single
+ * action row below. "Create vault" stays directly visible; rename and permanent deletion live in an overflow menu
+ * so they do not consume vertical space above the item list. The action row is hidden while a command dialog is
+ * open so the dialog owns the only "Create vault" button.
+ */
 @Composable
 private fun CatalogControls(session: CatalogSession) {
     var entries by remember { mutableStateOf(emptyList<VaultCatalogEntry>()) }
@@ -88,50 +111,118 @@ private fun CatalogControls(session: CatalogSession) {
         catch (_: Exception) { entries = emptyList(); failed = true }
     }
     val choices = entries.map { VaultChoice(it.id, it.name, MaterialTheme.colorScheme.primary, it.id != selected) }
-    choices.singleOrNull { it.id == selected }?.let { active ->
-        VaultSwitcherBar(choices, active, {
-            if (it.id != selected) {
-                target = it.id
-                command = CatalogCommand.Switch
-            }
-        }, { target = active.id; command = CatalogCommand.Lock })
-    }
-    if (failed) ItemAction(Res.string.error_vault_load) { generation++ }
     val action = command
-    if (action == null) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(
-                enabled = !failed,
-                onClick = { command = CatalogCommand.Create },
-                modifier = Modifier.testTag("item_vault_create"),
-            ) {
-                Text(stringResource(Res.string.item_vault_create))
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            choices.singleOrNull { it.id == selected }?.let { active ->
+                VaultSwitcherBar(choices, active, {
+                    if (it.id != selected) {
+                        target = it.id
+                        command = CatalogCommand.Switch
+                    }
+                }, { target = active.id; command = CatalogCommand.Lock }, Modifier.padding(end = 4.dp))
             }
-            TextButton(enabled = !failed && selected != null, onClick = {
-                target = selected
-                command = CatalogCommand.Rename
-            }) {
-                Text(stringResource(Res.string.item_vault_rename))
+            if (failed) ItemAction(Res.string.error_vault_load) { generation++ }
+            if (action == null) {
+                CatalogActionRow(
+                    entries = entries,
+                    enabled = !failed,
+                    canRename = !failed && selected != null,
+                    onCreate = { command = CatalogCommand.Create },
+                    onRename = {
+                        target = selected
+                        command = CatalogCommand.Rename
+                    },
+                    onDelete = { target = it; command = CatalogCommand.Delete },
+                )
             }
-            VaultDeleteMenu(entries) { target = it; command = CatalogCommand.Delete }
         }
-    } else {
+    }
+    if (action != null) {
         CatalogCommandDialog(session, action, target, entries, { command = null }) { generation++ }
     }
 }
 
 @Composable
-private fun VaultDeleteMenu(entries: List<VaultCatalogEntry>, onDelete: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    TextButton(enabled = entries.size > 1, onClick = { expanded = true }) {
-        Text(stringResource(Res.string.item_vault_wipe))
+private fun CatalogActionRow(
+    entries: List<VaultCatalogEntry>,
+    enabled: Boolean,
+    canRename: Boolean,
+    onCreate: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            enabled = enabled,
+            onClick = onCreate,
+            modifier = Modifier.testTag("item_vault_create"),
+            contentPadding = PaddingValues(start = 8.dp, end = 12.dp),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(Res.string.item_vault_create),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        VaultOverflowMenu(entries = entries, canRename = canRename, onRename = onRename, onDelete = onDelete)
     }
-    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-        entries.forEach { entry ->
-            DropdownMenuItem(text = { Text(entry.name) }, onClick = {
-                expanded = false
-                onDelete(entry.id)
-            })
+}
+
+@Composable
+private fun VaultOverflowMenu(
+    entries: List<VaultCatalogEntry>,
+    canRename: Boolean,
+    onRename: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var choosingDelete by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { choosingDelete = false; expanded = true }) {
+            Icon(Icons.Default.MoreVert, stringResource(Res.string.workspace_vault_actions))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            if (!choosingDelete) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.item_vault_rename)) },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                    enabled = canRename,
+                    onClick = {
+                        expanded = false
+                        onRename()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.item_vault_wipe)) },
+                    leadingIcon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+                    enabled = entries.size > 1,
+                    colors = MenuDefaults.itemColors(
+                        textColor = MaterialTheme.colorScheme.error,
+                        leadingIconColor = MaterialTheme.colorScheme.error,
+                    ),
+                    onClick = { choosingDelete = true },
+                )
+            } else {
+                entries.forEach { entry ->
+                    DropdownMenuItem(text = { Text(entry.name) }, onClick = {
+                        expanded = false
+                        choosingDelete = false
+                        onDelete(entry.id)
+                    })
+                }
+            }
         }
     }
 }

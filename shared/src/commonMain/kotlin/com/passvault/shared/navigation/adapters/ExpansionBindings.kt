@@ -1,16 +1,25 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.MoveDown
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -25,7 +34,13 @@ import com.passvault.feature.backup.ui.MigrationActions
 import com.passvault.feature.settings.ui.DeveloperActions
 import com.passvault.feature.settings.ui.SecurityCommand
 import com.passvault.feature.settings.ui.SyncDeviceActions
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.passvault.core.designsystem.components.EditorialNavigationGroup
+import com.passvault.core.designsystem.components.EditorialNavigationRow
+import com.passvault.core.designsystem.components.EditorialPageHeader
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -94,9 +109,29 @@ private val ExpansionPage.title get() = when (this) {
     ExpansionPage.DeveloperTools -> Res.string.exp_dev
 }
 
+private val ExpansionPage.summary get() = when (this) {
+    ExpansionPage.Migration -> Res.string.exp_migration_summary
+    ExpansionPage.Sync -> Res.string.exp_sync_summary
+    ExpansionPage.AdvancedSecurity -> Res.string.exp_security_summary
+    ExpansionPage.DeveloperTools -> Res.string.exp_dev_summary
+}
+
+private val ExpansionPage.icon get() = when (this) {
+    ExpansionPage.Migration -> Icons.Default.MoveDown
+    ExpansionPage.Sync -> Icons.Default.Devices
+    ExpansionPage.AdvancedSecurity -> Icons.Default.Shield
+    ExpansionPage.DeveloperTools -> Icons.Default.Terminal
+}
+
+/** Settings-style row (icon badge, title, summary, chevron) leading to an expansion page. */
 @Composable
 internal fun ExpansionLink(page: ExpansionPage, navigate: (ExpansionPage) -> Unit) {
-    OutlinedButton(onClick = { navigate(page) }) { Text(stringResource(page.title)) }
+    EditorialNavigationRow(
+        icon = page.icon,
+        title = stringResource(page.title),
+        subtitle = stringResource(page.summary),
+        onClick = { navigate(page) },
+    )
 }
 
 @Composable
@@ -107,19 +142,7 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
     fun opener(destination: ExpansionPanel): (() -> Unit)? =
         if (destination in bindings.panels) ({ panel = destination }) else null
     RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        OutlinedButton(onClick = { context.backCoordinator.requestBack() }) {
-            Text(stringResource(Res.string.ui_go_back))
-        }
-        Text(stringResource(route.page.title), style = MaterialTheme.typography.headlineMedium)
+    ExpansionPageScaffold(route.page, onBack = { context.backCoordinator.requestBack() }) {
         when (route.page) {
             ExpansionPage.Migration -> MigrationControls(bindings.migration)
             ExpansionPage.Sync -> {
@@ -131,10 +154,15 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
                 }
             }
             ExpansionPage.AdvancedSecurity -> {
-                OutlinedButton(onClick = { context.push(com.passvault.core.navigation.HealthRoute.Health, token) }) {
-                    Text(stringResource(Res.string.ui_open_password_health))
+                EditorialNavigationGroup {
+                    EditorialNavigationRow(
+                        icon = Icons.Default.HealthAndSafety,
+                        title = stringResource(Res.string.ui_open_password_health),
+                        onClick = { context.push(com.passvault.core.navigation.HealthRoute.Health, token) },
+                    )
                 }
-                if (ExpansionPanel.ScheduledBackups !in bindings.panels && bindings.configureScheduledBackup != null) {
+                val showSchedule = ExpansionPanel.ScheduledBackups !in bindings.panels
+                if (showSchedule && bindings.configureScheduledBackup != null) {
                     ItemAction(Res.string.item_schedule) { bindings.configureScheduledBackup.invoke() }
                 }
                 val items = koinInject<com.passvault.shared.di.VaultItemAccess>()
@@ -153,6 +181,42 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
         }
     }
     panel?.let { selected -> bindings.panels[selected]?.invoke { panel = null } }
+}
+
+/** Same chrome as other Settings pages: a mirrored back icon button, an editorial title and a readable column. */
+@Composable
+private fun ExpansionPageScaffold(
+    page: ExpansionPage,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Scroll the full window but keep the readable content column at the same width as other Settings pages.
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = dockAwareBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IconButton(modifier = Modifier.testTag("nav.back"), onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.ui_go_back))
+            }
+            EditorialPageHeader(
+                eyebrow = stringResource(Res.string.action_settings),
+                title = stringResource(page.title),
+                subtitle = stringResource(page.summary),
+            )
+            content()
+        }
+    }
 }
 
 @Composable

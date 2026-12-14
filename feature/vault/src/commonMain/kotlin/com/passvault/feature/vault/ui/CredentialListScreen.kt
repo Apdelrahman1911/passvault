@@ -10,6 +10,8 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,11 +28,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -55,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 import com.passvault.core.designsystem.components.EditorialPanel
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
@@ -205,7 +211,7 @@ private fun CompactCredentialList(
 ) {
     LazyColumn(
         modifier = modifier.testTag("vault.row").fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 112.dp),
+        contentPadding = PaddingValues(bottom = dockAwareBottomPadding(Spacing.xl)),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.listItemSpacing),
     ) {
         item {
@@ -236,42 +242,59 @@ private fun CompactCredentialList(
     }
 }
 
+/**
+ * Phone header above the item list: grouped vault card, one edge-to-edge row of quick filters, one row holding
+ * the sort and item-type selectors, then the folder row. Each control row keeps a consistent 8dp rhythm so the
+ * first credential appears well above the fold even on 320dp phones.
+ */
 @Composable
 private fun CompactListHeader(state: VaultViewModel.VaultState, onEvent: (VaultViewModel.VaultEvent) -> Unit) {
-    Column {
-        LocalVaultCatalogControls.current?.invoke()
-        CompactListControls(state, onEvent)
-        CategorySelector(state, onEvent)
+    Column(
+        modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        LocalVaultCatalogControls.current?.let { catalog ->
+            Box(Modifier.padding(horizontal = ComponentSpacing.screenHorizontal)) { catalog() }
+        }
+        FilterChips(
+            activeFilter = state.activeFilter,
+            onFilterChanged = { onEvent(VaultViewModel.VaultEvent.OnFilterChanged(it)) },
+            contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
+        )
+        ListOrderingControls(
+            state = state,
+            onEvent = onEvent,
+            modifier = Modifier.padding(horizontal = ComponentSpacing.screenHorizontal),
+        )
         CompactFolderFilters(state, onEvent)
         CredentialTagFilters(
             state = state,
             onEvent = onEvent,
-            modifier = Modifier.padding(
-                horizontal = ComponentSpacing.screenHorizontal,
-                vertical = Spacing.sm,
-            ),
+            modifier = Modifier.padding(horizontal = ComponentSpacing.screenHorizontal),
         )
     }
 }
 
+/** Sort and item-type selectors share one wrapping row of compact chips. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CompactListControls(
+private fun ListOrderingControls(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    includeCategory: Boolean = true,
 ) {
-    FilterChips(
-        activeFilter = state.activeFilter,
-        onFilterChanged = { onEvent(VaultViewModel.VaultEvent.OnFilterChanged(it)) },
-        modifier = Modifier.padding(
-            horizontal = ComponentSpacing.screenHorizontal,
-            vertical = Spacing.sm,
-        ),
-    )
-    SortSelector(
-        sortOrder = state.sortOrder,
-        onSortChanged = { onEvent(VaultViewModel.VaultEvent.OnSortChanged(it)) },
-        modifier = Modifier.padding(horizontal = ComponentSpacing.screenHorizontal),
-    )
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        SortSelector(
+            sortOrder = state.sortOrder,
+            onSortChanged = { onEvent(VaultViewModel.VaultEvent.OnSortChanged(it)) },
+        )
+        if (includeCategory) CategorySelector(state, onEvent)
+    }
 }
 
 @Composable
@@ -358,28 +381,45 @@ private fun CredentialTagFilters(
     }
 }
 
+/**
+ * Desktop/tablet navigation rail: vault card, wrapped quick filters, item-type selector and a folder card that
+ * hugs its content. Consistent 16dp insets and a dock-aware bottom inset keep every control clear of the
+ * floating navigation dock.
+ */
 @Composable
 private fun VaultRail(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize().padding(start = Spacing.sm)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(
+                start = Spacing.md,
+                end = Spacing.xs,
+                top = Spacing.xs,
+                bottom = dockAwareBottomPadding(Spacing.md),
+            ),
+        verticalArrangement = Arrangement.spacedBy(Spacing.smMd),
+    ) {
         val catalog = LocalVaultCatalogControls.current
         if (catalog != null) catalog() else {
             OutlinedButton({ onEvent(VaultViewModel.VaultEvent.OnLockClick) }) {
+                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.sm))
                 Text(stringResource(Res.string.ui_lock_vault))
             }
         }
         FilterChips(
             activeFilter = state.activeFilter,
             onFilterChanged = { onEvent(VaultViewModel.VaultEvent.OnFilterChanged(it)) },
-            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.smMd),
+            wrap = true,
         )
         CredentialTagFilters(
             state = state,
             onEvent = onEvent,
-            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            modifier = Modifier,
         )
         CategorySelector(state, onEvent)
         FolderSidebar(
@@ -394,11 +434,7 @@ private fun VaultRail(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = ComponentSpacing.screenHorizontal,
-                    top = Spacing.sm,
-                    bottom = Spacing.md,
-                ),
+                .weight(1f, fill = false),
         )
     }
 }
@@ -417,10 +453,22 @@ private fun CategorySelector(state: VaultViewModel.VaultState, onEvent: (VaultVi
     }
     if (types.isEmpty() && state.category == null) return
     var expanded by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = Spacing.lg)) {
-        OutlinedButton(onClick = { expanded = true }) {
-            Text(categoryLabel(state.category, state.typedItemKind))
-        }
+    val filtered = state.category != null
+    Box {
+        AssistChip(
+            onClick = { expanded = true },
+            label = { Text(categoryLabel(state.category, state.typedItemKind), maxLines = 1) },
+            leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, Modifier.size(18.dp)) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, Modifier.size(18.dp)) },
+            colors = if (filtered) {
+                AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            } else {
+                AssistChipDefaults.assistChipColors()
+            },
+        )
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             (listOf(null to null) + types).forEach { (type, kind) ->
                 DropdownMenuItem(
@@ -464,24 +512,30 @@ private fun AdaptiveCredentialContent(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (state.isSearchActive) {
-            VaultSearchHeader(
-                query = state.searchQuery,
-                onQueryChanged = { onEvent(VaultViewModel.VaultEvent.OnSearchQueryChanged(it)) },
-                onDismiss = { onEvent(VaultViewModel.VaultEvent.OnSearchDismiss) },
-                modifier = Modifier.fillMaxWidth().padding(Spacing.sm),
-            )
-        } else {
-            OutlinedButton(
-                onClick = { onEvent(VaultViewModel.VaultEvent.OnSearchClick) },
-                modifier = Modifier.fillMaxWidth().padding(Spacing.sm).testTag("vault.searchOpen"),
-            ) { Text(stringResource(Res.string.ui_search_credentials)) }
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Box(Modifier.padding(start = Spacing.md, end = Spacing.md, top = Spacing.xs)) {
+            if (state.isSearchActive) {
+                VaultSearchHeader(
+                    query = state.searchQuery,
+                    onQueryChanged = { onEvent(VaultViewModel.VaultEvent.OnSearchQueryChanged(it)) },
+                    onDismiss = { onEvent(VaultViewModel.VaultEvent.OnSearchDismiss) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                VaultSearchLauncher(
+                    onClick = { onEvent(VaultViewModel.VaultEvent.OnSearchClick) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
-        SortSelector(
-            sortOrder = state.sortOrder,
-            onSortChanged = { onEvent(VaultViewModel.VaultEvent.OnSortChanged(it)) },
-            modifier = Modifier.padding(horizontal = Spacing.lg),
+        ListOrderingControls(
+            state = state,
+            onEvent = onEvent,
+            includeCategory = false,
+            modifier = Modifier.padding(horizontal = Spacing.md),
         )
         AdaptiveCredentialCollection(state, onEvent)
     }
@@ -512,8 +566,10 @@ private fun AdaptiveCredentialRows(
     LazyColumn(
         modifier = Modifier.testTag("vault.row").fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = Spacing.lg,
-            vertical = Spacing.smMd,
+            start = Spacing.md,
+            end = Spacing.md,
+            top = Spacing.xs,
+            bottom = dockAwareBottomPadding(Spacing.smMd),
         ),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.listItemSpacing),
     ) {
@@ -654,11 +710,16 @@ private fun SortSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        OutlinedButton(onClick = { expanded = true }) {
-            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(stringResource(sortOrder.label()))
-        }
+        AssistChip(
+            onClick = { expanded = true },
+            label = { Text(stringResource(sortOrder.label()), maxLines = 1) },
+            leadingIcon = {
+                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+            },
+            trailingIcon = {
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            },
+        )
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },

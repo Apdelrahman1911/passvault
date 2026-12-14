@@ -10,6 +10,7 @@ import org.jetbrains.compose.resources.stringResource
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +64,7 @@ import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
+import com.passvault.core.designsystem.tokens.Breakpoints
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.feature.onboarding.presentation.OnboardingViewModel
@@ -157,17 +159,21 @@ private fun ConfirmationContent(
     onSubmit: () -> Unit,
     modifier: Modifier,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        // On roomy desktop/tablet windows, drop the form to an optical centre instead of pinning it to the top.
+        val opticalTop = if (maxWidth >= Breakpoints.mediumMin && maxHeight >= 560.dp) maxHeight * 0.08f else 0.dp
         Column(
             modifier = modifier
                 .widthIn(max = ComponentSpacing.formMaxWidth)
                 .fillMaxWidth()
                 .padding(
-                    horizontal = ComponentSpacing.screenHorizontal,
-                    vertical = ComponentSpacing.screenVertical,
+                    start = ComponentSpacing.screenHorizontal,
+                    end = ComponentSpacing.screenHorizontal,
+                    top = ComponentSpacing.screenVertical + opticalTop,
+                    bottom = ComponentSpacing.screenVertical,
                 ),
             verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
         ) {

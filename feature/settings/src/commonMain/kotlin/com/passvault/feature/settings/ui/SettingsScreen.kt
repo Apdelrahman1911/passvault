@@ -43,7 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.EditorialNavigationGroup
 import com.passvault.core.designsystem.components.EditorialPageHeader
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
@@ -62,7 +64,7 @@ fun SettingsScreen(
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     showBackButton: Boolean = true,
     modifier: Modifier = Modifier,
-    expansionLinks: @Composable () -> Unit = {},
+    expansionLinks: (@Composable () -> Unit)? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val errorMessage = state.errorMessage?.resolve()
@@ -100,7 +102,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsContent(
-    expansionLinks: @Composable () -> Unit,
+    expansionLinks: (@Composable () -> Unit)?,
     state: SettingsViewModel.SettingsState,
     onEvent: (SettingsViewModel.SettingsEvent) -> Unit,
     showBackButton: Boolean,
@@ -114,7 +116,7 @@ private fun SettingsContent(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
                 top = if (showBackButton) ComponentSpacing.screenVertical else 0.dp,
-                bottom = if (showBackButton) ComponentSpacing.screenVertical else 112.dp,
+                bottom = dockAwareBottomPadding(),
             ),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
@@ -127,7 +129,10 @@ private fun SettingsContent(
         SecuritySection(state, onEvent)
         AppearanceSection(state, onEvent)
         DataSection(onEvent)
-        expansionLinks()
+        expansionLinks?.let { links ->
+            // Sync and developer tools share the Settings row language instead of floating outlined pills.
+            EditorialNavigationGroup(title = stringResource(Res.string.ui_advanced)) { links() }
+        }
         AboutSection(state, onEvent)
         Spacer(modifier = Modifier.height(Spacing.xl))
         Text(

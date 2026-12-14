@@ -41,7 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.EditorialNavigationGroup
 import com.passvault.core.designsystem.components.EditorialPageHeader
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
@@ -60,7 +62,7 @@ fun DataSettingsScreen(
     onNavigateToImport: () -> Unit,
     onNavigateToBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
-    expansionLinks: @Composable () -> Unit = {},
+    expansionLinks: (@Composable () -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsState()
     Scaffold(
@@ -83,7 +85,7 @@ fun DataSettingsScreen(
 
 @Composable
 private fun DataSettingsContent(
-    expansionLinks: @Composable () -> Unit,
+    expansionLinks: (@Composable () -> Unit)?,
     state: SettingsViewModel.SettingsState,
     onExport: () -> Unit,
     onImport: () -> Unit,
@@ -97,9 +99,11 @@ private fun DataSettingsContent(
             .fillMaxWidth()
             .imePadding()
             .padding(
-                horizontal = ComponentSpacing.screenHorizontal,
-                vertical = ComponentSpacing.screenVertical,
-        ),
+                start = ComponentSpacing.screenHorizontal,
+                end = ComponentSpacing.screenHorizontal,
+                top = ComponentSpacing.screenVertical,
+                bottom = dockAwareBottomPadding(),
+            ),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
     ) {
         SettingsScrollableTopBar(onBack = onBack)
@@ -107,7 +111,7 @@ private fun DataSettingsContent(
             eyebrow = stringResource(Res.string.action_settings),
             title = stringResource(Res.string.ui_data_management),
         )
-        expansionLinks()
+        expansionLinks?.let { links -> EditorialNavigationGroup { links() } }
         DataActionCard(
             icon = Icons.Default.Upload,
             title = stringResource(Res.string.ui_export_vault),
@@ -172,7 +176,7 @@ private fun DataActionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(44.dp),
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {

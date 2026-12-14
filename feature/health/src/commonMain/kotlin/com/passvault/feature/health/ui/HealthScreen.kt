@@ -2,6 +2,8 @@
 
 package com.passvault.feature.health.ui
 
+import androidx.compose.ui.unit.Dp
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,7 +109,7 @@ private fun HealthList(
     ) {
         LazyColumn(
             modifier = Modifier.testTag("health.issueRow").widthIn(max = HealthContentMaxWidth).fillMaxSize(),
-            contentPadding = healthListPadding(innerPadding, layoutDirection, showBackButton),
+            contentPadding = healthListPadding(innerPadding, layoutDirection, showBackButton, dockAwareBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
         ) {
             healthHeaderItems(state, onEvent, showBackButton)
@@ -120,9 +122,9 @@ private fun healthListPadding(
     scaffoldPadding: PaddingValues,
     layoutDirection: LayoutDirection,
     showBackButton: Boolean,
+    bottom: Dp,
 ): PaddingValues {
     val top = if (showBackButton) ComponentSpacing.screenVertical else 0.dp
-    val bottom = if (showBackButton) ComponentSpacing.screenVertical else 112.dp
     return if (drawsBehindSystemBars) {
         PaddingValues(
             start = scaffoldPadding.calculateStartPadding(layoutDirection) +

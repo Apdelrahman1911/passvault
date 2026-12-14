@@ -2,6 +2,7 @@
 
 package com.passvault.feature.credential.ui
 
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.FilterChip
@@ -14,6 +15,7 @@ import org.jetbrains.compose.resources.stringResource
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -135,7 +137,7 @@ private fun CredentialEditContent(
                     .padding(
                         start = ComponentSpacing.screenHorizontal,
                         end = ComponentSpacing.screenHorizontal,
-                        bottom = ComponentSpacing.screenVertical,
+                        bottom = dockAwareBottomPadding(),
                     ),
                 verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
             ) {
@@ -201,24 +203,29 @@ private fun CredentialFormPanel(
     state: CredentialViewModel.CredentialState,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
-    EditorialPanel(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(Spacing.lg),
-    ) {
-        CredentialTitleAndFolder(state, onEvent)
-        TagSelector(state, onEvent)
-        CredentialAccountFields(state, onEvent)
-        CredentialPasswordEditor(state, onEvent)
-        if (state.credentialType == CredentialType.Login) {
-            TotpEnrollmentSection(state = state, onEvent = onEvent)
+    // Narrow phones get a tighter card inset so fields keep a comfortable width.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        EditorialPanel(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(if (maxWidth < CompactFormWidth) Spacing.md else Spacing.lg),
+        ) {
+            CredentialTitleAndFolder(state, onEvent)
+            TagSelector(state, onEvent)
+            CredentialAccountFields(state, onEvent)
+            CredentialPasswordEditor(state, onEvent)
+            if (state.credentialType == CredentialType.Login) {
+                TotpEnrollmentSection(state = state, onEvent = onEvent)
+            }
+            CredentialUrlEditor(state, onEvent)
+            CredentialNotesEditor(state, onEvent)
+            CredentialCustomFieldsEditor(state, onEvent)
+            FavoriteToggle(state.isFavorite, onEvent)
+            CredentialAttachmentSection(state = state, onEvent = onEvent)
         }
-        CredentialUrlEditor(state, onEvent)
-        CredentialNotesEditor(state, onEvent)
-        CredentialCustomFieldsEditor(state, onEvent)
-        FavoriteToggle(state.isFavorite, onEvent)
-        CredentialAttachmentSection(state = state, onEvent = onEvent)
     }
 }
+
+private val CompactFormWidth = 380.dp
 
 @Composable
 private fun CredentialTitleAndFolder(

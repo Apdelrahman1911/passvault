@@ -58,6 +58,7 @@ private fun SettingsRootEntry(context: RouteAdapterContext, route: SettingsRoute
         modifier = Modifier.testTag("screen.settings.root"),
         expansionLinks = {
             ExpansionLink(ExpansionPage.Sync) { context.push(SettingsRoute.Expansion(it), token) }
+            com.passvault.core.designsystem.components.EditorialRowDivider()
             ExpansionLink(ExpansionPage.DeveloperTools) { context.push(SettingsRoute.Expansion(it), token) }
         },
         state = state,

@@ -90,6 +90,7 @@ fun EditorialPanel(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     contentPadding: PaddingValues = PaddingValues(ComponentSpacing.cardPadding),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(ComponentSpacing.cardContentSpacing),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -103,7 +104,7 @@ fun EditorialPanel(
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(ComponentSpacing.cardContentSpacing),
+            verticalArrangement = verticalArrangement,
             content = content,
         )
     }
