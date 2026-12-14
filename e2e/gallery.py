@@ -35,7 +35,13 @@ from e2e.selectors import labels
 # tests can run without the driver checkout.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 INTERACTIVE_ROLES = ("button", "textbox", "radio", "switch")
-DOCK_KEYS = ("ui_home", "action_settings", "ui_password_generator", "ui_add_credential")
+DOCK_KEYS = (
+    "ui_home",
+    "action_settings",
+    "ui_password_generator",
+    "ui_add_credential",
+    "ui_two_factor_codes",
+)
 
 
 def png_dimensions(raw):
@@ -166,7 +172,8 @@ def audit_screen(ui, screen_id, png=None, *, ltr_back_x=None):
         "issues": [],
         "warnings": [],
     }
-    if viewport_width is None or viewport_height is None:
+    has_explicit_viewport = viewport_width is not None and viewport_height is not None
+    if not has_explicit_viewport:
         result["warnings"].append({"kind": "missing_viewport"})
         if width and height:
             viewport_width, viewport_height = float(width), float(height)
@@ -199,7 +206,7 @@ def audit_screen(ui, screen_id, png=None, *, ltr_back_x=None):
                 "kind": "zero_size", "role": role, "bounds": geometry,
             })
             continue
-        if viewport_width and viewport_height and (
+        if has_explicit_viewport and viewport_width and viewport_height and (
             x < -0.5 or y < -0.5
             or x + node_width > viewport_width + 0.5
             or y + node_height > viewport_height + 0.5
@@ -359,11 +366,57 @@ def _wait_settings_root(ui):
 
 
 def _scroll_top(ui):
+    # On x86sim/iOS, element.scroll(direction="up") swipes upward and scrolls content down;
+    # fresh screens already open at the top on iOS.
+    if os.environ.get("PV_ROW") == "ios":
+        return
     try:
         ui.cmd("element.scroll", direction="up", distance=1.0)
         time.sleep(0.3)
     except Exception:
         pass
+
+
+def _open_appearance(ui):
+    """Open Appearance & Language via the unique App language row (avoids ambiguous Appearance header)."""
+    for _ in range(3):
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            tap_above_dock(ui, "ui_app_language")
+        else:
+            ui.click("ui_app_language")
+        if ui.optional("ui_main_color", unique=False, timeout=6):
+            return
+        ui.diag.append("retry=ui_app_language reason=no_navigation")
+    ui.wait("ui_main_color", unique=False)
+
+
+def _scroll_for_settings_button(ui, key):
+    """Find a lower Settings action button, scrolling down on phones if it is below the fold."""
+    if ui.optional(key, role="button", timeout=3):
+        return True
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        for _ in range(2):
+            try:
+                if os.environ["PV_ROW"] == "ios":
+                    vp = ui.last_snapshot.get("viewport") or {}
+                    vp_w = vp.get("width") or 390
+                    vp_h = vp.get("height") or 844
+                    ui.cmd(
+                        "pointer.drag",
+                        x=int(vp_w // 2),
+                        y=int(vp_h * 0.72),
+                        end_x=int(vp_w // 2),
+                        end_y=int(vp_h * 0.28),
+                        duration_ms=700,
+                    )
+                else:
+                    ui.cmd("element.scroll", direction="down", distance=0.6)
+            except Exception:
+                break
+            time.sleep(0.35)
+            if ui.optional(key, role="button", timeout=3):
+                return True
+    return False
 
 
 def _wait_text(ui, needle, timeout=12):
@@ -602,6 +655,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.click("nav_favorites")
         ui.wait(title, literal=True, unique=False)
         shot("08-favorites-filtered")
+        ui.click("ui_all", role=None)
+        ui.wait(title, literal=True, unique=False)
         ui.click("ui_search_credentials")
         ui.fill("ui_search_credentials", title)
         ui.wait(title, role="button", literal=True, unique=False)
@@ -664,8 +719,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         _wait_settings_root(ui)
         _scroll_top(ui)
         shot("16-settings-main")
-        ui.click("ui_appearance")
-        ui.wait("ui_main_color", unique=False)
+        _open_appearance(ui)
         ui.click("ui_light", role="radio")
         time.sleep(0.4)
         shot("17-settings-appearance-light")
@@ -690,10 +744,14 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.click("action_back")
         _wait_settings_root(ui)
         ui.click("ui_data_management")
-        ui.wait("ui_open_backup_center", unique=False)
+        ui.wait("ui_export_vault", unique=False)
         _scroll_top(ui)
         shot("21-data-management")
         ui.click("exp_migration")
+        if os.environ["PV_ROW"] in ("android", "ios"):
+            time.sleep(0.5)
+            if resolve(ui.nodes(), "ui_export_vault", ui.language, unique=False):
+                ui.click("exp_migration")
         ui.wait_absent("ui_export_vault", literal=False)
         ui.wait("exp_migration", unique=False)
         shot("22-migration-wizard")
@@ -739,8 +797,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
 
         evidence.begin("sync-and-devtools")
         captured = 0
-        if ui.optional("exp_sync", role="button", timeout=5):
-            if os.environ["PV_ROW"] == "ios":
+        if _scroll_for_settings_button(ui, "exp_sync"):
+            if os.environ["PV_ROW"] in ("android", "ios"):
                 tap_above_dock(ui, "exp_sync")
             else:
                 ui.click("exp_sync")
@@ -751,8 +809,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             _wait_settings_root(ui)
         else:
             audit.skip("sync-and-devtools", "26-sync-devices")
-        if ui.optional("exp_dev", role="button", timeout=5):
-            if os.environ["PV_ROW"] == "ios":
+        if _scroll_for_settings_button(ui, "exp_dev"):
+            if os.environ["PV_ROW"] in ("android", "ios"):
                 tap_above_dock(ui, "exp_dev")
             else:
                 ui.click("exp_dev")

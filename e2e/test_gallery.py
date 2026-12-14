@@ -132,9 +132,14 @@ class GalleryAuditTests(unittest.TestCase):
             "id": "dock-settings", "role": "button", "name": labels("en")["action_settings"],
             "bounds": {"x": 70, "y": 740, "width": 50, "height": 40},
         }
+        dock_two_factor = {
+            "id": "dock-2fa", "role": "button", "name": labels("en")["ui_two_factor_codes"],
+            "bounds": {"x": 130, "y": 740, "width": 50, "height": 40},
+        }
         nodes = [
             dock,
             dock_settings,
+            dock_two_factor,
             {"id": "zero", "role": "button", "name": "Zero", "enabled": True,
              "bounds": {"x": 10, "y": 100, "width": 0, "height": 40}},
             {"id": "wide", "role": "textbox", "name": "Wide", "enabled": True,
@@ -150,7 +155,7 @@ class GalleryAuditTests(unittest.TestCase):
         self.assertIn("dock_occluded", kinds)
         self.assertEqual(result["width"], 400)
         self.assertEqual(result["height"], 800)
-        self.assertEqual(result["node_count"], 5)
+        self.assertEqual(result["node_count"], 6)
         self.assertFalse(any(
             issue.get("kind") == "dock_occluded" and issue.get("role") == "button"
             and issue.get("bounds", {}).get("y") == 740
@@ -179,13 +184,18 @@ class GalleryAuditTests(unittest.TestCase):
         self.assertNotIn("rtl_not_mirrored", [issue["kind"] for issue in right_result["issues"]])
 
     def test_missing_viewport_and_bounds_are_warnings_not_crashes(self):
-        nodes = [{"id": "b", "role": "button", "name": "No geometry", "enabled": True}]
+        nodes = [
+            {"id": "b", "role": "button", "name": "No geometry", "enabled": True},
+            {"id": "hidpi", "role": "button", "name": "HiDPI", "enabled": True,
+             "bounds": {"x": 1400, "y": 900, "width": 80, "height": 40}},
+        ]
         ui = FakeUI(nodes)
         ui.last_snapshot = {}
-        result = gallery.audit_screen(ui, "01-welcome")
+        result = gallery.audit_screen(ui, "01-welcome", png=png_bytes(1280, 800))
         kinds = [warning["kind"] for warning in result["warnings"]]
         self.assertIn("missing_viewport", kinds)
         self.assertIn("missing_bounds", kinds)
+        self.assertNotIn("outside_viewport", [issue["kind"] for issue in result["issues"]])
 
 
 class GalleryBuildTests(unittest.TestCase):
