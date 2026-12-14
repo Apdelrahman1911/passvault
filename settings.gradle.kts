@@ -15,6 +15,11 @@ pluginManagement {
             maven {
                 name = "PassVaultOfflineRepo"
                 url = uri(offlineMavenRepoDir)
+                metadataSources {
+                    gradleMetadata()
+                    mavenPom()
+                    artifact()
+                }
             }
         }
         if (!offlineOnly) {
@@ -56,6 +61,11 @@ dependencyResolutionManagement {
             maven {
                 name = "PassVaultOfflineRepo"
                 url = uri(offlineMavenRepoDir)
+                metadataSources {
+                    gradleMetadata()
+                    mavenPom()
+                    artifact()
+                }
             }
         }
         if (!offlineOnly) {

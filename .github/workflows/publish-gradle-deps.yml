@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 60
     env:
       JAVA_VERSION: '17'
-      GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2'
+      GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.parallel=false -Dorg.gradle.configureondemand=false'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,15 +50,29 @@ jobs:
       - name: Run offline Gradle dependency tool unit tests
         run: python3 -m unittest scripts/gradle-deps/test_gradle_deps.py -v
 
-      - name: Warm fresh Gradle cache across plugins and subproject configurations
+      - name: Pass 1 — Pre-harvest verified artifacts from verification-metadata.xml
+        run: |
+          set -euo pipefail
+          python3 scripts/gradle-deps/harvest_offline_maven.py \
+            --verification-metadata gradle/verification-metadata.xml \
+            --libs-versions gradle/libs.versions.toml \
+            --complete-from-verification \
+            --no-archive \
+            --workers 8 \
+            --out-dir "$RUNNER_TEMP/pass1-out"
+
+      - name: Pass 2 — Warm fresh Gradle cache using Pass 1 offline repo first
         run: |
           set -euo pipefail
           export GRADLE_USER_HOME="$RUNNER_TEMP/harvest-gradle-home"
+          export PASSVAULT_OFFLINE_MAVEN_REPO="$RUNNER_TEMP/pass1-out/repo"
           mkdir -p "$GRADLE_USER_HOME"
-          scripts/gradle-resolution-retry.sh ./gradlew --no-daemon \
+          scripts/gradle-resolution-retry.sh ./gradlew --no-daemon --no-configuration-cache \
             verifyDependencies \
             checkThirdPartyAttribution \
-            :shared:compileKotlinJvm \
+            --continue --stacktrace || true
+          scripts/gradle-resolution-retry.sh ./gradlew --no-daemon \
+            :shared:compileKotlinDesktop \
             :app-desktop:compileKotlinDesktop \
             :app-cli:compileKotlin \
             :app-android:compileDebugKotlin \
@@ -84,10 +98,11 @@ jobs:
             -I "$RUNNER_TEMP/resolve-all.init.gradle.kts" \
             passvaultResolveAllConfigurations --continue || true
 
-      - name: Harvest deterministic offline Maven2 repository and verify checksums
+      - name: Pass 3 — Harvest deterministic offline Maven2 repository and verify checksums
         run: |
           set -euo pipefail
           python3 scripts/gradle-deps/harvest_offline_maven.py \
+            --seed-repo "$RUNNER_TEMP/pass1-out/repo" \
             --gradle-home "$RUNNER_TEMP/harvest-gradle-home" \
             --verification-metadata gradle/verification-metadata.xml \
             --libs-versions gradle/libs.versions.toml \
@@ -103,10 +118,15 @@ jobs:
           GRADLE_USER_HOME="$RUNNER_TEMP/verify-cold-gradle" \
           PASSVAULT_OFFLINE_MAVEN_REPO="$RUNNER_TEMP/gradle-deps-out/repo" \
           PASSVAULT_OFFLINE_ONLY=true \
-            ./gradlew --no-daemon --offline \
+            ./gradlew --no-daemon --offline --no-configuration-cache \
               verifyDependencies \
               checkThirdPartyAttribution \
-              :shared:compileKotlinJvm \
+              --stacktrace
+          GRADLE_USER_HOME="$RUNNER_TEMP/verify-cold-gradle" \
+          PASSVAULT_OFFLINE_MAVEN_REPO="$RUNNER_TEMP/gradle-deps-out/repo" \
+          PASSVAULT_OFFLINE_ONLY=true \
+            ./gradlew --no-daemon --offline \
+              :shared:compileKotlinDesktop \
               :app-cli:compileKotlin \
               --stacktrace
 
