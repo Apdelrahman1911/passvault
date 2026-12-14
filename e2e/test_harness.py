@@ -29,6 +29,7 @@ class PreparationTests(unittest.TestCase):
     def test_android_screenshot_variant_is_reserved_for_full_runs(self):
         self.assertEqual(prepare.android_variant("smoke"), "debug")
         self.assertEqual(prepare.android_variant("full"), "storeScreenshot")
+        self.assertEqual(prepare.android_variant("gallery"), "storeScreenshot")
 
     def test_token_digest_mask_and_exclusive_creation(self):
         with tempfile.TemporaryDirectory() as temp, redirect_stdout(io.StringIO()) as log:
@@ -326,7 +327,7 @@ class ResultTests(unittest.TestCase):
         )
 
     def test_requires_all_required_cases_and_zero_exit(self):
-        for mode in ("full", "smoke"):
+        for mode in ("full", "smoke", "gallery"):
             evidence = self.fixture(mode)
             self.assertTrue(self.verify(evidence))
             self.assertFalse(self.verify(evidence, status="1"))

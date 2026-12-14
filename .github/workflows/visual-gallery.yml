@@ -1,0 +1,244 @@
+name: Visual Gallery Walkthrough
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [all, android, ios, windows, linux]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.rows.outputs.matrix }}
+    steps:
+      - id: rows
+        shell: python
+        env:
+          FILTER: ${{ inputs.platform || 'all' }}
+        run: |
+          import json, os
+          runners = {
+              "android": "ubuntu-24.04",
+              "ios": "ubuntu-24.04",
+              "windows": "windows-2025",
+              "linux": "ubuntu-24.04",
+          }
+          rows = [
+              dict(row=row, runner=runner, target=row.split("-")[0])
+              for row, runner in runners.items()
+              if os.environ["FILTER"] in ("all", row)
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("matrix=" + json.dumps({"include": rows}), file=output)
+
+  gallery:
+    needs: select
+    name: Gallery / ${{ matrix.row }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      X86SIM_DATA: /mnt/x86sim/data
+      X86SIM_CACHE: /mnt/x86sim/cache
+      X86SIM_APPLESIM: /mnt/x86sim/data/applesim
+      X86SIM_NO_AUTO_AOT: '1'
+      X86SIM_AOT_AUTOUPDATE: '0'
+      X86SIM_APP_AOT: '0'
+      X86SIM_OCR: '0'
+      A64_BOOTWATCH: '0'
+      A64_DROP: com.apple.PosterBoard
+      UI_TEST_IOS_X86SIM_TEXT_MODE: software-targeted
+      SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+      PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
+      COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
+      PV_ROW: ${{ matrix.row }}
+      PV_MODE: gallery
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ui-test-actions/ui-test-actions
+          ref: dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
+          path: .ui-driver
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pre-seed offline Gradle Maven repository
+        uses: ./.github/actions/gradle-offline-repo
+        with:
+          token: ${{ github.token }}
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-home-cache-cleanup: true
+      - name: Prepare Linux Apple toolchains and x86sim
+        if: matrix.row == 'ios'
+        uses: ./.github/actions/apple-linux-setup
+        with:
+          targets: ios_simulator_arm64
+          simulator: 'true'
+          age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
+          token: ${{ github.token }}
+      - name: Build PassVault for the iOS Simulator and boot an iPhone in x86sim
+        if: matrix.row == 'ios'
+        run: |
+          scripts/apple-linux/build-ios-app.sh simulator "$RUNNER_TEMP/ios-sim"
+          ./gradlew --stop
+          scripts/apple-linux/x86sim-boot.sh passvault-ui "$RUNNER_TEMP/ios-evidence"
+          rm -rf -- "$RUNNER_TEMP/apple-inputs" "$X86SIM_APPLESIM"
+          touch "$RUNNER_TEMP/ios-evidence/ui-session.marker"
+          {
+            echo "PV_DEVICE=passvault-ui"
+            echo "PV_IOS_APP=$RUNNER_TEMP/ios-sim/PassVault.app"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Boot disposable Android API 35 emulator
+        if: matrix.row == 'android'
+        run: |
+          sudo chmod a+rw /dev/kvm
+          image='system-images;android-35;google_apis;x86_64'
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          for attempt in 1 2; do
+            if "$tools/sdkmanager" "$image" platform-tools emulator; then
+              break
+            fi
+            [ "$attempt" -lt 2 ] && sleep 5 || exit 1
+          done
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/live-ui-avds"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "PV_DEVICE=emulator-5554" >> "$GITHUB_ENV"
+          adb version
+          adb start-server
+          echo no | "$tools/avdmanager" create avd --force --name passvault --package "$image" --path "$ANDROID_AVD_HOME/passvault.avd"
+          "$ANDROID_HOME/emulator/emulator" -avd passvault -port 5554 -no-window -no-audio \
+            -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          if ! timeout 360 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do kill -0 "$1" || exit 1; sleep 2; done' bash "$emulator_pid"; then
+            tail -n 120 "$RUNNER_TEMP/emulator.log" || true
+            exit 1
+          fi
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+      - name: Enable Java Access Bridge
+        if: matrix.row == 'windows'
+        shell: pwsh
+        run: '& "$env:JAVA_HOME/bin/jabswitch.exe" -enable'
+      - name: Install Linux accessibility bridge
+        if: matrix.row == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y at-spi2-core xclip dbus-x11 libatk-wrapper-java-jni python3-pyatspi xvfb openbox
+          echo "NO_AT_BRIDGE=0" >> "$GITHUB_ENV"
+      - id: prepare
+        run: python -m e2e.prepare
+      - id: client
+        run: python -m e2e.start_client
+      - uses: ui-test-actions/ui-test-actions@dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
+        with:
+          target: ${{ matrix.target }}
+          transport: local
+          token-sha256: ${{ steps.prepare.outputs.digest }}
+          duration-minutes: '75'
+          startup-timeout-seconds: ${{ matrix.row == 'ios' && '600' || '240' }}
+          device: ${{ env.PV_DEVICE }}
+          ios-backend: ${{ matrix.row == 'ios' && 'x86sim' || 'auto' }}
+          app-ids: ${{ env.PV_APP }}
+          desktop-apps: ${{ steps.prepare.outputs.desktop || '{}' }}
+          launch: python -m e2e.launch
+          ready: python -m e2e.ready
+      - name: Validate gallery walkthrough outcome
+        if: always() && steps.client.outcome == 'success'
+        run: python -m e2e.check_result
+      - name: Upload per-platform gallery capture
+        if: always() && steps.client.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: gallery-platform-${{ matrix.row }}
+          path: |
+            ${{ env.PV_WORK }}/evidence.json
+            ${{ env.PV_WORK }}/gallery_audit.json
+            ${{ env.PV_WORK }}/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop x86sim
+        if: always() && matrix.row == 'ios'
+        run: x86sim stop passvault-ui > /dev/null 2>&1 || true
+
+  assemble-gallery:
+    needs: gallery
+    if: always()
+    name: Assemble Full Platform Screenshot Gallery
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Download Linux gallery capture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: gallery-platform-linux
+          path: gallery-input/linux
+      - name: Download Windows gallery capture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: gallery-platform-windows
+          path: gallery-input/windows
+      - name: Download Android gallery capture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: gallery-platform-android
+          path: gallery-input/android
+      - name: Download iOS gallery capture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: gallery-platform-ios
+          path: gallery-input/ios
+      - name: Build unified visual gallery bundle
+        run: |
+          python3 -m e2e.build_gallery_index \
+            --input-dir gallery-input \
+            --output-dir gallery-output \
+            --commit "${GITHUB_SHA}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          cat gallery-output/GALLERY_INDEX.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload unified visual gallery artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: passvault-full-platform-screenshots
+          path: gallery-output/
+          if-no-files-found: error
+          retention-days: 30

@@ -61,7 +61,7 @@ def export(file, key, value):
 
 
 def android_variant(mode):
-    return {"smoke": "debug", "full": "storeScreenshot"}[mode]
+    return {"smoke": "debug", "full": "storeScreenshot", "gallery": "storeScreenshot"}[mode]
 
 
 def main():
