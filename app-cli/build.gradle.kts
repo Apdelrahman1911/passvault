@@ -117,7 +117,9 @@ abstract class PackageCliReleaseTask : DefaultTask() {
 
 tasks.register<PackageCliReleaseTask>("packageCliRelease") {
     group = "distribution"
-    description = "Package deterministic passvault-cli tar.gz/zip release archives, SHA-256 manifest, and smoke-verify the launcher."
+    description =
+        "Package deterministic passvault-cli tar.gz/zip release archives, " +
+            "SHA-256 manifest, and smoke-verify the launcher."
     dependsOn("distTar", "distZip", "installDist")
     releaseVersion.set(cliReleaseVersion)
     tarArchive.set(tasks.named<Tar>("distTar").flatMap { it.archiveFile })
