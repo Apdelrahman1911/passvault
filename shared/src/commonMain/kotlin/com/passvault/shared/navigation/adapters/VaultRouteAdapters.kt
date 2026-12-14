@@ -1,6 +1,9 @@
 package com.passvault.shared.navigation.adapters
 
 import com.passvault.core.designsystem.generated.resources.error_vault_load
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.testTag
@@ -168,8 +171,12 @@ private fun LegacyItemActions(
     reload: () -> Unit,
     refresh: () -> Unit,
 ) {
-    DuplicateAction(items, id, copied)
-    ConfirmItemAction(Res.string.credential_clear_history, Res.string.credential_clear_history_message) {
+    DuplicateAction(items, id, copied, icon = Icons.Default.ContentCopy)
+    ConfirmItemAction(
+        Res.string.credential_clear_history,
+        Res.string.credential_clear_history_message,
+        icon = Icons.Default.History,
+    ) {
         items.repository.clearHistory(id)
         reload()
     }

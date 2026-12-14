@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,7 +37,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Link
@@ -49,6 +54,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -66,8 +72,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.passvault.core.designsystem.components.EditorialActionRow
+import com.passvault.core.designsystem.components.EditorialNavigationRow
 import com.passvault.core.designsystem.components.EditorialPageHeader
+import com.passvault.core.designsystem.components.EditorialPanel
+import com.passvault.core.designsystem.components.EditorialSectionLabel
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
+import com.passvault.core.designsystem.theme.PassVaultTextStyles
 import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
@@ -87,11 +102,33 @@ fun CredentialDetailScreen(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
     onNavigateToEdit: (CredentialId) -> Unit,
     modifier: Modifier = Modifier,
-    itemActions: @Composable () -> Unit = {},
+    itemActions: (@Composable () -> Unit)? = null,
     encryptedTrash: Boolean = false,
     onPermanentDelete: ((CredentialId) -> Unit)? = null,
     onClearHistory: ((CredentialId) -> Unit)? = null,
 ) {
+    val composedActions: @Composable () -> Unit = {
+        itemActions?.invoke()
+        onClearHistory?.takeIf { state.isCredentialLoaded && !state.isBusy }?.let { callback ->
+            ConfirmCredentialAction(
+                credentialId = credentialId,
+                tag = "clearCredentialHistory",
+                title = Res.string.credential_clear_history,
+                message = Res.string.credential_clear_history_message,
+                onConfirm = callback,
+            )
+        }
+        onPermanentDelete?.takeIf { state.isCredentialLoaded && !state.isBusy }?.let { callback ->
+            ConfirmCredentialAction(
+                credentialId = credentialId,
+                tag = "permanentlyDeleteCredential",
+                title = Res.string.ui_delete_credential_permanently,
+                message = Res.string.ui_delete_credential_backup_warning,
+                onConfirm = callback,
+            )
+        }
+    }
+    val hasActions = itemActions != null || onClearHistory != null || onPermanentDelete != null
     if (state.isLoading) {
         CredentialDetailLoading(modifier)
     } else {
@@ -101,27 +138,7 @@ fun CredentialDetailScreen(
             onNavigateToEdit = onNavigateToEdit,
             onEvent = onEvent,
             modifier = modifier,
-            itemActions = {
-                itemActions()
-                onClearHistory?.takeIf { state.isCredentialLoaded && !state.isBusy }?.let { callback ->
-                    ConfirmCredentialAction(
-                        credentialId = credentialId,
-                        tag = "clearCredentialHistory",
-                        title = Res.string.credential_clear_history,
-                        message = Res.string.credential_clear_history_message,
-                        onConfirm = callback,
-                    )
-                }
-                onPermanentDelete?.takeIf { state.isCredentialLoaded && !state.isBusy }?.let { callback ->
-                    ConfirmCredentialAction(
-                        credentialId = credentialId,
-                        tag = "permanentlyDeleteCredential",
-                        title = Res.string.ui_delete_credential_permanently,
-                        message = Res.string.ui_delete_credential_backup_warning,
-                        onConfirm = callback,
-                    )
-                }
-            },
+            itemActions = if (hasActions) composedActions else null,
         )
     }
     if (state.showDeleteConfirmation) {
@@ -143,7 +160,7 @@ private fun CredentialDetailContent(
     onNavigateToEdit: (CredentialId) -> Unit,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
     modifier: Modifier,
-    itemActions: @Composable () -> Unit,
+    itemActions: (@Composable () -> Unit)?,
 ) {
     Scaffold(
         modifier = modifier,
@@ -161,7 +178,7 @@ private fun CredentialDetailContent(
                     .padding(
                         start = ComponentSpacing.screenHorizontal,
                         end = ComponentSpacing.screenHorizontal,
-                        bottom = ComponentSpacing.screenVertical,
+                        bottom = dockAwareBottomPadding(),
                     ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.smMd),
             ) {
@@ -183,9 +200,9 @@ private fun CredentialDetailContent(
                 CredentialSensitiveLists(state, onEvent)
                 PasswordHistoryCard(state, onEvent)
                 CredentialHealthCard(state)
-                itemActions()
+                itemActions?.let { actions -> CredentialActionsGroup(actions) }
                 CredentialAttachmentSection(state = state, onEvent = onEvent)
-                Spacer(modifier = Modifier.size(24.dp))
+                Spacer(modifier = Modifier.size(Spacing.sm))
             }
         }
     }
@@ -383,20 +400,37 @@ private fun CredentialSensitiveLists(
     }
 }
 
+/** Item status summary (favorite, password age, health) as a full-width details panel with aligned rows. */
 @Composable
 private fun CredentialHealthCard(state: CredentialViewModel.CredentialState) {
     Surface(
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FavoriteStatus(state.isFavorite)
             state.passwordHealth.ageDays?.let { PasswordAgeStatus(it) }
             PasswordHealthStatus(state)
+        }
+    }
+}
+
+/** Groups secondary item actions under one labelled panel matching the field cards above it. */
+@Composable
+private fun CredentialActionsGroup(actions: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        EditorialSectionLabel(stringResource(Res.string.ui_item_actions))
+        EditorialPanel(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(Spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            actions()
         }
     }
 }
@@ -429,8 +463,15 @@ private fun PasswordAgeStatus(ageDays: Int) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.Schedule, contentDescription = null)
-        Text(pluralStringResource(Res.plurals.ui_password_age_days, ageDays, ageDays))
+        Icon(
+            Icons.Default.Schedule,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            pluralStringResource(Res.plurals.ui_password_age_days, ageDays, ageDays),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -458,6 +499,7 @@ private fun PasswordHealthStatus(state: CredentialViewModel.CredentialState) {
             } else {
                 stringResource(Res.string.ui_no_local_password_health_issue_recorded)
             },
+            style = MaterialTheme.typography.bodyMedium,
             color = if (needsAttention) {
                 MaterialTheme.colorScheme.error
             } else {
@@ -524,9 +566,13 @@ private fun ConfirmCredentialAction(
     onConfirm: (CredentialId) -> Unit,
 ) {
     var open by remember(credentialId) { mutableStateOf(false) }
-    TextButton(onClick = { open = true }, modifier = Modifier.testTag("credential." + tag)) {
-        Text(stringResource(title), color = MaterialTheme.colorScheme.error)
-    }
+    EditorialActionRow(
+        icon = if (tag == "clearCredentialHistory") Icons.Default.History else Icons.Default.DeleteForever,
+        label = stringResource(title),
+        onClick = { open = true },
+        modifier = Modifier.testTag("credential." + tag),
+        destructive = true,
+    )
     if (!open) return
     AlertDialog(
         modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
@@ -599,7 +645,8 @@ private fun TotpCodeValue(
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
                 text = displayCode,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMedium.merge(TotpCodeStyle),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.testTag("totp.code").weight(1f),
             )
         }
@@ -686,24 +733,44 @@ private fun CredentialField(
     )
 }
 
+/** Password history disclosure: a single labelled row that expands masked previous values in place. */
 @Composable
 private fun PasswordHistoryCard(
     state: CredentialViewModel.CredentialState,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     var expanded by remember(state.credentialId, state.passwordHistory) { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        TextButton(modifier = Modifier.testTag("credential.history"), onClick = { expanded = !expanded }) {
-            Text(stringResource(Res.string.credential_history_count, state.passwordHistory.size))
-        }
-        if (expanded) {
-            state.passwordHistory.forEachIndexed { index, entry ->
-                SensitiveCredentialField(
-                    label = entry.changedAt.toString(),
-                    copyModifier = Modifier.testTag("credential.history.copy.$index"),
-                    value = entry.password,
-                    onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyHistory(index)) },
+    EditorialPanel(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        EditorialNavigationRow(
+            icon = Icons.Default.History,
+            title = stringResource(Res.string.credential_history_count, state.passwordHistory.size),
+            onClick = { expanded = !expanded },
+            modifier = Modifier.testTag("credential.history"),
+            trailing = {
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            },
+        )
+        if (expanded) {
+            Column(
+                modifier = Modifier.padding(start = Spacing.sm, end = Spacing.sm, bottom = Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                state.passwordHistory.forEachIndexed { index, entry ->
+                    SensitiveCredentialField(
+                        label = entry.changedAt.toString(),
+                        copyModifier = Modifier.testTag("credential.history.copy.$index"),
+                        value = entry.password,
+                        onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyHistory(index)) },
+                    )
+                }
             }
         }
     }
@@ -763,13 +830,12 @@ private fun CredentialFieldCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = MaterialTheme.shapes.large,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(modifier = Modifier.size(4.dp))
             CredentialFieldValueRow(
                 label = label,
                 value = value,
@@ -811,11 +877,20 @@ private fun CredentialFieldValueRow(
         )
         Text(
             text = if (visible) value else "•".repeat(HIDDEN_VALUE_BULLET_COUNT),
-            style = MaterialTheme.typography.bodyLarge,
+            // Revealed secrets use tabular monospace so similar glyphs stay distinguishable; masks keep wide dots.
+            style = when {
+                !isPassword -> MaterialTheme.typography.bodyLarge
+                visible -> MaterialTheme.typography.bodyLarge.merge(PassVaultTextStyles.SecureText)
+                else -> MaterialTheme.typography.bodyLarge.copy(letterSpacing = 2.sp)
+            },
             modifier = valueModifier,
         )
         if (isPassword) {
-            IconButton(modifier = Modifier.testTag("credential.reveal"), onClick = onVisibilityClick) {
+            IconButton(
+                modifier = Modifier.testTag("credential.reveal"),
+                onClick = onVisibilityClick,
+                colors = fieldIconColors(),
+            ) {
                 Icon(
                     if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                     contentDescription = if (visible) {
@@ -827,7 +902,7 @@ private fun CredentialFieldValueRow(
             }
         }
         if (onCopy != null) {
-            IconButton(onClick = onCopy, modifier = copyModifier) {
+            IconButton(onClick = onCopy, modifier = copyModifier, colors = fieldIconColors()) {
                 Icon(
                     Icons.Default.ContentCopy,
                     contentDescription = stringResource(Res.string.ui_copy_value, label),
@@ -837,6 +912,17 @@ private fun CredentialFieldValueRow(
         action?.invoke()
     }
 }
+
+@Composable
+private fun fieldIconColors() = IconButtonDefaults.iconButtonColors(
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+private val TotpCodeStyle = TextStyle(
+    fontFamily = FontFamily.Monospace,
+    fontFeatureSettings = "tnum",
+    letterSpacing = 2.sp,
+)
 
 private const val HIDDEN_VALUE_BULLET_COUNT = 12
 private const val SENSITIVE_VALUE_REVEAL_MILLIS = 15_000L

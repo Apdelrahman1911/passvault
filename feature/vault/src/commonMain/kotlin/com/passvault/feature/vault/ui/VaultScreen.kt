@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.QuickAccessEntry
@@ -262,22 +264,48 @@ private fun CompactVaultHeader(onEvent: (VaultViewModel.VaultEvent) -> Unit, mod
         modifier, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Surface(
+        VaultSearchLauncher(
             onClick = { onEvent(VaultViewModel.VaultEvent.OnSearchClick) },
-            modifier = Modifier.weight(1f).testTag("vault.searchOpen"), shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Row(Modifier.padding(Spacing.smMd), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Icon(Icons.Default.Search, null)
-                Text(stringResource(Res.string.ui_search_credentials))
-            }
-        }
+            modifier = Modifier.weight(1f),
+        )
         HeaderAction(
             modifier = Modifier.testTag("nav.lock"), icon = Icons.Default.Lock,
             contentDescription = stringResource(Res.string.ui_lock_vault),
             onClick = { onEvent(VaultViewModel.VaultEvent.OnLockClick) },
         )
+    }
+}
+
+/**
+ * Field-shaped search entry point shared by phone and desktop layouts: a single Button-role node labelled
+ * "Search credentials" with a leading search glyph and start-aligned placeholder text.
+ */
+@Composable
+internal fun VaultSearchLauncher(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = ComponentSpacing.touchTargetMin)
+            .testTag("vault.searchOpen")
+            .semantics { role = Role.Button },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            Modifier.padding(horizontal = Spacing.md, vertical = Spacing.smMd),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.smMd),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(
+                stringResource(Res.string.ui_search_credentials),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

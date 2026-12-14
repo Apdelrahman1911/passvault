@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -52,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -223,10 +225,9 @@ private fun CreationFormPanel(
             visible = state.masterPassword.isNotEmpty(),
             enter = fadeIn() + expandVertically(),
         ) {
-            PasswordStrengthMeter(
+            PasswordStrengthBar(
                 strength = state.passwordStrength,
                 feedback = state.strengthFeedback.resolve(),
-                password = state.masterPassword,
             )
         }
         state.errorMessage?.let { error ->
@@ -239,6 +240,12 @@ private fun CreationFormPanel(
             )
         }
         CreationContinueButton(state, onSubmit)
+        AnimatedVisibility(
+            visible = state.masterPassword.isNotEmpty(),
+            enter = fadeIn() + expandVertically(),
+        ) {
+            PasswordRequirements(state.masterPassword)
+        }
     }
 }
 
@@ -318,10 +325,9 @@ private fun CreationContinueButton(
 }
 
 @Composable
-private fun PasswordStrengthMeter(
+private fun PasswordStrengthBar(
     strength: PasswordStrength,
     feedback: String,
-    password: String,
     modifier: Modifier = Modifier,
 ) {
     val (color, progress) = when (strength) {
@@ -333,19 +339,23 @@ private fun PasswordStrengthMeter(
         PasswordStrength.STRONG -> MaterialTheme.colorScheme.primary to 0.9f
         PasswordStrength.VERY_STRONG -> MaterialTheme.colorScheme.primary to 1f
     }
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Text(
             stringResource(Res.string.ui_password_strength),
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         LinearProgressIndicator(
             progress = { progress },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(6.dp),
             color = color,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            strokeCap = StrokeCap.Round,
         )
         Text(feedback, style = MaterialTheme.typography.bodySmall, color = color)
-        PasswordRequirements(password)
     }
 }
 
@@ -387,8 +397,8 @@ private fun RequirementItem(text: String, met: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            modifier = Modifier.size(20.dp),
-            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.size(18.dp),
+            shape = CircleShape,
             color = if (met) {
                 MaterialTheme.colorScheme.primary
             } else {

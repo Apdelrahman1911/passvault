@@ -9,8 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,7 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import com.passvault.core.designsystem.theme.PassVaultTextStyles
 import androidx.compose.ui.unit.dp
 import com.passvault.core.domain.model.Folder
 import com.passvault.core.domain.model.FolderId
@@ -45,35 +46,37 @@ fun FolderSidebar(
     onDeleteFolder: (FolderId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The card hugs its content: All items, any folders, then "New folder" directly beneath them. When the
+    // folder list outgrows the rail it scrolls inside the card instead of stretching an empty gap.
     Surface(
-        modifier = modifier.fillMaxHeight(),
+        modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.extraLarge,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 8.dp),
+            modifier = Modifier.padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             FolderSidebarHeader()
             AllItemsOption(
                 selected = selectedFolderId == null,
                 onClick = { onFolderSelected(null) },
             )
-            FolderDivider()
-            LazyColumn(
-                modifier = Modifier.testTag("vault.folder.row").weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(folders, key = { it.id.value }) { folder ->
-                    FolderItem(
-                        folder = folder,
-                        isSelected = folder.id == selectedFolderId,
-                        onClick = { onFolderSelected(folder.id) },
-                        onDelete = { onDeleteFolder(folder.id) },
-                        modifier = Modifier.testTag("vault.folder.row.${folder.id.value}").fillMaxWidth(),
-                    )
+            if (folders.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier.testTag("vault.folder.row").weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(folders, key = { it.id.value }) { folder ->
+                        FolderItem(
+                            folder = folder,
+                            isSelected = folder.id == selectedFolderId,
+                            onClick = { onFolderSelected(folder.id) },
+                            onDelete = { onDeleteFolder(folder.id) },
+                            modifier = Modifier.testTag("vault.folder.row.${folder.id.value}").fillMaxWidth(),
+                        )
+                    }
                 }
             }
             FolderDivider()
@@ -86,9 +89,9 @@ fun FolderSidebar(
 private fun FolderSidebarHeader() {
     Text(
         text = stringResource(Res.string.ui_folders),
-        style = MaterialTheme.typography.titleSmall,
+        style = PassVaultTextStyles.Eyebrow,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        modifier = Modifier.padding(start = 24.dp, end = 20.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
     )
 }
 
@@ -111,7 +114,10 @@ private fun AllItemsOption(selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun FolderDivider() {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp, horizontal = 20.dp))
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 4.dp, horizontal = 24.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+    )
 }
 
 @Composable

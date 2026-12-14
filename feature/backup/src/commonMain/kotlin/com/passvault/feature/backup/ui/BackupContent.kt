@@ -1,5 +1,6 @@
 package com.passvault.feature.backup.ui
 
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
@@ -147,8 +148,10 @@ private fun BackupScrollableColumn(
                 .scaffoldVerticalScroll(rememberScrollState(), contentPadding)
                 .imePadding()
                 .padding(
-                    horizontal = ComponentSpacing.screenHorizontal,
-                    vertical = ComponentSpacing.screenVertical,
+                    start = ComponentSpacing.screenHorizontal,
+                    end = ComponentSpacing.screenHorizontal,
+                    top = ComponentSpacing.screenVertical,
+                    bottom = dockAwareBottomPadding(),
                 ),
             verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
             content = content,

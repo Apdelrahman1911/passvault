@@ -1,5 +1,6 @@
 package com.passvault.feature.generator.ui
 
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
@@ -46,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.passvault.feature.generator.presentation.GeneratorViewModel
 import com.passvault.core.designsystem.components.EditorialPageHeader
@@ -127,7 +129,7 @@ private fun GeneratorContent(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
                 top = if (showBackButton) ComponentSpacing.screenVertical else 0.dp,
-                bottom = if (showBackButton) ComponentSpacing.screenVertical else 112.dp,
+                bottom = dockAwareBottomPadding(),
             ),
     ) {
         if (showBackButton) GeneratorBackBar(onNavigateBack)
@@ -243,8 +245,9 @@ private fun GeneratorModeSelector(
                 }
             },
             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+            icon = {},
         ) {
-            Text(stringResource(Res.string.ui_password))
+            SegmentLabel(stringResource(Res.string.ui_password))
         }
         SegmentedButton(
             modifier = Modifier.testTag("generator.mode.passphrase"),
@@ -256,16 +259,24 @@ private fun GeneratorModeSelector(
                 }
             },
             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+            icon = {},
         ) {
-            Text(stringResource(Res.string.ui_passphrase))
+            SegmentLabel(stringResource(Res.string.ui_passphrase))
         }
         SegmentedButton(
             selected = aliasMode,
             onClick = { selectAlias(true) },
             shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+            icon = {},
             modifier = Modifier.testTag("generator.mode.username"),
-        ) { Text(stringResource(Res.string.exp_username)) }
+        ) { SegmentLabel(stringResource(Res.string.exp_username)) }
     }
+}
+
+/** Centered segment label; selection is shown by the filled segment rather than a check glyph. */
+@Composable
+private fun SegmentLabel(text: String) {
+    Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
 }
 
 @Composable

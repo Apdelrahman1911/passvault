@@ -2,6 +2,7 @@
 
 package com.passvault.feature.credential.ui
 
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.FilterChip
@@ -135,7 +136,7 @@ private fun CredentialEditContent(
                     .padding(
                         start = ComponentSpacing.screenHorizontal,
                         end = ComponentSpacing.screenHorizontal,
-                        bottom = ComponentSpacing.screenVertical,
+                        bottom = dockAwareBottomPadding(),
                     ),
                 verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
             ) {

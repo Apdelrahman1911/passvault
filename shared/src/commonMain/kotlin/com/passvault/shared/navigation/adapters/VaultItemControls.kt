@@ -1,9 +1,11 @@
 package com.passvault.shared.navigation.adapters
 
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,7 +31,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.passvault.core.designsystem.components.EditorialActionRow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -55,17 +61,22 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
+/**
+ * Asynchronous action button. With an [icon] it renders as a full-width grouped action row (used for secondary
+ * item actions on the detail screen); without one it keeps the compact text-button form used inside dialogs.
+ */
 @Composable
 internal fun ItemAction(
     label: org.jetbrains.compose.resources.StringResource,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     onClick: suspend () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    TextButton(modifier = modifier, enabled = enabled && !busy, onClick = {
+    val click: () -> Unit = {
         if (!busy) {
             busy = true
             failed = false
@@ -76,7 +87,22 @@ internal fun ItemAction(
                 finally { busy = false }
             }
         }
-    }) { Text(stringResource(label)) }
+    }
+    if (icon != null) {
+        EditorialActionRow(icon, stringResource(label), click, modifier, enabled = enabled && !busy) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        }
+        if (failed) {
+            Text(
+                stringResource(Res.string.error_credential_invalid_data),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        return
+    }
+    TextButton(modifier = modifier, enabled = enabled && !busy, onClick = click) { Text(stringResource(label)) }
     if (busy) CircularProgressIndicator(Modifier.padding(4.dp))
     if (failed) Text(stringResource(Res.string.error_credential_invalid_data))
 }
@@ -217,7 +243,7 @@ internal fun ItemDetails(
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp),
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = dockAwareBottomPadding()),
     ) {
         if (failed) {
             Text(stringResource(Res.string.error_vault_load))
@@ -275,11 +301,17 @@ internal fun ConfirmItemAction(
     tag: String? = null,
     buttonLabel: StringResource = title,
     confirmLabel: StringResource = title,
+    icon: ImageVector? = null,
     action: suspend () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
-    TextButton({ confirm = true }, tag?.let { Modifier.testTag(it) } ?: Modifier) {
-        Text(stringResource(buttonLabel))
+    val triggerModifier = tag?.let { Modifier.testTag(it) } ?: Modifier
+    if (icon != null) {
+        EditorialActionRow(icon, stringResource(buttonLabel), { confirm = true }, triggerModifier)
+    } else {
+        TextButton({ confirm = true }, triggerModifier) {
+            Text(stringResource(buttonLabel))
+        }
     }
     if (confirm) {
         AlertDialog(
@@ -301,8 +333,13 @@ internal fun ConfirmItemAction(
 }
 
 @Composable
-internal fun DuplicateAction(access: VaultItemAccess, id: CredentialId, copied: (CredentialId) -> Unit) {
-    ItemAction(Res.string.ui_duplicate) {
+internal fun DuplicateAction(
+    access: VaultItemAccess,
+    id: CredentialId,
+    copied: (CredentialId) -> Unit,
+    icon: ImageVector? = null,
+) {
+    ItemAction(Res.string.ui_duplicate, icon = icon) {
         val duplicate = access.repository.duplicateItem(id)
         duplicate.clearSensitiveValues()
         copied(duplicate.id)
@@ -352,7 +389,7 @@ internal fun TrashControls(access: VaultItemAccess, restored: () -> Unit) {
 @Composable
 internal fun LegacyExpiryAction(access: VaultItemAccess, id: CredentialId, expiresAt: Long?, saved: () -> Unit) {
     var open by remember(id) { mutableStateOf(false) }
-    TextButton({ open = true }) { Text(stringResource(Res.string.item_expiry)) }
+    EditorialActionRow(Icons.Default.Event, stringResource(Res.string.item_expiry), { open = true })
     if (open) {
         var date by remember(expiresAt) { mutableStateOf(expiresAt.dateText()) }
         AlertDialog(

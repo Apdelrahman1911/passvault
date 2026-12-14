@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -153,13 +156,14 @@ private fun ExpandedUnlockLayout(
     passwordFocusRequester: FocusRequester,
     onSubmit: () -> Unit,
 ) {
+    // Hero and form share one height (intrinsic sizing) and the form content sits vertically centred,
+    // so the pair reads as a balanced composition in the middle of the window.
     Row(
-        modifier = Modifier.widthIn(max = 980.dp).fillMaxWidth(),
+        modifier = Modifier.widthIn(max = 980.dp).fillMaxWidth().height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-        verticalAlignment = Alignment.Top,
     ) {
         LockedVaultVisual(
-            modifier = Modifier.weight(0.85f),
+            modifier = Modifier.weight(0.85f).fillMaxHeight(),
             biometricAvailable = state.canUseBiometrics,
         )
         UnlockForm(
@@ -167,7 +171,8 @@ private fun ExpandedUnlockLayout(
             onEvent = onEvent,
             passwordFocusRequester = passwordFocusRequester,
             onSubmit = onSubmit,
-            modifier = Modifier.weight(1.15f),
+            modifier = Modifier.weight(1.15f).fillMaxHeight(),
+            centerContent = true,
         )
     }
 }
@@ -205,7 +210,7 @@ private fun LockedVaultVisual(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compact) 210.dp else 480.dp),
+            .heightIn(min = if (compact) 210.dp else 400.dp),
         shape = com.passvault.core.designsystem.theme.VaultShapes.Dialog,
         color = MaterialTheme.colorScheme.inverseSurface,
         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -261,10 +266,17 @@ private fun UnlockForm(
     passwordFocusRequester: FocusRequester,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
+    centerContent: Boolean = false,
 ) {
     EditorialPanel(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.lg),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            if (centerContent) Spacing.xl else Spacing.lg,
+        ),
+        verticalArrangement = Arrangement.spacedBy(
+            Spacing.smMd,
+            if (centerContent) Alignment.CenterVertically else Alignment.Top,
+        ),
     ) {
         if (state.failedAttempts > 0 && state.errorMessage == null) {
             FailedAttemptsWarning(attempts = state.failedAttempts)

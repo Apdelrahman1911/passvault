@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -55,49 +58,52 @@ fun WelcomeScreen(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val expanded = maxWidth >= Breakpoints.expandedMin
-            val horizontalScreenPadding = if (expanded) {
-                ComponentSpacing.screenHorizontal
-            } else {
-                Spacing.smMd
-            }
+            val horizontalScreenPadding = if (expanded) ComponentSpacing.screenHorizontal else Spacing.smMd
             val scrollState = rememberScrollState()
+            val viewportHeight = maxHeight
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = horizontalScreenPadding),
-                contentAlignment = Alignment.TopCenter,
+                    .verticalScroll(scrollState),
             ) {
-                if (expanded) {
-                    Row(
-                        modifier = Modifier
-                            .widthIn(max = ComponentSpacing.contentMaxWidth)
-                            .fillMaxWidth()
-                            .heightIn(min = 680.dp)
-                            .padding(vertical = Spacing.lg),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                    ) {
-                        WelcomeHero(Modifier.weight(1.12f))
-                        WelcomeDetails(
-                            onEvent = onEvent,
-                            modifier = Modifier.weight(0.88f),
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 640.dp)
-                            .fillMaxWidth()
-                            .padding(vertical = Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.smMd),
-                    ) {
-                        WelcomeHero(compact = true)
-                        WelcomeDetails(
-                            onEvent = onEvent,
-                            compact = true,
-                        )
+                // Minimum height equals the viewport so short layouts sit optically centred instead of
+                // pinning to the top with an empty lower half; taller content still scrolls normally.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = viewportHeight)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = horizontalScreenPadding),
+                    contentAlignment = if (expanded) Alignment.Center else Alignment.TopCenter,
+                ) {
+                    if (expanded) {
+                        // Equal-height hero and details cards via intrinsic sizing.
+                        Row(
+                            modifier = Modifier
+                                .widthIn(max = ComponentSpacing.contentMaxWidth)
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                                .padding(vertical = Spacing.lg),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                        ) {
+                            WelcomeHero(Modifier.weight(1.12f).fillMaxHeight())
+                            WelcomeDetails(
+                                onEvent = onEvent,
+                                modifier = Modifier.weight(0.88f).fillMaxHeight(),
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 640.dp)
+                                .fillMaxWidth()
+                                .padding(vertical = Spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.smMd),
+                        ) {
+                            WelcomeHero(compact = true)
+                            WelcomeDetails(onEvent = onEvent, compact = true)
+                        }
                     }
                 }
             }
@@ -179,7 +185,11 @@ private fun WelcomeDetailsContent(
         modifier = modifier.fillMaxWidth(),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            if (compact) Spacing.md else Spacing.lg,
+            if (compact) Spacing.md else Spacing.xl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(
+            if (compact) Spacing.sm else Spacing.md,
+            if (compact) Alignment.Top else Alignment.CenterVertically,
         ),
     ) {
         FeatureItem(

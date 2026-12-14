@@ -6,6 +6,9 @@ import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -191,20 +194,48 @@ private fun HealthIndicator(
     score: PasswordScore,
     modifier: Modifier = Modifier,
 ) {
+    PasswordHealthPill(score = score, modifier = modifier)
+}
+
+/**
+ * Compact strength pill shared by phone cards and desktop rows. A leading status dot plus the text label keeps
+ * the state readable without relying on color, and an unscored password renders as a quiet outlined pill
+ * instead of a heavy filled block.
+ */
+@Composable
+internal fun PasswordHealthPill(
+    score: PasswordScore,
+    modifier: Modifier = Modifier,
+) {
     val label = stringResource(healthLabel(score))
     val (containerColor, contentColor) = healthColors(score)
-
+    val unknown = score == PasswordScore.UNKNOWN
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
+        shape = CircleShape,
+        color = if (unknown) Color.Transparent else containerColor,
         contentColor = contentColor,
+        border = if (unknown) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelSmall,
-        )
+        Row(
+            modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .background(
+                        if (unknown) MaterialTheme.colorScheme.outline else contentColor,
+                        CircleShape,
+                    ),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+            )
+        }
     }
 }
 

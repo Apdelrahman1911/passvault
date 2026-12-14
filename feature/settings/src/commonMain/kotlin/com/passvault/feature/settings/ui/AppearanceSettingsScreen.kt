@@ -1,5 +1,6 @@
 package com.passvault.feature.settings.ui
 
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
@@ -103,9 +104,11 @@ private fun AppearanceContent(
             .fillMaxWidth()
             .scaffoldVerticalScroll(rememberScrollState(), paddingValues)
             .padding(
-                horizontal = ComponentSpacing.screenHorizontal,
-                vertical = ComponentSpacing.screenVertical,
-        ),
+                start = ComponentSpacing.screenHorizontal,
+                end = ComponentSpacing.screenHorizontal,
+                top = ComponentSpacing.screenVertical,
+                bottom = dockAwareBottomPadding(),
+            ),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
     ) {
         SettingsScrollableTopBar(

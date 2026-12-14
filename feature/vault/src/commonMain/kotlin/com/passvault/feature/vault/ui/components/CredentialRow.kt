@@ -163,18 +163,5 @@ private fun HealthBadge(
     score: PasswordScore,
     modifier: Modifier = Modifier,
 ) {
-    val text = stringResource(healthLabel(score))
-    val (containerColor, contentColor) = healthColors(score)
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
-        contentColor = contentColor,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-    }
+    PasswordHealthPill(score = score, modifier = modifier)
 }

@@ -1,5 +1,6 @@
 package com.passvault.feature.vault.ui
 
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,7 +119,6 @@ fun TwoFactorCodesScreen(
         TwoFactorCodesContent(
             state = state,
             onEvent = onEvent,
-            showBackButton = showBackButton,
             paddingValues = paddingValues,
         )
     }
@@ -128,7 +128,6 @@ fun TwoFactorCodesScreen(
 private fun TwoFactorCodesContent(
     state: TwoFactorCodesViewModel.TwoFactorCodesState,
     onEvent: (TwoFactorCodesViewModel.TwoFactorCodesEvent) -> Unit,
-    showBackButton: Boolean,
     paddingValues: PaddingValues,
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -140,7 +139,7 @@ private fun TwoFactorCodesContent(
                 start = ComponentSpacing.screenHorizontal,
                 top = paddingValues.calculateTopPadding(),
                 end = ComponentSpacing.screenHorizontal,
-                bottom = twoFactorCodesBottomPadding(showBackButton),
+                bottom = dockAwareBottomPadding(),
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
@@ -164,9 +163,6 @@ private fun TwoFactorCodesContent(
         }
     }
 }
-
-private fun twoFactorCodesBottomPadding(showBackButton: Boolean) =
-    if (showBackButton) ComponentSpacing.screenVertical else 112.dp
 
 @Composable
 private fun TwoFactorCodesHeader(
