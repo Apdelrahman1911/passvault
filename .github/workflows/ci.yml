@@ -463,7 +463,9 @@ jobs:
 
       - name: Verify iOS Development and Store identities
         shell: bash
-        run: ./scripts/validate-ios-build-identities.sh
+        run: |
+          ./scripts/validate-ios-build-identities.sh
+          python3 -I scripts/apple-linux/verify-ios-extensions.py
 
       - name: Prepare Linux Apple toolchains
         uses: ./.github/actions/apple-linux-setup
