@@ -33,6 +33,25 @@ class LiveCatalogSessionDesktopTest {
         Unit
     }
 
+    @Test
+    fun rotatesAllMatchingCatalogSlotsAndPreservesDistinctPasswordSlots() = runBlocking {
+        val home = Files.createTempDirectory("passvault-cross-slot-rotation-")
+        val previousHome = System.getProperty("user.home")
+        System.setProperty("user.home", home.toString())
+        val slots = slots()
+        try {
+            val report = slots.verifyCrossSlotCompromiseRotation()
+            assertTrue(report.rotatedSlotIds.size == 2)
+            assertTrue(report.separatePasswordSlotIds.size == 1)
+        } finally {
+            val closed = slots.close()
+            System.setProperty("user.home", previousHome)
+            home.toFile().deleteRecursively()
+            closed.getOrThrow()
+        }
+        Unit
+    }
+
     private fun CoroutineScope.slots(): VaultSlotManager {
         val crypto = DesktopCryptoEngine()
         return VaultSlotManager(
