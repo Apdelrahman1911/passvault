@@ -204,7 +204,7 @@ private fun CredentialFormPanel(
 ) {
     EditorialPanel(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(Spacing.md),
+        contentPadding = PaddingValues(Spacing.lg),
     ) {
         CredentialTitleAndFolder(state, onEvent)
         TagSelector(state, onEvent)
