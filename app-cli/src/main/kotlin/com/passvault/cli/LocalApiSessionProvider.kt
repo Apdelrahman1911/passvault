@@ -11,8 +11,10 @@ import com.passvault.core.devtools.localapi.BrokerOperationKind
 import com.passvault.core.devtools.mcp.Grant
 import com.passvault.core.devtools.mcp.McpPolicy
 import com.passvault.core.devtools.mcp.McpService
+import com.passvault.core.devtools.ssh.AgentTransport
 import com.passvault.core.devtools.ssh.BrokeredSshAgent
 import com.passvault.core.devtools.ssh.BrokeredSshIdentity
+import com.passvault.core.devtools.ssh.DefaultWindowsAgentPipeProvider
 import com.passvault.core.devtools.ssh.UnixAgentSocket
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -89,7 +91,7 @@ class LocalApiSessionProvider internal constructor(private val setting: (String)
             } finally {
                 bytes.fill(0)
             }
-            BrokerSession(http, base, id("BROKER"), id("CLIENT"), id("VAULT"), key).apply { enroll() }
+            BrokerSession(BrokerRpcClient(http, base, id("BROKER"), id("CLIENT"), id("VAULT"), key).apply { enroll() })
         }
     }
 }
@@ -109,14 +111,14 @@ private inline fun <T> brokerCall(block: () -> T): T = try {
 internal class BrokerUnavailable : Exception(BROKER_HELP)
 private class BrokerDenied : IllegalStateException("Broker denied access.")
 
-private class BrokerSession(
+private class BrokerRpcClient(
     private val http: HttpClient,
     private val base: URI,
     private val broker: String,
-    private val client: String,
-    private val scope: String,
+    val client: String,
+    val scope: String,
     private val key: PrivateKey,
-) : CliSession, AutoCloseable {
+) : AutoCloseable {
     private var token: String? = null
 
     fun enroll() {
@@ -157,7 +159,7 @@ private class BrokerSession(
         return builder.method(method, HttpRequest.BodyPublishers.ofByteArray(body)).build()
     }
 
-    private fun post(path: String, data: JsonObject): Pair<Int, JsonObject> = brokerCall {
+    fun post(path: String, data: JsonObject): Pair<Int, JsonObject> = brokerCall {
         val req = request(path, data.toString().toByteArray(), "POST")
         val response = http.send(req, HttpResponse.BodyHandlers.ofInputStream())
         response.body().use { stream ->
@@ -174,141 +176,15 @@ private class BrokerSession(
         }
     }
 
-    override fun close() {
-        if (token == null) return
-        try {
-            brokerCall {
-                val req = request("/v1/session", byteArrayOf(), "DELETE")
-                http.send(req, HttpResponse.BodyHandlers.discarding())
-            }
-        } finally {
-            token = null
-        }
+    fun capabilities() = post("/v1/ops/capabilities", buildJsonObject { put("vaultId", scope) }).second
+
+    fun requireCapability(kind: BrokerOperationKind): JsonObject {
+        val caps = capabilities()
+        if (caps.getValue("operations").jsonArray.none { it == JsonPrimitive(kind.route) }) throw BrokerDenied()
+        return caps
     }
 
-    override fun list(vault: String?, type: String?): List<String> = brokerCall {
-        if ((vault != null && vault != scope) || type != null) throw BrokerDenied()
-        post("/v1/metadata", buildJsonObject { put("vaultId", scope) }).second.getValue("items").jsonArray
-            .also { require(it.size <= 20) }.map { item ->
-                item.jsonPrimitive.content.also { require(item.jsonPrimitive.isString && identifier.matches(it)) }
-            }
-    }
-
-    override fun canRead(ref: FieldRef): Boolean {
-        if (ref.vault != scope || !identifier.matches(ref.field) || !identifier.matches(ref.item)) return false
-        return capabilities().getValue("fields").jsonArray.any {
-            val binding = it.jsonObject
-            binding.string("item") == ref.item && binding.string("field") == ref.field
-        }
-    }
-
-    override fun resolve(ref: FieldRef): CharArray {
-        if (ref.vault != scope) throw BrokerDenied()
-        return operation(BrokerOperationKind.FIELD, buildJsonObject {
-            put("item", ref.item)
-            put("field", ref.field)
-        }).string("value").toCharArray()
-    }
-
-    override fun totp(vault: String, item: String): CharArray {
-        if (vault != scope) throw BrokerDenied()
-        return operation(BrokerOperationKind.TOTP, buildJsonObject { put("item", item) }).string("value").toCharArray()
-    }
-
-    override fun search(query: String): List<String> =
-        items(operation(BrokerOperationKind.SEARCH, buildJsonObject { put("query", query) }))
-
-    override fun expirationCheck(): List<String> =
-        items(operation(BrokerOperationKind.EXPIRATIONS, buildJsonObject {}))
-
-    private fun items(response: JsonObject): List<String> =
-        response.getValue("items").jsonArray.map { it.jsonPrimitive.content }
-
-    override fun approve(command: List<String>, references: Map<String, FieldRef>) = false
-
-    override fun resolveInvocation(command: List<String>, references: Map<String, FieldRef>, rawOutput: Boolean):
-        Map<String, CharArray> {
-        val response = operation(BrokerOperationKind.ENV_RESOLVE, buildJsonObject {
-            put("command", JsonArray(command.map(::JsonPrimitive)))
-            put("references", buildJsonObject {
-                references.forEach { (key, ref) -> put(key, "pv://${ref.vault}/${ref.item}/${ref.field}") }
-            })
-            put("rawOutput", rawOutput)
-        })
-        check(response.keys == references.keys)
-        return response.keys.associateWith { response.string(it).toCharArray() }
-    }
-
-    override fun ssh(socket: Path): UnixAgentSocket {
-        requireCapability(BrokerOperationKind.SSH_LIST)
-        val agent = BrokeredSshAgent(
-            identities = {
-                operation(BrokerOperationKind.SSH_LIST, buildJsonObject {}).getValue("keys").jsonArray.map {
-                    val key = it.jsonObject
-                    BrokeredSshIdentity(Base64.getDecoder().decode(key.string("key")), key.string("comment"))
-                }
-            },
-            sign = { key, challenge ->
-                val result = operation(BrokerOperationKind.SSH_SIGN, buildJsonObject {
-                    put("key", Base64.getEncoder().encodeToString(key))
-                    put("challenge", Base64.getEncoder().encodeToString(challenge))
-                })
-                Base64.getDecoder().decode(result.string("signature"))
-            },
-        )
-        return UnixAgentSocket(socket, agent::connection)
-    }
-
-    override val git get() = GitCredentialHelper(object : GitBindings {
-        override fun get(destination: GitDestination, username: String?): GitCredential {
-            val result = gitOperation("get", destination, username)
-            return GitCredential(result.string("username"), result.string("password"))
-        }
-
-        override fun store(destination: GitDestination, credential: GitCredential) {
-            gitOperation("store", destination, credential.username, credential.password)
-        }
-
-        override fun erase(destination: GitDestination, username: String?) {
-            gitOperation("erase", destination, username)
-        }
-    })
-
-    private fun gitOperation(action: String, destination: GitDestination, username: String?, password: String? = null):
-        JsonObject = operation(BrokerOperationKind.GIT, buildJsonObject {
-        put("action", action)
-        put("host", destination.host)
-        put("path", destination.path?.let(::JsonPrimitive) ?: JsonNull)
-        put("username", username?.let(::JsonPrimitive) ?: JsonNull)
-        password?.let { put("password", it) }
-    })
-
-    override val mcp: McpService
-        get() {
-            val grants = requireCapability(BrokerOperationKind.MCP_CALL).getValue("mcp").jsonArray.map {
-                val binding = it.jsonObject
-                Grant(client, scope, binding.string("item"), binding.string("tool"))
-            }.toSet()
-            if (grants.isEmpty()) throw BrokerDenied()
-            return McpService(McpPolicy(true, grants), client, { true }, { grant ->
-                runCatching {
-                    operation(BrokerOperationKind.MCP_CALL, buildJsonObject {
-                        put("item", grant.item)
-                        put("tool", grant.operation)
-                    })
-                }.isSuccess
-            }, AuditTrail())
-        }
-
-    private fun capabilities() = post("/v1/ops/capabilities", buildJsonObject { put("vaultId", scope) }).second
-
-    private fun requireCapability(kind: BrokerOperationKind): JsonObject {
-        val capabilities = capabilities()
-        if (capabilities.getValue("operations").jsonArray.none { it == JsonPrimitive(kind.route) }) throw BrokerDenied()
-        return capabilities
-    }
-
-    private fun operation(kind: BrokerOperationKind, arguments: JsonObject): JsonObject = brokerCall {
+    fun operation(kind: BrokerOperationKind, arguments: JsonObject): JsonObject = brokerCall {
         val (submitted, response) = post(kind.path, buildJsonObject {
             put("vaultId", scope)
             put("operationId", UUID.randomUUID().toString())
@@ -330,7 +206,155 @@ private class BrokerSession(
         }
         throw BrokerDenied()
     }
+
+    override fun close() {
+        if (token == null) return
+        try {
+            brokerCall {
+                val req = request("/v1/session", byteArrayOf(), "DELETE")
+                http.send(req, HttpResponse.BodyHandlers.discarding())
+            }
+        } finally {
+            token = null
+        }
+    }
 }
+
+private class BrokerSession(private val rpc: BrokerRpcClient) : CliSession, AutoCloseable by rpc {
+    private val scope get() = rpc.scope
+    private val client get() = rpc.client
+
+    override fun list(vault: String?, type: String?): List<String> = brokerCall {
+        if ((vault != null && vault != scope) || type != null) throw BrokerDenied()
+        rpc.post("/v1/metadata", buildJsonObject { put("vaultId", scope) }).second.getValue("items").jsonArray
+            .also { require(it.size <= 20) }.map { item ->
+                item.jsonPrimitive.content.also { require(item.jsonPrimitive.isString && identifier.matches(it)) }
+            }
+    }
+
+    override fun canRead(ref: FieldRef): Boolean {
+        if (ref.vault != scope || !identifier.matches(ref.field) || !identifier.matches(ref.item)) return false
+        return rpc.capabilities().getValue("fields").jsonArray.any {
+            val binding = it.jsonObject
+            binding.string("item") == ref.item && binding.string("field") == ref.field
+        }
+    }
+
+    override fun resolve(ref: FieldRef): CharArray {
+        if (ref.vault != scope) throw BrokerDenied()
+        return rpc.operation(BrokerOperationKind.FIELD, buildJsonObject {
+            put("item", ref.item)
+            put("field", ref.field)
+        }).string("value").toCharArray()
+    }
+
+    override fun totp(vault: String, item: String): CharArray {
+        if (vault != scope) throw BrokerDenied()
+        return rpc.operation(BrokerOperationKind.TOTP, buildJsonObject { put("item", item) })
+            .string("value").toCharArray()
+    }
+
+    override fun search(query: String): List<String> =
+        rpc.operation(BrokerOperationKind.SEARCH, buildJsonObject { put("query", query) }).responseItems()
+
+    override fun expirationCheck(): List<String> =
+        rpc.operation(BrokerOperationKind.EXPIRATIONS, buildJsonObject {}).responseItems()
+
+    override fun approve(command: List<String>, references: Map<String, FieldRef>) = false
+
+    override fun resolveInvocation(command: List<String>, references: Map<String, FieldRef>, rawOutput: Boolean):
+        Map<String, CharArray> {
+        val response = rpc.operation(BrokerOperationKind.ENV_RESOLVE, buildJsonObject {
+            put("command", JsonArray(command.map(::JsonPrimitive)))
+            put("references", buildJsonObject {
+                references.forEach { (key, ref) -> put(key, "pv://${ref.vault}/${ref.item}/${ref.field}") }
+            })
+            put("rawOutput", rawOutput)
+        })
+        check(response.keys == references.keys)
+        return response.keys.associateWith { response.string(it).toCharArray() }
+    }
+
+    override fun ssh(socket: Path): UnixAgentSocket {
+        rpc.requireCapability(BrokerOperationKind.SSH_LIST)
+        return UnixAgentSocket(socket, createBrokeredSshAgent(rpc::operation)::connection)
+    }
+
+    override fun sshPipe(pipeName: String): AgentTransport {
+        rpc.requireCapability(BrokerOperationKind.SSH_LIST)
+        return DefaultWindowsAgentPipeProvider.openPrivatePipe(
+            pipeName,
+            createBrokeredSshAgent(rpc::operation)::connection,
+        )
+    }
+
+    override val git get() = GitCredentialHelper(object : GitBindings {
+        override fun get(destination: GitDestination, username: String?): GitCredential {
+            val result = invokeGitOperation(rpc::operation, "get", destination, username)
+            return GitCredential(result.string("username"), result.string("password"))
+        }
+
+        override fun store(destination: GitDestination, credential: GitCredential) {
+            invokeGitOperation(rpc::operation, "store", destination, credential.username, credential.password)
+        }
+
+        override fun erase(destination: GitDestination, username: String?) {
+            invokeGitOperation(rpc::operation, "erase", destination, username)
+        }
+    })
+
+    override val mcp: McpService
+        get() {
+            val grants = rpc.requireCapability(BrokerOperationKind.MCP_CALL).getValue("mcp").jsonArray.map {
+                val binding = it.jsonObject
+                Grant(client, scope, binding.string("item"), binding.string("tool"))
+            }.toSet()
+            if (grants.isEmpty()) throw BrokerDenied()
+            return McpService(McpPolicy(true, grants), client, { true }, { grant ->
+                runCatching {
+                    rpc.operation(BrokerOperationKind.MCP_CALL, buildJsonObject {
+                        put("item", grant.item)
+                        put("tool", grant.operation)
+                    })
+                }.isSuccess
+            }, AuditTrail())
+        }
+}
+
+private fun createBrokeredSshAgent(
+    invoke: (BrokerOperationKind, JsonObject) -> JsonObject,
+): BrokeredSshAgent = BrokeredSshAgent(
+    identities = {
+        invoke(BrokerOperationKind.SSH_LIST, buildJsonObject {}).getValue("keys").jsonArray.map {
+            val key = it.jsonObject
+            BrokeredSshIdentity(Base64.getDecoder().decode(key.string("key")), key.string("comment"))
+        }
+    },
+    sign = { key, challenge ->
+        val result = invoke(BrokerOperationKind.SSH_SIGN, buildJsonObject {
+            put("key", Base64.getEncoder().encodeToString(key))
+            put("challenge", Base64.getEncoder().encodeToString(challenge))
+        })
+        Base64.getDecoder().decode(result.string("signature"))
+    },
+)
+
+private fun invokeGitOperation(
+    invoke: (BrokerOperationKind, JsonObject) -> JsonObject,
+    action: String,
+    destination: GitDestination,
+    username: String?,
+    password: String? = null,
+): JsonObject = invoke(BrokerOperationKind.GIT, buildJsonObject {
+    put("action", action)
+    put("host", destination.host)
+    put("path", destination.path?.let(::JsonPrimitive) ?: JsonNull)
+    put("username", username?.let(::JsonPrimitive) ?: JsonNull)
+    password?.let { put("password", it) }
+})
+
+private fun JsonObject.responseItems(): List<String> =
+    getValue("items").jsonArray.map { it.jsonPrimitive.content }
 
 private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.let {
     require(it.isString)

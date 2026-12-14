@@ -36,5 +36,11 @@ kotlin {
                 implementation(libs.kotlin.test)
             }
         }
+
+        val desktopMain = getByName("desktopMain") {
+            dependencies {
+                implementation(libs.jna)
+            }
+        }
     }
 }

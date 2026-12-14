@@ -78,7 +78,8 @@ class LocalApiSessionProviderTest {
         val password = UUID.randomUUID().toString()
         val value = "synthetic-private-field"
         try {
-            val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+            val ext = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) ".exe" else ""
+            val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool$ext").toString()
             val process = ProcessBuilder(
                 keytool, "-genkeypair", "-alias", "broker", "-keyalg", "EC", "-dname", "CN=broker",
                 "-ext", "SAN=IP:127.0.0.1", "-storetype", "PKCS12", "-keystore", storePath.toString(),
@@ -131,7 +132,8 @@ class LocalApiSessionProviderTest {
         val items = buildJsonObject { put("items", JsonArray(listOf(JsonPrimitive("item")))) }
         enroll(BrokerOperationKind.SEARCH, buildJsonObject {}, items)
         enroll(BrokerOperationKind.EXPIRATIONS, buildJsonObject {}, items)
-        val executable = Path.of(System.getProperty("java.home"), "bin", "java").toRealPath().toString()
+        val javaBin = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "java.exe" else "java"
+        val executable = Path.of(System.getProperty("java.home"), "bin", javaBin).toRealPath().toString()
         val probe = EnvironmentProbe::class.java
         val classes = Path.of(probe.protectionDomain.codeSource.location.toURI()).toString()
         val command = listOf(executable, "-cp", classes, probe.name)

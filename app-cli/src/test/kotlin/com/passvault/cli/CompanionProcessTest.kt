@@ -25,7 +25,8 @@ private const val CLI_MAIN = "com.passvault.cli.PassVaultCliMain"
 private const val FIXTURE_VALUE = "synthetic-qualification-value"
 
 class CompanionProcessTest {
-    private val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+    private val exeExt = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) ".exe" else ""
+    private val java = Path.of(System.getProperty("java.home"), "bin", "java$exeExt").toString()
     private val classpath: String get() = requireNotNull(System.getProperty("passvault.test.classpath"))
 
     @Test
@@ -71,7 +72,7 @@ class CompanionProcessTest {
     private fun tls(dir: Path, cert: Path): SSLContext {
         val storeFile = dir.resolve("tls.p12")
         val password = UUID.randomUUID().toString()
-        val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+        val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool$exeExt").toString()
         assertEquals(0, run(ProcessBuilder(keytool,
             "-genkeypair", "-alias", "broker", "-keyalg", "EC", "-dname", "CN=broker",
             "-ext", "SAN=IP:127.0.0.1", "-storetype", "PKCS12", "-keystore", storeFile.toString(),
