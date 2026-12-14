@@ -1,9 +1,15 @@
 package com.passvault.feature.settings.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,8 +17,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.EditorialActionRow
+import com.passvault.core.designsystem.components.EditorialBadge
+import com.passvault.core.designsystem.components.EditorialChoice
+import com.passvault.core.designsystem.components.EditorialIconTile
+import com.passvault.core.designsystem.components.EditorialPanel
+import com.passvault.core.designsystem.components.EditorialSectionLabel
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -55,17 +68,57 @@ fun SyncAndDevicesScreen(
     state: SyncDeviceState,
     actions: SyncDeviceActions?,
     onOpenEncryptedSharing: (() -> Unit)? = null,
+    providerControls: (@Composable () -> Unit)? = null,
+    shareControls: (@Composable () -> Unit)? = null,
 ) {
-    var selected by remember(state.provider) { mutableStateOf(state.provider) }
-    Choice(selected, SyncProvider.entries, { it.title() }) { selected = it }
-    val available = selected in state.supported
-    Text(stringResource(if (available) Res.string.exp_available else Res.string.exp_unavailable))
-    Action(Res.string.exp_confirm, available && actions != null && selected != state.provider) {
-        actions?.select(selected)
+    EditorialSectionLabel(stringResource(Res.string.sync_provider_title))
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        if (providerControls == null) ProviderControls(state, actions) else providerControls()
     }
+    EditorialSectionLabel(stringResource(Res.string.exp_devices))
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        if (state.devices.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                EditorialIconTile(Icons.Default.Devices)
+                Text(stringResource(Res.string.exp_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        DeviceActions(state, actions)
+    }
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            EditorialIconTile(Icons.Default.Lock)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(Res.string.exp_envelope), style = MaterialTheme.typography.titleSmall)
+                EditorialBadge(
+                    stringResource(if (state.envelopeSealed) Res.string.exp_sealed else Res.string.exp_idle),
+                    state.envelopeSealed,
+                )
+            }
+        }
+        onOpenEncryptedSharing?.let {
+            EditorialActionRow(Icons.Default.Lock, stringResource(Res.string.settings_encrypted_sharing), it)
+        }
+        shareControls?.invoke()
+    }
+}
+
+@Composable
+private fun ProviderControls(state: SyncDeviceState, actions: SyncDeviceActions?) {
+    var selected by remember(state.provider) { mutableStateOf(state.provider) }
+    EditorialChoice(selected, SyncProvider.entries, { it.title() }) { selected = it }
+    val available = selected in state.supported
+    EditorialBadge(stringResource(if (available) Res.string.exp_available else Res.string.exp_unavailable), available)
+    Button(
+        onClick = { actions?.select(selected) },
+        enabled = available && actions != null && selected != state.provider,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(stringResource(Res.string.exp_confirm)) }
+}
+
+@Composable
+private fun DeviceActions(state: SyncDeviceState, actions: SyncDeviceActions?) {
     if (state.provider == SyncProvider.Lan) Action(Res.string.exp_pair, actions != null) { actions?.pair() }
-    Text(stringResource(Res.string.exp_devices), style = MaterialTheme.typography.titleMedium)
-    if (state.devices.isEmpty()) Text(stringResource(Res.string.exp_empty))
     state.devices.forEach { device -> DeviceCard(device, actions) }
     state.conflictId?.let { id ->
         Text(stringResource(Res.string.exp_conflict))
@@ -73,21 +126,20 @@ fun SyncAndDevicesScreen(
             Action(choice.title, actions != null) { actions?.resolve(id, choice) }
         }
     }
-    Text(stringResource(Res.string.exp_envelope))
-    Text(stringResource(if (state.envelopeSealed) Res.string.exp_sealed else Res.string.exp_idle))
-    onOpenEncryptedSharing?.let { Action(Res.string.settings_encrypted_sharing, click = it) }
 }
 
 @Composable
 private fun DeviceCard(device: SyncDevice, actions: SyncDeviceActions?) {
     var confirming by remember(device.id) { mutableStateOf(false) }
-    Card {
-        Column(Modifier.padding(16.dp)) {
-            Text(device.name + " · " + device.platform)
-            Text(stringResource(Res.string.exp_last_sync, device.lastSync))
-            Text(stringResource(Res.string.exp_fingerprint, device.fingerprint))
-            Action(Res.string.exp_revoke, actions != null) { confirming = true }
-        }
+    EditorialPanel(
+        Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(12.dp),
+    ) {
+        Text(device.name + " · " + device.platform, style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(Res.string.exp_last_sync, device.lastSync))
+        Text(stringResource(Res.string.exp_fingerprint, device.fingerprint))
+        Action(Res.string.exp_revoke, actions != null) { confirming = true }
     }
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },

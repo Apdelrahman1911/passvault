@@ -1,5 +1,8 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,9 +32,9 @@ import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun BulkControls(changed: () -> Unit) {
+internal fun BulkControls(showTrash: Boolean, changed: suspend () -> Unit) {
     val current = LocalExpansionSession.current ?: return
-    key(current) {
+    key(current, showTrash) {
         val items = koinInject<VaultItemRepository>()
         val folders = koinInject<FolderRepository>()
         val tags = koinInject<TagRepository>()
@@ -51,8 +54,10 @@ internal fun BulkControls(changed: () -> Unit) {
             titles = rows.associate { it.id.value to it.title }
             trash = deleted
         }
-        ItemAction(Res.string.ui_all_items) { load(false) }
-        ItemAction(Res.string.item_trash) { load(true) }
+        ItemAction(Res.string.ui_all_items, icon = Icons.AutoMirrored.Filled.List) { load(false) }
+        if (showTrash) {
+            ItemAction(Res.string.trash_bulk_select, icon = Icons.Default.CheckCircle) { load(true) }
+        }
         selection?.let { snapshot -> key(snapshot) {
             val coordinator = koinInject<BulkOperationsCoordinator> { parametersOf(snapshot) }
             var ids by remember { mutableStateOf(emptySet<String>()) }
@@ -68,7 +73,7 @@ internal fun BulkControls(changed: () -> Unit) {
                 changed()
             }
             if (ids.isNotEmpty()) {
-                if (trash) ItemAction(Res.string.item_restore) { apply(BulkOperation.Restore) }
+                if (trash) ItemAction(Res.string.trash_bulk_restore) { apply(BulkOperation.Restore) }
                 else {
                     BulkEditActions(destinations, labels, ::apply)
                 }

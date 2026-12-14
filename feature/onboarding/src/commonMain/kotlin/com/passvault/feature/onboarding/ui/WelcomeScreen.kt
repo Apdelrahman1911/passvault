@@ -1,5 +1,7 @@
 package com.passvault.feature.onboarding.ui
 
+import com.passvault.core.designsystem.theme.onEditorialSurface
+import com.passvault.core.designsystem.theme.editorialSurface
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,8 +122,8 @@ private fun WelcomeHero(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (compact) 300.dp else 380.dp),
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        color = MaterialTheme.colorScheme.editorialSurface,
+        contentColor = MaterialTheme.colorScheme.onEditorialSurface,
         shape = MaterialTheme.shapes.extraLarge,
     ) {
         Column(
@@ -131,8 +133,8 @@ private fun WelcomeHero(
             Surface(
                 modifier = Modifier.size(58.dp),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.inverseOnSurface,
-                contentColor = MaterialTheme.colorScheme.inverseSurface,
+                color = MaterialTheme.colorScheme.onEditorialSurface,
+                contentColor = MaterialTheme.colorScheme.editorialSurface,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -147,7 +149,7 @@ private fun WelcomeHero(
                 Text(
                     text = stringResource(Res.string.ui_passvault),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.68f),
+                    color = MaterialTheme.colorScheme.onEditorialSurface.copy(alpha = 0.68f),
                 )
                 Text(
                     text = stringResource(Res.string.ui_welcome_to_passvault),
@@ -159,7 +161,7 @@ private fun WelcomeHero(
                         Res.string.ui_a_calm_local_first_password_manager_for_credentials_no,
                     ),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.76f),
+                    color = MaterialTheme.colorScheme.onEditorialSurface.copy(alpha = 0.76f),
                 )
             }
         }

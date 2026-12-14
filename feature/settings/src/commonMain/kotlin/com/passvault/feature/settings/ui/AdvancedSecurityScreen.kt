@@ -1,7 +1,11 @@
 package com.passvault.feature.settings.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,6 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import com.passvault.core.designsystem.components.EditorialChoice
+import com.passvault.core.designsystem.components.EditorialPanel
+import com.passvault.core.designsystem.components.EditorialSectionLabel
+import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -82,38 +90,63 @@ fun AdvancedSecurityScreen(
     onOpenAuditLog: (() -> Unit)? = null,
     onOpenScheduledBackups: (() -> Unit)? = null,
 ) {
-    SettingsToggleRow(
-        label = stringResource(Res.string.exp_breach),
-        checked = state.breachMonitoring,
-        role = Role.Switch,
-        enabled = onEvent != null,
-        modifier = Modifier.testTag("security.breachMonitoring"),
-    ) { onEvent?.invoke(SecurityCommand.Monitor(it)) }
-    Text(stringResource(Res.string.exp_privacy))
-    Action(Res.string.exp_offline, onEvent != null) { onEvent?.invoke(SecurityCommand.OfflineBundle) }
-    Text(stringResource(Res.string.exp_kdf), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(Res.string.exp_downgrade), color = MaterialTheme.colorScheme.error)
-    if (kdfControls != null) kdfControls() else {
-        ProfileSelector(state.profile, onEvent)
-        Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
-        state.benchmarkMillis?.let { Text(it.toString() + " ms") }
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        SettingsToggleRow(
+            label = stringResource(Res.string.exp_breach),
+            checked = state.breachMonitoring,
+            role = Role.Switch,
+            enabled = onEvent != null,
+            modifier = Modifier.testTag("security.breachMonitoring"),
+        ) { onEvent?.invoke(SecurityCommand.Monitor(it)) }
+        Text(
+            stringResource(Res.string.exp_privacy),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { onEvent?.invoke(SecurityCommand.OfflineBundle) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = onEvent != null,
+        ) { Text(stringResource(Res.string.exp_offline)) }
     }
-    RecoveryControls(state, onEvent)
-    onOpenRecoveryKit?.let { Action(Res.string.settings_recovery_kit, click = it) }
-    onOpenEmergencyAccess?.let { Action(Res.string.settings_emergency_access, click = it) }
-    AuditViewer(state)
-    onOpenAuditLog?.let { Action(Res.string.settings_open_audit_log, click = it) }
-    onOpenScheduledBackups?.let { Action(Res.string.item_schedule, click = it) }
-    val rotate = onRotateVaultKey ?: onEvent?.let { handle ->
-        { handle(SecurityCommand.ReauthenticateAndRotate) }
+    EditorialSectionLabel(stringResource(Res.string.security_keys))
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        EditorialStatusBanner(
+            Icons.Default.Warning,
+            stringResource(Res.string.exp_kdf),
+            stringResource(Res.string.exp_downgrade),
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        )
+        if (kdfControls != null) kdfControls() else {
+            ProfileSelector(state.profile, onEvent)
+            Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
+            state.benchmarkMillis?.let { Text(it.toString() + " ms") }
+        }
+        val rotate = onRotateVaultKey ?: onEvent?.let { handle ->
+            { handle(SecurityCommand.ReauthenticateAndRotate) }
+        }
+        RotationControl(rotate)
     }
-    RotationControl(rotate)
+    EditorialSectionLabel(stringResource(Res.string.security_recovery))
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        RecoveryControls(state, onEvent)
+        onOpenRecoveryKit?.let { Action(Res.string.settings_recovery_kit, click = it) }
+        onOpenEmergencyAccess?.let { Action(Res.string.settings_emergency_access, click = it) }
+    }
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        AuditViewer(state)
+        onOpenAuditLog?.let { Action(Res.string.settings_open_audit_log, click = it) }
+        onOpenScheduledBackups?.let { Action(Res.string.item_schedule, click = it) }
+    }
 }
 
 @Composable
 private fun ProfileSelector(current: KdfProfile?, onEvent: ((SecurityCommand) -> Unit)?) {
     var selected by remember(current) { mutableStateOf(current) }
-    Choice(selected, KdfProfile.entries, { it?.let { p -> stringResource(p.title) } ?: "—" }) { selected = it }
+    EditorialChoice(selected, KdfProfile.entries, { it?.let { p -> stringResource(p.title) } ?: "—" }) {
+        selected = it
+    }
     if (onEvent == null) Text(stringResource(Res.string.exp_unavailable))
     Action(Res.string.exp_confirm, onEvent != null && selected != null && selected != current) {
         selected?.let { onEvent?.invoke(SecurityCommand.ChangeProfile(it)) }
@@ -125,7 +158,7 @@ private fun RecoveryControls(state: AdvancedSecurityState, onEvent: ((SecurityCo
     Action(Res.string.exp_generate_kit, onEvent != null) { onEvent?.invoke(SecurityCommand.GenerateKit) }
     Action(Res.string.exp_verify_kit, onEvent != null) { onEvent?.invoke(SecurityCommand.VerifyKit) }
     Text(stringResource(Res.string.exp_waiting))
-    if (onEvent != null) Choice(state.waitingDays, listOf(1, 3, 7, 14, 30), { it?.toString() ?: "—" }) {
+    if (onEvent != null) EditorialChoice(state.waitingDays, listOf(1, 3, 7, 14, 30), { it?.toString() ?: "—" }) {
         it?.let { days -> onEvent(SecurityCommand.WaitingPeriod(days)) }
     }
     state.pendingRequest?.let { id ->
@@ -139,7 +172,7 @@ private fun AuditViewer(state: AdvancedSecurityState) {
     var filter by remember { mutableStateOf<AuditCategory?>(null) }
     Text(stringResource(Res.string.exp_audit), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(state.integrity.title))
-    Choice(filter, listOf(null) + AuditCategory.entries, { stringResource(it?.title ?: Res.string.exp_all) }) {
+    EditorialChoice(filter, listOf(null) + AuditCategory.entries, { stringResource(it?.title ?: Res.string.exp_all) }) {
         filter = it
     }
     state.events.filter { filter == null || filter == it.event.category }.forEach {

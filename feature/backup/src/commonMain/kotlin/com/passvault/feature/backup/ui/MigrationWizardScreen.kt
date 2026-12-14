@@ -1,21 +1,30 @@
 package com.passvault.feature.backup.ui
 
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -24,6 +33,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.EditorialChoice
+import com.passvault.core.designsystem.components.EditorialIconTile
+import com.passvault.core.designsystem.components.EditorialPanel
+import com.passvault.core.designsystem.components.EditorialSectionLabel
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.UiText
 import com.passvault.core.designsystem.text.resolve
@@ -193,39 +206,85 @@ class MigrationWizard(private val actions: MigrationActions?) {
 }
 
 @Composable
-fun MigrationWizardScreen(wizard: MigrationWizard) {
+fun MigrationWizardScreen(
+    wizard: MigrationWizard,
+    variant: @Composable (MigrationFormat) -> Unit = {},
+) {
+    EditorialSectionLabel(stringResource(Res.string.migration_import_title))
+    EditorialPanel(Modifier.fillMaxWidth()) { ImportOptions(wizard, variant) }
+    EditorialSectionLabel(stringResource(Res.string.migration_export_title))
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        Surface(
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(Res.string.exp_risk),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        ExportOptions(wizard, variant)
+    }
+    if (wizard.state.confirming) ExportRiskDialog(wizard, wizard.state)
+}
+
+@Composable
+private fun ImportOptions(wizard: MigrationWizard, variant: @Composable (MigrationFormat) -> Unit) {
     val state = wizard.state
     Text(stringResource(Res.string.exp_format))
-    Choice(state.format, MigrationFormat.entries, { it.title }, enabled = !state.isWorking) {
+    EditorialChoice(state.format, MigrationFormat.entries, { it.title }, enabled = !state.isWorking) {
         wizard.select(format = it)
     }
+    if (state.format != state.exportFormat) variant(state.format)
     Text(stringResource(Res.string.exp_policy))
-    Choice(state.policy, ConflictPolicy.entries, { stringResource(it.title) }, enabled = !state.isWorking) {
+    EditorialChoice(state.policy, ConflictPolicy.entries, { stringResource(it.title) }, enabled = !state.isWorking) {
         wizard.select(policy = it)
     }
-    Card {
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(Res.string.exp_preview), style = MaterialTheme.typography.titleMedium)
-            val preview = state.preview
-            if (preview == null) Text(stringResource(Res.string.exp_no_preview))
-            preview?.counts?.forEach { (type, count) -> Text(stringResource(type.title) + " · " + count) }
-            if (preview != null) Text(stringResource(Res.string.exp_counts, preview.folders, preview.duplicates))
+    EditorialPanel(
+        Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            EditorialIconTile(Icons.Default.Info)
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.exp_preview), style = MaterialTheme.typography.titleMedium)
+                val preview = state.preview
+                if (preview == null) Text(stringResource(Res.string.exp_no_preview))
+                preview?.counts?.forEach { (type, count) -> Text(stringResource(type.title) + " · " + count) }
+                if (preview != null) Text(stringResource(Res.string.exp_counts, preview.folders, preview.duplicates))
+            }
         }
     }
     MigrationStatus(state)
     if (!wizard.available) Text(stringResource(Res.string.exp_unavailable))
-    Action(Res.string.exp_dry, wizard.available && !state.isWorking, wizard::preview)
-    Action(Res.string.exp_commit, state.preview != null && !state.isWorking, wizard::commit)
+    Button(wizard::preview, Modifier.fillMaxWidth(), enabled = wizard.available && !state.isWorking) {
+        Text(stringResource(Res.string.exp_dry))
+    }
+    OutlinedButton(wizard::commit, Modifier.fillMaxWidth(), enabled = state.preview != null && !state.isWorking) {
+        Text(stringResource(Res.string.exp_commit))
+    }
+}
+
+@Composable
+private fun ExportOptions(wizard: MigrationWizard, variant: @Composable (MigrationFormat) -> Unit) {
+    val state = wizard.state
     if (wizard.exportFormats.isNotEmpty()) {
         Text(stringResource(Res.string.migration_export_format))
-        Choice(state.exportFormat, wizard.exportFormats, { it.title }, enabled = !state.isWorking) {
+        EditorialChoice(state.exportFormat, wizard.exportFormats, { it.title }, enabled = !state.isWorking) {
             wizard.selectExportFormat(it)
         }
     }
-    Action(Res.string.exp_export, wizard.exportFormats.isNotEmpty() && !state.isWorking) {
-        wizard.confirm(true)
-    }
-    if (state.confirming) ExportRiskDialog(wizard, state)
+    variant(state.exportFormat)
+    OutlinedButton(
+        onClick = { wizard.confirm(true) },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = wizard.exportFormats.isNotEmpty() && !state.isWorking,
+    ) { Text(stringResource(Res.string.exp_export)) }
 }
 
 @Composable

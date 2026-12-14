@@ -1,16 +1,10 @@
 package com.passvault.feature.generator.ui.components
 
-import androidx.compose.ui.platform.testTag
-import com.passvault.core.designsystem.generated.resources.Res
-import com.passvault.core.designsystem.generated.resources.*
-import org.jetbrains.compose.resources.stringResource
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,8 +17,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,10 +31,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.generated.resources.Res
+import com.passvault.core.designsystem.theme.editorialSurface
+import com.passvault.core.designsystem.theme.onEditorialSurface
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun PasswordDisplay(
@@ -63,8 +63,8 @@ fun PasswordDisplay(
 
     Surface(
         modifier = modifier,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        color = MaterialTheme.colorScheme.editorialSurface,
+        contentColor = MaterialTheme.colorScheme.onEditorialSurface,
         shape = MaterialTheme.shapes.extraLarge,
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -113,7 +113,7 @@ private fun PasswordValue(
                     else -> "\u2022".repeat(12)
                 },
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.inverseOnSurface,
+                color = MaterialTheme.colorScheme.onEditorialSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("generator.output")
                     .fillMaxWidth()

@@ -135,6 +135,8 @@ internal val DarkColorScheme = darkColorScheme(
     background = BackgroundDark,
     onBackground = OnBackgroundDark,
     surface = SurfaceDark,
+    surfaceDim = BackgroundDark,
+    surfaceBright = SurfaceContainerHighestDark,
     onSurface = OnSurfaceDark,
     surfaceVariant = SurfaceVariantDark,
     onSurfaceVariant = OnSurfaceVariantDark,
@@ -337,3 +339,10 @@ fun PassVaultPreviewTheme(
 ) {
     PassVaultTheme(darkTheme = useDarkTheme, accent = accent, content = content)
 }
+
+/** Dark editorial surfaces keep their light ink in either appearance. */
+val ColorScheme.editorialSurface: Color
+    get() = if (background == Color.Black) surfaceContainerHigh else inverseSurface
+
+val ColorScheme.onEditorialSurface: Color
+    get() = if (background == Color.Black) onSurface else inverseOnSurface

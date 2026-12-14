@@ -1,5 +1,7 @@
 package com.passvault.feature.unlock.presentation
 
+import com.passvault.core.designsystem.theme.onEditorialSurface
+import com.passvault.core.designsystem.theme.editorialSurface
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
@@ -212,8 +214,8 @@ private fun LockedVaultVisual(
             .fillMaxWidth()
             .heightIn(min = if (compact) 210.dp else 400.dp),
         shape = com.passvault.core.designsystem.theme.VaultShapes.Dialog,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        color = MaterialTheme.colorScheme.editorialSurface,
+        contentColor = MaterialTheme.colorScheme.onEditorialSurface,
     ) {
         Column(
             modifier = Modifier.padding(if (compact) Spacing.lg else Spacing.xl),
@@ -222,8 +224,8 @@ private fun LockedVaultVisual(
             Surface(
                 modifier = Modifier.size(if (compact) 52.dp else 64.dp),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.inverseOnSurface,
-                contentColor = MaterialTheme.colorScheme.inverseSurface,
+                color = MaterialTheme.colorScheme.onEditorialSurface,
+                contentColor = MaterialTheme.colorScheme.editorialSurface,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -252,7 +254,7 @@ private fun LockedVaultVisual(
                         },
                     ),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.72f),
+                    color = MaterialTheme.colorScheme.onEditorialSurface.copy(alpha = 0.72f),
                 )
             }
         }

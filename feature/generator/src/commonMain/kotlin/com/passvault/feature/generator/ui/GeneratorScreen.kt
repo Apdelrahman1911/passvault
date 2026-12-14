@@ -1,12 +1,5 @@
 package com.passvault.feature.generator.ui
 
-import com.passvault.core.designsystem.components.dockAwareBottomPadding
-import androidx.compose.ui.platform.testTag
-import com.passvault.core.designsystem.generated.resources.Res
-import com.passvault.core.designsystem.generated.resources.*
-import com.passvault.core.designsystem.text.resolve
-import org.jetbrains.compose.resources.stringResource
-
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,9 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,19 +37,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.passvault.feature.generator.presentation.GeneratorViewModel
 import com.passvault.core.designsystem.components.EditorialPageHeader
-import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
+import com.passvault.core.designsystem.components.EditorialTabs
+import com.passvault.core.designsystem.components.dockAwareBottomPadding
+import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.platform.passVaultScrollableTopAppBarInsets
+import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
+import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.core.domain.model.codePointLength
+import com.passvault.feature.generator.presentation.GeneratorViewModel
 import com.passvault.feature.generator.ui.components.GeneratorOptionsPanel
 import com.passvault.feature.generator.ui.components.PasswordDisplay
 import com.passvault.feature.generator.ui.components.StrengthMeter
+import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -234,49 +230,21 @@ private fun GeneratorModeSelector(
     aliasMode: Boolean,
     selectAlias: (Boolean) -> Unit,
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        SegmentedButton(
-            modifier = Modifier.testTag("generator.mode.password"),
-            selected = !aliasMode && !isPassphraseMode,
-            onClick = {
-                selectAlias(false)
-                if (isPassphraseMode) {
-                    onEvent(GeneratorViewModel.GeneratorEvent.OnPassphraseModeChanged)
-                }
-            },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-            icon = {},
-        ) {
-            SegmentLabel(stringResource(Res.string.ui_password))
+    val modes = listOf("password", "passphrase", "username")
+    EditorialTabs(
+        labels = listOf(
+            stringResource(Res.string.ui_password),
+            stringResource(Res.string.ui_passphrase),
+            stringResource(Res.string.ui_username),
+        ),
+        selected = if (aliasMode) 2 else if (isPassphraseMode) 1 else 0,
+        tag = { "generator.mode.${modes[it]}" },
+    ) { index ->
+        selectAlias(index == 2)
+        if (index != 2 && (index == 1) != isPassphraseMode) {
+            onEvent(GeneratorViewModel.GeneratorEvent.OnPassphraseModeChanged)
         }
-        SegmentedButton(
-            modifier = Modifier.testTag("generator.mode.passphrase"),
-            selected = !aliasMode && isPassphraseMode,
-            onClick = {
-                selectAlias(false)
-                if (!isPassphraseMode) {
-                    onEvent(GeneratorViewModel.GeneratorEvent.OnPassphraseModeChanged)
-                }
-            },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-            icon = {},
-        ) {
-            SegmentLabel(stringResource(Res.string.ui_passphrase))
-        }
-        SegmentedButton(
-            selected = aliasMode,
-            onClick = { selectAlias(true) },
-            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-            icon = {},
-            modifier = Modifier.testTag("generator.mode.username"),
-        ) { SegmentLabel(stringResource(Res.string.exp_username)) }
     }
-}
-
-/** Centered segment label; selection is shown by the filled segment rather than a check glyph. */
-@Composable
-private fun SegmentLabel(text: String) {
-    Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
 }
 
 @Composable

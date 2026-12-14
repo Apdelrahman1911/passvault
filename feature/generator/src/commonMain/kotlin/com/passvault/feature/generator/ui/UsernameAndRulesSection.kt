@@ -1,22 +1,32 @@
 package com.passvault.feature.generator.ui
 
-import com.passvault.core.crypto.LibsodiumCryptoEngine
-import com.passvault.feature.generator.presentation.UsernameGenerator
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import com.passvault.feature.generator.presentation.WebsiteRule
-import com.passvault.feature.generator.presentation.domainPattern
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import com.passvault.core.crypto.LibsodiumCryptoEngine
+import com.passvault.core.designsystem.components.EditorialChoice
+import com.passvault.core.designsystem.components.EditorialPanel
+import com.passvault.core.designsystem.components.EditorialSectionLabel
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.feature.generator.presentation.UsernameGenerator
+import com.passvault.feature.generator.presentation.WebsiteRule
+import com.passvault.feature.generator.presentation.domainPattern
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -111,28 +121,52 @@ class UsernameAndRules(
 @Composable
 fun UsernameAndRulesSection(holder: UsernameAndRules) {
     val alias = holder.alias
-    Choice(alias.mode, AliasMode.entries, { stringResource(it.title) }) { holder.editAlias(alias.copy(mode = it)) }
-    if (alias.mode == AliasMode.Plus || alias.mode == AliasMode.CatchAll) {
-        Field(if (alias.mode == AliasMode.Plus) Res.string.exp_mailbox else Res.string.exp_domain, alias.address) {
-            holder.editAlias(alias.copy(address = it))
+    val scope = rememberCoroutineScope()
+    EditorialSectionLabel(stringResource(Res.string.exp_username), Modifier.padding(vertical = 8.dp))
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        EditorialChoice(alias.mode, AliasMode.entries, { stringResource(it.title) }) {
+            holder.editAlias(alias.copy(mode = it))
+        }
+        if (alias.mode == AliasMode.Plus || alias.mode == AliasMode.CatchAll) {
+            val label = if (alias.mode == AliasMode.Plus) Res.string.exp_mailbox else Res.string.exp_domain
+            Field(label, alias.address) { holder.editAlias(alias.copy(address = it)) }
+        }
+        Button(
+            onClick = { scope.launch { holder.generate() } },
+            enabled = alias.valid && !holder.generating,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(Res.string.exp_generate)) }
+        if (holder.generationFailed) {
+            Text(stringResource(Res.string.alias_generation_failed), color = MaterialTheme.colorScheme.error)
+        }
+        if (alias.result.isNotEmpty()) {
+            EditorialPanel(Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                SelectionContainer { Text(alias.result, fontFamily = FontFamily.Monospace) }
+            }
         }
     }
-    val scope = rememberCoroutineScope()
-    Action(Res.string.exp_generate, alias.valid && !holder.generating) { scope.launch { holder.generate() } }
-    if (holder.generationFailed) Text(stringResource(Res.string.alias_generation_failed))
-    if (alias.result.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer { Text(alias.result) }
-    Text(stringResource(Res.string.exp_rules), style = MaterialTheme.typography.titleMedium)
-    val rule = holder.rule
-    Field(Res.string.exp_domain, rule.domain) { holder.editRule(rule.copy(domain = it)) }
-    Field(Res.string.exp_min, rule.minimum) { holder.editRule(rule.copy(minimum = it)) }
-    Field(Res.string.exp_max, rule.maximum) { holder.editRule(rule.copy(maximum = it)) }
-    Field(Res.string.exp_required, rule.required) { holder.editRule(rule.copy(required = it)) }
-    Field(Res.string.exp_forbidden, rule.forbidden) { holder.editRule(rule.copy(forbidden = it)) }
-    Action(Res.string.exp_save, rule.valid && !holder.isSaved, holder::save)
-    if (holder.isSaved) Text(stringResource(Res.string.exp_saved))
+    EditorialSectionLabel(stringResource(Res.string.exp_rules), Modifier.padding(vertical = 8.dp))
+    WebsiteRulesPanel(holder)
+}
+
+@Composable
+private fun WebsiteRulesPanel(holder: UsernameAndRules) {
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        val rule = holder.rule
+        Field(Res.string.exp_domain, rule.domain) { holder.editRule(rule.copy(domain = it)) }
+        Field(Res.string.exp_min, rule.minimum) { holder.editRule(rule.copy(minimum = it)) }
+        Field(Res.string.exp_max, rule.maximum) { holder.editRule(rule.copy(maximum = it)) }
+        Field(Res.string.exp_required, rule.required) { holder.editRule(rule.copy(required = it)) }
+        Field(Res.string.exp_forbidden, rule.forbidden) { holder.editRule(rule.copy(forbidden = it)) }
+        Action(Res.string.exp_save, rule.valid && !holder.isSaved, holder::save)
+        if (holder.isSaved) Text(stringResource(Res.string.exp_saved))
+    }
 }
 
 @Composable
 private fun Field(title: StringResource, value: String, change: (String) -> Unit) {
-    OutlinedTextField(value, change, label = { Text(stringResource(title)) }, singleLine = true)
+    OutlinedTextField(
+        value, change, Modifier.fillMaxWidth(),
+        label = { Text(stringResource(title)) }, singleLine = true,
+    )
 }
