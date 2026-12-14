@@ -31,7 +31,8 @@ class CliTest {
         }
         val capture = ByteArrayOutputStream()
         val cli = PassVaultCli(session, output = PrintStream(capture))
-        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val javaBin = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "java.exe" else "java"
+        val java = Path.of(System.getProperty("java.home"), "bin", javaBin).toString()
         val probe = EnvironmentProbe::class.java
         val classes = Path.of(probe.protectionDomain.codeSource.location.toURI()).toString()
         for (flags in listOf(emptyList(), listOf("--mask-secrets"), listOf("--allow-raw-secret-output"))) {
