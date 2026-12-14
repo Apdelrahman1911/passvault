@@ -1,0 +1,49 @@
+name: Pre-seed offline Gradle Maven repository
+description: Pull, verify, and unpack PassVault's pinned offline Maven dependency OCI package before Gradle starts.
+
+inputs:
+  token:
+    description: GitHub token with packages:read (required to pull GHCR packages on CI runners).
+    required: false
+    default: ''
+  lockfile:
+    description: Path to the pinned Gradle dependency lockfile.
+    required: false
+    default: ci/gradle-deps.lock
+  offline-only:
+    description: When true, export PASSVAULT_OFFLINE_ONLY=true so Gradle registers zero external repositories.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Restore offline Gradle archive cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/passvault-gradle-deps-cache
+        key: passvault-gradle-deps-v1-${{ hashFiles(inputs.lockfile) }}
+
+    - name: Fetch, verify, and unpack offline Gradle Maven repository
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        LOCKFILE: ${{ inputs.lockfile }}
+        OFFLINE_ONLY: ${{ inputs.offline-only }}
+      run: |
+        set -euo pipefail
+        if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+          PY=python3
+        else
+          PY=python
+        fi
+        args=(
+          scripts/gradle-deps/fetch_gradle_deps.py
+          --lock "$LOCKFILE"
+          --cache-dir "$RUNNER_TEMP/passvault-gradle-deps-cache"
+          --dest "$RUNNER_TEMP/passvault-maven-repo"
+        )
+        if [[ "$OFFLINE_ONLY" == "true" ]]; then
+          args+=(--offline-only)
+        fi
+        "$PY" "${args[@]}"
