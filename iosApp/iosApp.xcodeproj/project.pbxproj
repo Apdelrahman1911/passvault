@@ -11,7 +11,48 @@
 		A10000000000000000000002 /* NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* NOTICE.txt */; };
 		A10000000000000000000003 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* THIRD_PARTY_NOTICES.md */; };
 		A10000000000000000000004 /* THIRD_PARTY_LICENSES in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* THIRD_PARTY_LICENSES */; };
+		E10000000000000000000001 /* PassVaultCredentialProvider.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E20000000000000000000001 /* PassVaultCredentialProvider.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E10000000000000000000002 /* PassVaultWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E20000000000000000000002 /* PassVaultWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		E30000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 711CA42E29A855579F9ED90B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E40000000000000000000001;
+			remoteInfo = PassVaultCredentialProvider;
+		};
+		E30000000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 711CA42E29A855579F9ED90B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E40000000000000000000002;
+			remoteInfo = PassVaultWidget;
+		};
+		E30000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 711CA42E29A855579F9ED90B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0C37E8ECEEDFDB67E8E67675;
+			remoteInfo = PassVault;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E50000000000000000000001 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E10000000000000000000001 /* PassVaultCredentialProvider.appex in Embed App Extensions */,
+				E10000000000000000000002 /* PassVaultWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		950B081BB1F708A3B5315571 /* PassVault.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PassVault.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -19,6 +60,9 @@
 		B10000000000000000000002 /* NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = NOTICE.txt; path = ../NOTICE.txt; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000003 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = THIRD_PARTY_NOTICES.md; path = ../THIRD_PARTY_NOTICES.md; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000004 /* THIRD_PARTY_LICENSES */ = {isa = PBXFileReference; lastKnownFileType = folder; name = THIRD_PARTY_LICENSES; path = ../THIRD_PARTY_LICENSES; sourceTree = SOURCE_ROOT; };
+		E20000000000000000000001 /* PassVaultCredentialProvider.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PassVaultCredentialProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E20000000000000000000002 /* PassVaultWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PassVaultWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E20000000000000000000003 /* PassVaultCredentialProviderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PassVaultCredentialProviderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -28,6 +72,33 @@
 				Info.plist,
 			);
 			target = 0C37E8ECEEDFDB67E8E67675 /* PassVault */;
+		};
+		E60000000000000000000001 /* Exceptions for "PassVaultCredentialProvider" folder */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				Provider.entitlements,
+				Provider.Debug.entitlements,
+			);
+			target = E40000000000000000000001 /* PassVaultCredentialProvider */;
+		};
+		E60000000000000000000002 /* Exceptions for "PassVaultWidget" folder */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				PassVaultWidget.entitlements,
+				QuickActionHost.swift,
+			);
+			target = E40000000000000000000002 /* PassVaultWidget */;
+		};
+		E60000000000000000000003 /* Exceptions for "PassVaultCredentialProvider" folder in unit tests */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				Provider.entitlements,
+				Provider.Debug.entitlements,
+			);
+			target = E40000000000000000000003 /* PassVaultCredentialProviderTests */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -45,10 +116,53 @@
 			path = Configuration;
 			sourceTree = "<group>";
 		};
+		E70000000000000000000001 /* PassVaultCredentialProvider */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				E60000000000000000000001 /* Exceptions for "PassVaultCredentialProvider" folder */,
+				E60000000000000000000003 /* Exceptions for "PassVaultCredentialProvider" folder in unit tests */,
+			);
+			path = PassVaultCredentialProvider;
+			sourceTree = "<group>";
+		};
+		E70000000000000000000002 /* PassVaultWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				E60000000000000000000002 /* Exceptions for "PassVaultWidget" folder */,
+			);
+			path = PassVaultWidget;
+			sourceTree = "<group>";
+		};
+		E70000000000000000000003 /* PassVaultCredentialProviderTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PassVaultCredentialProviderTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		186187157EC7463DEC18B171 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E80000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E80000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E80000000000000000000003 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -63,6 +177,9 @@
 			children = (
 				1626286312FD6E4F309D5B36 /* Configuration */,
 				11BFF8BE325A6A431938A365 /* iosApp */,
+				E70000000000000000000001 /* PassVaultCredentialProvider */,
+				E70000000000000000000002 /* PassVaultWidget */,
+				E70000000000000000000003 /* PassVaultCredentialProviderTests */,
 				C10000000000000000000001 /* Legal */,
 				A6D2AD839D584037202BD705 /* Products */,
 			);
@@ -72,6 +189,9 @@
 			isa = PBXGroup;
 			children = (
 				950B081BB1F708A3B5315571 /* PassVault.app */,
+				E20000000000000000000001 /* PassVaultCredentialProvider.appex */,
+				E20000000000000000000002 /* PassVaultWidget.appex */,
+				E20000000000000000000003 /* PassVaultCredentialProviderTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -98,10 +218,13 @@
 				58617EA1B4AE48F732341899 /* Sources */,
 				186187157EC7463DEC18B171 /* Frameworks */,
 				0EA786345E58AA6AB2D18502 /* Resources */,
+				E50000000000000000000001 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E90000000000000000000001 /* PBXTargetDependency */,
+				E90000000000000000000002 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				11BFF8BE325A6A431938A365 /* iosApp */,
@@ -112,6 +235,74 @@
 			productName = PassVault;
 			productReference = 950B081BB1F708A3B5315571 /* PassVault.app */;
 			productType = "com.apple.product-type.application";
+		};
+		E40000000000000000000001 /* PassVaultCredentialProvider */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA0000000000000000000001 /* Build configuration list for PBXNativeTarget "PassVaultCredentialProvider" */;
+			buildPhases = (
+				EB0000000000000000000001 /* Sources */,
+				E80000000000000000000001 /* Frameworks */,
+				EC0000000000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E70000000000000000000001 /* PassVaultCredentialProvider */,
+			);
+			name = PassVaultCredentialProvider;
+			packageProductDependencies = (
+			);
+			productName = PassVaultCredentialProvider;
+			productReference = E20000000000000000000001 /* PassVaultCredentialProvider.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E40000000000000000000002 /* PassVaultWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA0000000000000000000002 /* Build configuration list for PBXNativeTarget "PassVaultWidget" */;
+			buildPhases = (
+				EB0000000000000000000002 /* Sources */,
+				E80000000000000000000002 /* Frameworks */,
+				EC0000000000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E70000000000000000000002 /* PassVaultWidget */,
+			);
+			name = PassVaultWidget;
+			packageProductDependencies = (
+			);
+			productName = PassVaultWidget;
+			productReference = E20000000000000000000002 /* PassVaultWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E40000000000000000000003 /* PassVaultCredentialProviderTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA0000000000000000000003 /* Build configuration list for PBXNativeTarget "PassVaultCredentialProviderTests" */;
+			buildPhases = (
+				EB0000000000000000000003 /* Sources */,
+				E80000000000000000000003 /* Frameworks */,
+				EC0000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E90000000000000000000003 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				E70000000000000000000001 /* PassVaultCredentialProvider */,
+				E70000000000000000000003 /* PassVaultCredentialProviderTests */,
+			);
+			name = PassVaultCredentialProviderTests;
+			packageProductDependencies = (
+			);
+			productName = PassVaultCredentialProviderTests;
+			productReference = E20000000000000000000003 /* PassVaultCredentialProviderTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -125,6 +316,16 @@
 				TargetAttributes = {
 					0C37E8ECEEDFDB67E8E67675 = {
 						CreatedOnToolsVersion = 16.2;
+					};
+					E40000000000000000000001 = {
+						CreatedOnToolsVersion = 16.2;
+					};
+					E40000000000000000000002 = {
+						CreatedOnToolsVersion = 16.2;
+					};
+					E40000000000000000000003 = {
+						CreatedOnToolsVersion = 16.2;
+						TestTargetID = 0C37E8ECEEDFDB67E8E67675;
 					};
 				};
 			};
@@ -144,6 +345,9 @@
 			projectRoot = "";
 			targets = (
 				0C37E8ECEEDFDB67E8E67675 /* PassVault */,
+				E40000000000000000000001 /* PassVaultCredentialProvider */,
+				E40000000000000000000002 /* PassVaultWidget */,
+				E40000000000000000000003 /* PassVaultCredentialProviderTests */,
 			);
 		};
 /* End PBXProject section */
@@ -157,6 +361,27 @@
 				A10000000000000000000002 /* NOTICE.txt in Resources */,
 				A10000000000000000000003 /* THIRD_PARTY_NOTICES.md in Resources */,
 				A10000000000000000000004 /* THIRD_PARTY_LICENSES in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EC0000000000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EC0000000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EC0000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -192,7 +417,46 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		EB0000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EB0000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EB0000000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E90000000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E40000000000000000000001 /* PassVaultCredentialProvider */;
+			targetProxy = E30000000000000000000001 /* PBXContainerItemProxy */;
+		};
+		E90000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E40000000000000000000002 /* PassVaultWidget */;
+			targetProxy = E30000000000000000000002 /* PBXContainerItemProxy */;
+		};
+		E90000000000000000000003 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0C37E8ECEEDFDB67E8E67675 /* PassVault */;
+			targetProxy = E30000000000000000000003 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		5AB518E5BF10F73021DAF1CA /* Debug */ = {
@@ -305,6 +569,139 @@
 			};
 			name = Release;
 		};
+		ED0000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = PassVaultCredentialProvider/Provider.Debug.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7CGZ2343AA;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PassVaultCredentialProvider/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.passvault.ios.debug.CredentialProvider;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		ED0000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = PassVaultCredentialProvider/Provider.entitlements;
+				CODE_SIGN_IDENTITY = "$(MOBILE_RELEASE_IOS_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(MOBILE_RELEASE_IOS_CODE_SIGN_STYLE)";
+				DEVELOPMENT_TEAM = "$(MOBILE_RELEASE_IOS_DEVELOPMENT_TEAM)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PassVaultCredentialProvider/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.passvault.ios.CredentialProvider;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		ED0000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = PassVaultWidget/PassVaultWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7CGZ2343AA;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PassVaultWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.passvault.ios.debug.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		ED0000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = PassVaultWidget/PassVaultWidget.entitlements;
+				CODE_SIGN_IDENTITY = "$(MOBILE_RELEASE_IOS_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(MOBILE_RELEASE_IOS_CODE_SIGN_STYLE)";
+				DEVELOPMENT_TEAM = "$(MOBILE_RELEASE_IOS_DEVELOPMENT_TEAM)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PassVaultWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.passvault.ios.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		ED0000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7CGZ2343AA;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.passvault.ios.debug.CredentialProviderTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PassVault.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PassVault";
+			};
+			name = Debug;
+		};
+		ED0000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "$(MOBILE_RELEASE_IOS_CODE_SIGN_IDENTITY)";
+				CODE_SIGN_STYLE = "$(MOBILE_RELEASE_IOS_CODE_SIGN_STYLE)";
+				DEVELOPMENT_TEAM = "$(MOBILE_RELEASE_IOS_DEVELOPMENT_TEAM)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.passvault.ios.CredentialProviderTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PassVault.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PassVault";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -322,6 +719,33 @@
 			buildConfigurations = (
 				90499BDD5E1FC6252C07167C /* Debug */,
 				DA1AE3DEE73D267F1D9031DD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA0000000000000000000001 /* Build configuration list for PBXNativeTarget "PassVaultCredentialProvider" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED0000000000000000000001 /* Debug */,
+				ED0000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA0000000000000000000002 /* Build configuration list for PBXNativeTarget "PassVaultWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED0000000000000000000003 /* Debug */,
+				ED0000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA0000000000000000000003 /* Build configuration list for PBXNativeTarget "PassVaultCredentialProviderTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED0000000000000000000005 /* Debug */,
+				ED0000000000000000000006 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -27,12 +27,15 @@ tools=${APPLE_TOOLS:?APPLE_TOOLS must name the install-tools.sh destination}
 command -v rcodesign >/dev/null || { echo "rcodesign is not on PATH" >&2; exit 1; }
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-rm -rf "$out/bridge" "$out/image"
-mkdir -p "$out/bridge"
+rm -rf "$out/bridge" "$out/safari" "$out/image"
+mkdir -p "$out/bridge" "$out/safari"
 
 bridge="$out/bridge/libpassvault_biometric.dylib"
 bash "$root/scripts/apple-linux/build-macos-biometric-bridge.sh" "$target" "$bridge"
 rcodesign sign --code-signature-flags runtime "$bridge" >/dev/null
+
+safari_appex="$out/safari/PassVaultSafariExtension.appex"
+bash "$root/scripts/apple-linux/build-macos-safari-extension.sh" "$target" "$safari_appex"
 
 gradle_properties=(
   "-Ppassvault.desktop.crossTarget=$target"
@@ -46,7 +49,9 @@ cross="$root/app-desktop/build/macos-cross/$target"
 python3 -I "$root/scripts/apple-linux/assemble-macos-desktop-app.py" \
   --content "$cross/content" --launch "$cross/launch.json" \
   --linux-jdk "$tools/temurin-linux" --mac-jdk "$tools/$jdk" \
-  --icon "$root/app-desktop/resources/macos/icon.icns" --out "$out/image"
+  --icon "$root/app-desktop/resources/macos/icon.icns" \
+  --safari-extension "$safari_appex" \
+  --out "$out/image"
 app="$out/image/PassVault.app"
 
 bridge_sha=$(sha256sum "$bridge" | cut -d' ' -f1)
@@ -73,6 +78,8 @@ staged=$(find "$app/Contents/app/resources" -name libpassvault_biometric.dylib -
   echo "Expected exactly one staged biometric bridge in the app image." >&2; exit 1; }
 [[ $(sha256sum "$staged" | cut -d' ' -f1) == "$bridge_sha" ]] || {
   echo "Bundle signing changed the checksum-bound biometric bridge." >&2; exit 1; }
+test -x "$app/Contents/PlugIns/PassVaultSafariExtension.appex/Contents/MacOS/PassVaultSafariExtension"
+test -f "$app/Contents/PlugIns/PassVaultSafariExtension.appex/Contents/Resources/manifest.json"
 
 python3 -I "$root/scripts/apple-linux/verify-macho.py" --arch "$arch" --platform macos \
   --max-minos 11.0 --require-signature --tree "$app" --report "$out/macho-report.json"

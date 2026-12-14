@@ -55,6 +55,7 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ("content", "launch", "linux-jdk", "mac-jdk", "icon", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--safari-extension", type=Path, default=None)
     args = parser.parse_args()
     launch = json.loads(args.launch.read_text())
     target = launch["target"]
@@ -188,6 +189,12 @@ def main():
         }, handle)
     (contents / "PkgInfo").write_bytes(b"APPL????")
     shutil.copyfile(args.icon, contents / "Resources" / f"{name}.icns")
+    if args.safari_extension is not None:
+        if not args.safari_extension.is_dir() or args.safari_extension.suffix != ".appex":
+            fail(f"invalid Safari extension bundle: {args.safari_extension}")
+        plugins_dir = contents / "PlugIns"
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(args.safari_extension, plugins_dir / args.safari_extension.name)
     print(f"assembled {app} for {target} with modules {','.join(modules)}")
 
 
