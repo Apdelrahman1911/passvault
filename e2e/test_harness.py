@@ -372,7 +372,7 @@ class WorkflowTests(unittest.TestCase):
         actions = re.findall(r"(?m)^\s*-?\s*uses:\s*(.+)$", yaml)
         self.assertGreaterEqual(len(actions), 5)
         for action in actions:
-            if action == "./.github/actions/apple-linux-setup":
+            if action in {"./.github/actions/apple-linux-setup", "./.github/actions/gradle-offline-repo"}:
                 continue
             self.assertRegex(action, r"^[\w./-]+@[a-f0-9]{40} # v[\d.]+$")
         self.assertEqual(yaml.count("dd95dbc3753afdef667c9d6ca12ef0b45ba66c88"), 2)
