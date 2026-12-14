@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ios_settings import settings  # noqa: E402
+from ios_settings import iphoneos_toolchain_metadata, settings  # noqa: E402
 
 mode, output = sys.argv[1:]
 if mode not in ("debug", "release", "store-simulator"):
@@ -40,7 +40,11 @@ if mode == "debug":
         f"      - {q('PVTEST0000.' + bundle)}\n")
 else:
     bundle, display = expected["bundle_id"], "PassVault"
-    extra_info = f"    ITSAppUsesNonExemptEncryption: {q(expected['non_exempt_encryption'])}\n"
+    extra_lines = [f"    ITSAppUsesNonExemptEncryption: {q(expected['non_exempt_encryption'])}"]
+    if mode == "release":
+        for dt_key, dt_value in sorted(iphoneos_toolchain_metadata().items()):
+            extra_lines.append(f"    {dt_key}: {q(dt_value)}")
+    extra_info = "\n".join(extra_lines) + "\n"
     swift_defines = ""
     simulator = "" if mode == "release" else (
         "  simulatorEntitlementsOverrides:\n"

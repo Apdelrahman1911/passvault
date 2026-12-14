@@ -1,8 +1,11 @@
 # Testing release resource boundary
 
-Version 1.0.11 reserves Store build 1017005 for TestFlight iOS testing on the
+Version 1.0.11 reserves Store build 1017006 for TestFlight iOS testing on the
 `testing` branch from `main` commit `dba22b1e` (including the true-black OLED
 dark mode and mobile/desktop UI redesigns from PR #260 and PR #259).
+Build 1017005 was rejected by App Store Connect validation (`ITMS-90507` /
+`ITMS-90534`) because Linux-built `xtool` `Info.plist` omitted Xcode's `DT*`
+toolchain metadata keys, and must not be reused.
 Build 1017004 (`v1.0.10-rc.1017004`) was previously published and must not be reused.
 Build 1017003 must not be reused: its Google Play upload was interrupted and
 its Store outcome remains unknown; its iOS archive failed before compilation.
