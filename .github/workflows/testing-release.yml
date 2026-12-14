@@ -278,6 +278,7 @@ jobs:
         run: >
           ./gradlew :app-desktop:createReleaseDistributable
           :app-desktop:packageReleaseDeb :app-desktop:packageReleaseRpm
+          :app-cli:packageCliRelease
           -Ppassvault.versionName=${{ needs.prepare.outputs.version }}
       - name: Smoke test unsigned Linux candidate runtime
         shell: bash --noprofile --norc {0}
@@ -292,6 +293,7 @@ jobs:
           path: |
             ${{ env.PASSVAULT_RELEASE_OUTPUT }}/deb/*.deb
             ${{ env.PASSVAULT_RELEASE_OUTPUT }}/rpm/*.rpm
+            ${{ env.PASSVAULT_RELEASE_OUTPUT }}/cli/passvault-cli-*
 
       - name: Remove retained local release outputs
         if: always()
@@ -335,6 +337,7 @@ jobs:
         run: >
           ./gradlew.bat :app-desktop:createReleaseDistributable
           :app-desktop:packageReleaseMsi :app-desktop:packageReleaseExe
+          :app-cli:packageCliRelease
           "-Ppassvault.versionName=${{ needs.prepare.outputs.version }}"
       - name: Freeze the Windows candidate app image for production signing
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/release-build.py plain {0}
@@ -376,6 +379,7 @@ jobs:
             ${{ env.PASSVAULT_RELEASE_OUTPUT }}/msi/*.msi
             ${{ env.PASSVAULT_RELEASE_OUTPUT }}/exe/*.exe
             ${{ env.PASSVAULT_RELEASE_OUTPUT }}/PassVault-${{ needs.prepare.outputs.version }}-windows-x64-app-image.zip
+            ${{ env.PASSVAULT_RELEASE_OUTPUT }}/cli/passvault-cli-*
 
       - name: Remove retained local release outputs
         if: always()

@@ -49,6 +49,7 @@ interface CliSession {
     }
     fun expirationCheck(): List<String>
     fun ssh(socket: Path): AgentTransport
+    fun sshPipe(pipeName: String): AgentTransport = error("Windows named-pipe SSH agent unavailable")
     val git: GitCredentialHelper
     val mcp: McpService
 }
@@ -123,11 +124,7 @@ class PassVaultCli(
     private fun dispatch(name: String, args: List<String>, json: Boolean, vault: CliSession): Int = when (name) {
         "run" -> runChild(vault, args, json)
         "git-credential" -> gitCredential(vault, args, json)
-        "ssh-agent" -> {
-            require(!json && args.size == 2 && args.first() == "--socket")
-            vault.ssh(Path.of(args.last())).use { it.serve() }
-            0
-        }
+        "ssh-agent" -> sshAgent(vault, args, json)
         "mcp-serve" -> {
             require(!json && args.isEmpty())
             vault.mcp.serve(input, output)
@@ -147,6 +144,13 @@ class PassVaultCli(
             require(args.isEmpty())
             report(JsonArray(vault.expirationCheck().map(::JsonPrimitive)), json)
         }
+    }
+
+    private fun sshAgent(vault: CliSession, args: List<String>, json: Boolean): Int {
+        require(!json && args.size == 2 && (args.first() == "--socket" || args.first() == "--pipe"))
+        val transport = if (args.first() == "--pipe") vault.sshPipe(args.last()) else vault.ssh(Path.of(args.last()))
+        transport.use { it.serve() }
+        return 0
     }
 
     private fun gitCredential(vault: CliSession, args: List<String>, json: Boolean): Int {

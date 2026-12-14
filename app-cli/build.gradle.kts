@@ -1,10 +1,24 @@
+import org.gradle.api.tasks.bundling.Compression
+import org.gradle.api.tasks.bundling.Tar
+import org.gradle.api.tasks.bundling.Zip
 import org.gradle.jvm.application.tasks.CreateStartScripts
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
+import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     kotlin("jvm")
     application
 }
+
+val versionProps = Properties().apply {
+    rootProject.file("version.properties").inputStream().use(::load)
+}
+val cliReleaseVersion = providers.gradleProperty("passvault.versionName").orNull
+    ?.takeIf { it.isNotBlank() }
+    ?: versionProps.getProperty("VERSION_NAME", "1.0.0")
+version = cliReleaseVersion
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -33,10 +47,81 @@ val cliScripts = tasks.register<CreateStartScripts>("cliStartScripts") {
 }
 
 distributions.main {
+    distributionBaseName.set("passvault-cli")
     contents {
         from(cliScripts) {
             into("bin")
             filePermissions { unix("rwxr-xr-x") }
         }
     }
+}
+
+tasks.named<Tar>("distTar") {
+    compression = Compression.GZIP
+    archiveExtension.set("tar.gz")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+tasks.named<Zip>("distZip") {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+abstract class PackageCliReleaseTask : DefaultTask() {
+    @get:Input
+    abstract val releaseVersion: Property<String>
+
+    @get:InputFile
+    abstract val tarArchive: RegularFileProperty
+
+    @get:InputFile
+    abstract val zipArchive: RegularFileProperty
+
+    @get:InputDirectory
+    abstract val installDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun packageAndVerify() {
+        val releaseDir = outDir.get().asFile.apply { mkdirs() }
+        val archives = listOf(tarArchive.get().asFile, zipArchive.get().asFile)
+        val checksums = archives.map { src ->
+            val dest = File(releaseDir, src.name)
+            src.copyTo(dest, overwrite = true)
+            val sha = MessageDigest.getInstance("SHA-256").digest(dest.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            "$sha  ${dest.name}"
+        }
+        File(releaseDir, "passvault-cli-${releaseVersion.get()}.sha256")
+            .writeText(checksums.joinToString("\n") + "\n")
+
+        val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+        val launcher = File(installDir.get().asFile, if (isWindows) "bin/passvault-cli.bat" else "bin/passvault-cli")
+        check(launcher.isFile) { "Missing installed passvault-cli launcher at $launcher" }
+        val command = if (isWindows) {
+            listOf("cmd.exe", "/c", launcher.absolutePath, "status", "--json")
+        } else {
+            listOf(launcher.absolutePath, "status", "--json")
+        }
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        val exitCode = process.waitFor()
+        check(exitCode == 0 && output.contains("locked")) {
+            "passvault-cli smoke test failed (exit=$exitCode, output=$output)"
+        }
+    }
+}
+
+tasks.register<PackageCliReleaseTask>("packageCliRelease") {
+    group = "distribution"
+    description = "Package deterministic passvault-cli tar.gz/zip release archives, SHA-256 manifest, and smoke-verify the launcher."
+    dependsOn("distTar", "distZip", "installDist")
+    releaseVersion.set(cliReleaseVersion)
+    tarArchive.set(tasks.named<Tar>("distTar").flatMap { it.archiveFile })
+    zipArchive.set(tasks.named<Zip>("distZip").flatMap { it.archiveFile })
+    installDir.set(layout.buildDirectory.dir("install/passvault-cli"))
+    outDir.set(layout.buildDirectory.dir("cli-release"))
 }

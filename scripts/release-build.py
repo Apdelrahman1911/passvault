@@ -99,6 +99,13 @@ def stage_outputs(repo, destination, kind, private_runtime=None):
         for source in selected:
             (destination / source.parent.name).mkdir(exist_ok=True)
             source.rename(destination / source.parent.name / source.name)
+        cli_release = repo / "app-cli/build/cli-release"
+        if cli_release.is_dir() and not cli_release.is_symlink():
+            cli_files = [p for p in sorted(cli_release.iterdir()) if p.is_file() and not p.is_symlink() and p.stat().st_size > 0]
+            if cli_files:
+                (destination / "cli").mkdir(exist_ok=True)
+                for cli_file in cli_files:
+                    cli_file.rename(destination / "cli" / cli_file.name)
     else:
         raise RuntimeError("Unknown artifact selection")
     return exports
