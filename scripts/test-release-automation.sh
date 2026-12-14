@@ -2473,7 +2473,9 @@ grep -Fq 'keychain-access-groups' iosApp/iosApp/iosApp.entitlements
 test "$(grep -Fc 'CODE_SIGN_ENTITLEMENTS = iosApp/iosApp.entitlements;' \
     iosApp/iosApp.xcodeproj/project.pbxproj)" -eq 2
 test "$(grep -Fc 'CODE_SIGN_STYLE = Automatic;' \
-    iosApp/iosApp.xcodeproj/project.pbxproj)" -eq 1
+    iosApp/iosApp.xcodeproj/project.pbxproj)" -eq 4
+test "$(grep -Fc 'CODE_SIGN_STYLE = "$(MOBILE_RELEASE_IOS_CODE_SIGN_STYLE)";' \
+    iosApp/iosApp.xcodeproj/project.pbxproj)" -eq 4
 test "$(grep -Fc 'MOBILE_RELEASE_IOS_CODE_SIGN_STYLE = Manual;' \
     iosApp/iosApp.xcodeproj/project.pbxproj)" -eq 1
 grep -Fq 'attributes = IOS_BACKUP_PROTECTION' \
