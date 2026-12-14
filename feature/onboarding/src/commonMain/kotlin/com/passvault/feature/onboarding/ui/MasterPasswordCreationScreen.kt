@@ -225,10 +225,9 @@ private fun CreationFormPanel(
             visible = state.masterPassword.isNotEmpty(),
             enter = fadeIn() + expandVertically(),
         ) {
-            PasswordStrengthMeter(
+            PasswordStrengthBar(
                 strength = state.passwordStrength,
                 feedback = state.strengthFeedback.resolve(),
-                password = state.masterPassword,
             )
         }
         state.errorMessage?.let { error ->
@@ -241,6 +240,12 @@ private fun CreationFormPanel(
             )
         }
         CreationContinueButton(state, onSubmit)
+        AnimatedVisibility(
+            visible = state.masterPassword.isNotEmpty(),
+            enter = fadeIn() + expandVertically(),
+        ) {
+            PasswordRequirements(state.masterPassword)
+        }
     }
 }
 
@@ -320,10 +325,9 @@ private fun CreationContinueButton(
 }
 
 @Composable
-private fun PasswordStrengthMeter(
+private fun PasswordStrengthBar(
     strength: PasswordStrength,
     feedback: String,
-    password: String,
     modifier: Modifier = Modifier,
 ) {
     val (color, progress) = when (strength) {
@@ -352,7 +356,6 @@ private fun PasswordStrengthMeter(
             strokeCap = StrokeCap.Round,
         )
         Text(feedback, style = MaterialTheme.typography.bodySmall, color = color)
-        PasswordRequirements(password)
     }
 }
 
