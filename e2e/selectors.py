@@ -22,6 +22,7 @@ else:
         "ui_delete_credential": ("credential.delete",), "ui_copy_value": ("credential.copyPassword",),
         "ui_show_value": ("credential.reveal",), "ui_hide_value": ("credential.reveal",),
         "action_favorite": ("vault.rowFavorite",), "nav_favorites": ("vault.filter.favorites",),
+        "ui_all": ("vault.filter.all",), "ui_two_factor_codes": ("nav.twoFactor",),
         "ui_close_search": ("vault.searchClose",), "ui_new_folder": ("vault.folder.add",),
         "ui_all_folders": ("vault.folder.all",),
         "ui_folder_name": ("vault.folder.name",), "ui_password_generator": ("nav.generator",),
