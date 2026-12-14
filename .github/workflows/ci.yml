@@ -204,9 +204,9 @@ jobs:
       - name: Build Desktop
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
-            ./gradlew.bat :core:security:desktopTest :core:devtools:desktopTest :app-desktop:desktopTest :app-cli:test :app-cli:packageCliRelease --stacktrace
+            ./gradlew.bat :core:security:desktopTest :core:devtools:desktopTest :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest --stacktrace
           else
-            ./gradlew :core:security:desktopTest :core:devtools:desktopTest :app-desktop:desktopTest :app-cli:test :app-cli:packageCliRelease --stacktrace
+            ./gradlew :core:security:desktopTest :core:devtools:desktopTest :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest --stacktrace
           fi
 
       - name: Upload compact verification evidence
