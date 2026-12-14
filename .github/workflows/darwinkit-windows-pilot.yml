@@ -1,0 +1,104 @@
+name: darwinkit Windows Pilot (PassVault KMP 2.4.21 + Xcodeproj + macOS Package on windows-2025)
+
+on:
+  push:
+    branches: [test/darwinkit-windows-pilot]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  passvault-windows-pilot:
+    name: PassVault Windows host pilot — KMP 2.4.21 overlay, xcodebuild/plutil & macOS package (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out ios-linux/darwinkit@feat/windows-support
+        uses: actions/checkout@v4
+        with:
+          repository: ios-linux/darwinkit
+          ref: feat/windows-support
+          path: .darwinkit
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: ./.darwinkit/actions/setup-toolchain
+        with:
+          install_xtool: 'false'
+          install_x86sim: 'false'
+          install_rcodesign: 'true'
+          install_packaging_tools: 'true'
+
+      - uses: ./.darwinkit/actions/setup-apple-sdk
+        with:
+          platform: macos
+          sdk_mode: apple-clt
+          accept_apple_clt_license: 'true'
+
+      - name: Build native Windows x86sim.exe & verify PassVault iosApp.xcodeproj + Info.plist linting
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --manifest-path .darwinkit/engine/tools/launcher/Cargo.toml --bin x86sim
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $x86sim = (Resolve-Path '.darwinkit/engine/tools/launcher/target/release/x86sim.exe').Path
+
+          Write-Host "=== PassVault iosApp.xcodeproj schemes/targets ==="
+          & $x86sim tool xcodebuild -project iosApp/iosApp.xcodeproj -list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Write-Host "=== Lint all PassVault Info.plist files via native Windows plutil ==="
+          $plists = Get-ChildItem -Recurse -File iosApp -Filter '*.plist'
+          foreach ($p in $plists) {
+            & $x86sim tool plutil -lint $p.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Write-Host "Linted $($plists.Count) PassVault plist files natively on Windows!"
+
+      - name: Build Kotlin 2.4.21 mingw_x64 Apple cross-compile overlay natively on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & python .darwinkit/integrations/kotlin-linux-apple/build_fast.py 2.4.21
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $jar = '.darwinkit/integrations/kotlin-linux-apple/out/2.4.21/patched-utils.jar'
+          if (-not (Test-Path $jar)) { throw "Missing patched-utils.jar for Kotlin 2.4.21" }
+          Write-Host "PassVault Kotlin 2.4.21 mingw_x64 overlay built & verified: $jar"
+
+      - name: Verify PassVault macOS universal launcher build & UDIF .dmg/.pkg packaging on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path $env:RUNNER_TEMP 'pv-mac-out'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $src = Join-Path $outDir 'pv_entry.m'
+          @'
+          #import <Foundation/Foundation.h>
+          int main(void) { @autoreleasepool { NSLog(@"PassVault Windows-built macOS probe"); } return 0; }
+          '@ | Set-Content -Encoding ascii $src
+          foreach ($arch in @('arm64', 'x86_64')) {
+            $bin = Join-Path $outDir "PassVault-$arch"
+            & 'C:\Program Files\LLVM\bin\clang.exe' --target="${arch}-apple-macos13.0" -isysroot $env:SDKROOT -fuse-ld=lld -fobjc-arc -framework Foundation $src -o $bin
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - uses: ./.darwinkit/actions/package-macos
+        with:
+          app_name: PassVault
+          bundle_id: app.passvault.desktop.winpilot
+          version: 1.0.0
+          arm64_binary: ${{ runner.temp }}\pv-mac-out\PassVault-arm64
+          x86_64_binary: ${{ runner.temp }}\pv-mac-out\PassVault-x86_64
+          output_dir: ${{ runner.temp }}\pv-mac-pkg
+          sign_mode: adhoc
+          create_dmg: 'true'
+          create_pkg: 'true'
