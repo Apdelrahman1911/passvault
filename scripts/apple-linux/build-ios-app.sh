@@ -51,7 +51,6 @@ if [[ $kind != device ]]; then
   bundle="$out/PassVault.app"
 else
   test -f xtool/PassVault.ipa
-  cp xtool/PassVault.ipa "$out/PassVault-unsigned.ipa"
   if [[ -d xtool/PassVault.app.dSYM ]]; then
     (cd xtool && zip -qry "$out/PassVault.app.dSYM.zip" PassVault.app.dSYM)
   fi
@@ -59,7 +58,25 @@ else
   test -s .apple-linux/host-link.map
   cp .apple-linux/host-link.map "$out/PassVault-LinkMap.txt"
   bundle=$(mktemp -d "$APPLE_LINUX_ROOT/ipa.XXXXXX")
-  (cd "$bundle" && unzip -q "$out/PassVault-unsigned.ipa")
+  (cd "$bundle" && unzip -q "$repo/xtool/PassVault.ipa")
+  python3 -I - "$bundle/Payload/PassVault.app/Info.plist" <<'PY'
+import plistlib, sys
+from pathlib import Path
+sys.path.insert(0, str(Path("scripts/apple-linux").resolve()))
+from ios_settings import iphoneos_toolchain_metadata
+plist_path = Path(sys.argv[1])
+info = plistlib.loads(plist_path.read_bytes())
+meta = iphoneos_toolchain_metadata()
+changed = False
+for k, v in meta.items():
+    if info.get(k) != v:
+        info[k] = v
+        changed = True
+if changed:
+    plist_path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+print("Injected/verified iPhoneOS DT* Info.plist keys:", sorted(meta.items()))
+PY
+  (cd "$bundle" && zip -qr -X "$out/PassVault-unsigned.ipa" Payload)
   bundle="$bundle/Payload/PassVault.app"
 fi
 cp .apple-linux/receipt.json "$out/xtool-receipt.json"

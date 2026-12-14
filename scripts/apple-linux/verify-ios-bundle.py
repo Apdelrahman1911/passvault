@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ios_settings import settings  # noqa: E402
+from ios_settings import _REQUIRED_DT_KEYS, settings  # noqa: E402
 
 LC_BUILD_VERSION = 0x32
 LC_VERSION_MIN_IPHONEOS = 0x25
@@ -80,6 +80,15 @@ def main():
     if kind != "simulator":
         need(info.get("ITSAppUsesNonExemptEncryption") is expected["non_exempt_encryption"],
              "ITSAppUsesNonExemptEncryption does not match the approved export compliance")
+    dt_summary = {}
+    if kind == "device":
+        for dt_key in _REQUIRED_DT_KEYS:
+            dt_val = info.get(dt_key)
+            need(isinstance(dt_val, str) and bool(dt_val.strip()),
+                 f"missing required App Store Info.plist key {dt_key}")
+            dt_summary[dt_key] = dt_val
+        need(info.get("DTPlatformName") == "iphoneos",
+             f"DTPlatformName {info.get('DTPlatformName')} != iphoneos")
     executable = macho(bundle / "PassVault")
     need(executable["filetype"] == 2, "main executable is not MH_EXECUTE")
     need(executable["platform"] == ("iossimulator" if simulator else "ios"),
@@ -100,6 +109,7 @@ def main():
         if (bundle / "Frameworks").is_dir() else []
     print(json.dumps({"kind": kind, "bundle_id": info["CFBundleIdentifier"],
                       "version": info["CFBundleShortVersionString"], "build": info["CFBundleVersion"],
+                      "toolchain": dt_summary,
                       "executable": executable, "embedded_swift_dylibs": swift_dylibs}, indent=2))
 
 
