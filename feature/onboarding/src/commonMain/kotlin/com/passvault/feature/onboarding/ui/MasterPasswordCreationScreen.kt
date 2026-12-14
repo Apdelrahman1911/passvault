@@ -13,7 +13,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,7 +70,6 @@ import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
-import com.passvault.core.designsystem.tokens.Breakpoints
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.core.domain.model.MasterPasswordPolicy
@@ -167,21 +165,17 @@ private fun CreationContent(
     onSubmit: () -> Unit,
     modifier: Modifier,
 ) {
-    BoxWithConstraints(
+    Box(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        // On roomy desktop/tablet windows, drop the form to an optical centre instead of pinning it to the top.
-        val opticalTop = if (maxWidth >= Breakpoints.mediumMin && maxHeight >= 560.dp) maxHeight * 0.08f else 0.dp
         Column(
             modifier = modifier
                 .widthIn(max = ComponentSpacing.formMaxWidth)
                 .fillMaxWidth()
                 .padding(
-                    start = ComponentSpacing.screenHorizontal,
-                    end = ComponentSpacing.screenHorizontal,
-                    top = ComponentSpacing.screenVertical + opticalTop,
-                    bottom = ComponentSpacing.screenVertical,
+                    horizontal = ComponentSpacing.screenHorizontal,
+                    vertical = ComponentSpacing.screenVertical,
                 ),
             verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
         ) {
@@ -342,8 +336,8 @@ private fun PasswordStrengthMeter(
         PasswordStrength.VERY_STRONG -> MaterialTheme.colorScheme.primary to 1f
     }
     Column(
-        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             stringResource(Res.string.ui_password_strength),
@@ -358,7 +352,6 @@ private fun PasswordStrengthMeter(
             strokeCap = StrokeCap.Round,
         )
         Text(feedback, style = MaterialTheme.typography.bodySmall, color = color)
-        Spacer(Modifier.height(2.dp))
         PasswordRequirements(password)
     }
 }

@@ -83,7 +83,7 @@ fun CredentialListScreen(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
     modifier: Modifier = Modifier,
     detail: (@Composable () -> Unit)? = null,
-    initialRailWidth: Dp = 240.dp,
+    initialRailWidth: Dp = 256.dp,
     initialItemsWidth: Dp = 340.dp,
     onSplitWidthsChanged: (Dp, Dp) -> Unit = { _, _ -> },
 ) {
@@ -382,9 +382,9 @@ private fun CredentialTagFilters(
 }
 
 /**
- * Desktop/tablet navigation rail: vault card, wrapped quick filters, item-type selector and a folder card that
- * hugs its content. Consistent 16dp insets and a dock-aware bottom inset keep every control clear of the
- * floating navigation dock.
+ * Desktop/tablet navigation rail: vault card, single-row scrollable quick filters, item-type selector and a
+ * folder card that hugs its content. Keeping filters on one row and omitting centered-dock bottom clearance
+ * ensures Folders and "New folder" stay visible above the fold even on 1024x768 laptop displays.
  */
 @Composable
 private fun VaultRail(
@@ -399,7 +399,7 @@ private fun VaultRail(
                 start = Spacing.md,
                 end = Spacing.xs,
                 top = Spacing.xs,
-                bottom = dockAwareBottomPadding(Spacing.md),
+                bottom = Spacing.md,
             ),
         verticalArrangement = Arrangement.spacedBy(Spacing.smMd),
     ) {
@@ -414,7 +414,7 @@ private fun VaultRail(
         FilterChips(
             activeFilter = state.activeFilter,
             onFilterChanged = { onEvent(VaultViewModel.VaultEvent.OnFilterChanged(it)) },
-            wrap = true,
+            wrap = false,
         )
         CredentialTagFilters(
             state = state,

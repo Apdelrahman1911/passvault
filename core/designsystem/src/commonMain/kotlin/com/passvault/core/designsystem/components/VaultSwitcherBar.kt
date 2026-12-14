@@ -103,8 +103,8 @@ private fun VaultSwitcherPillContent(active: VaultChoice, vaultCount: Int, canSw
     Row(
         Modifier
             .heightIn(min = 44.dp)
-            .padding(start = 14.dp, end = if (canSwitch) 8.dp else 14.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            .padding(start = 10.dp, end = if (canSwitch) 6.dp else 10.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).background(active.color, CircleShape))
