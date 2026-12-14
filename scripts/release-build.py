@@ -234,12 +234,19 @@ def main(mode, script=None):
         scope = guard.ProcessScope()
         scopes.append(scope)
         scope.launch(Path(script).resolve(), env)
-        # The Linux iOS batch compiles, links (xtool) and signs in one producer step.
+        # The Linux iOS batch compiles, links (xtool) and signs in one producer step,
+        # backed by the workflow's disk swap file for the Kotlin/Native link spike
+        # (matching scripts/ci-run.py's Linux iOS release-link profile).
+        swap_backed = mode == "ios" and sys.platform.startswith("linux")
         deadline = time.monotonic() + (30 if mode == "smoke" else (90 if mode == "ios" else 50) * 60)
         while scope.process.poll() is None:
-            free, available = shutil.disk_usage(repo).free, guard.memory_fraction()
+            free, ram = shutil.disk_usage(repo).free, guard.memory_fraction()
+            available = guard.memory_fraction(include_swap=True) if swap_backed else ram
             result["minimum_free_bytes"] = min(result.get("minimum_free_bytes", free), free)
-            result["minimum_available_ram_fraction"] = min(result.get("minimum_available_ram_fraction", available), available)
+            result["minimum_available_ram_fraction"] = min(result.get("minimum_available_ram_fraction", ram), ram)
+            if swap_backed:
+                result["minimum_available_ram_and_swap_fraction"] = min(
+                    result.get("minimum_available_ram_and_swap_fraction", available), available)
             if free < 3 * 1024 ** 3 or available < 0.20:
                 raise RuntimeError("Release resource floor reached")
             if time.monotonic() >= deadline:

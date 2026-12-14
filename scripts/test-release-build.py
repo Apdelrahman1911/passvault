@@ -177,6 +177,11 @@ class ReleaseStagingTest(unittest.TestCase):
                 self.assertEqual(len(receipts), 1)
                 result = json.loads(receipts[0].read_text())
                 self.assertEqual((result["cleanup"], result["wrapper_stop"]), ("PASS", 0))
+                if "minimum_available_ram_fraction" in result:
+                    if mode == "ios" and sys.platform.startswith("linux"):
+                        self.assertIn("minimum_available_ram_and_swap_fraction", result)
+                    else:
+                        self.assertNotIn("minimum_available_ram_and_swap_fraction", result)
                 expected_heap = 4096 if mode == "ios" else 2048
                 self.assertEqual(result["gradle_heap_mib"], expected_heap)
                 properties = (repo / "observed-gradle.properties").read_text()
