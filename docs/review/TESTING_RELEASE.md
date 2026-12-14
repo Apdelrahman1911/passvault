@@ -1,6 +1,9 @@
 # Testing release resource boundary
 
-Version 1.0.10 reserves Store build 1017004 for a new testing publication.
+Version 1.0.11 reserves Store build 1017005 for TestFlight iOS testing on the
+`testing` branch from `main` commit `dba22b1e` (including the true-black OLED
+dark mode and mobile/desktop UI redesigns from PR #260 and PR #259).
+Build 1017004 (`v1.0.10-rc.1017004`) was previously published and must not be reused.
 Build 1017003 must not be reused: its Google Play upload was interrupted and
 its Store outcome remains unknown; its iOS archive failed before compilation.
 Build 1017002 must not be reused: the 1.0.8 GitHub run uploaded Android, but its
