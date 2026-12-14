@@ -100,6 +100,50 @@ def should_skip(group: str, name: str, version: str, filename: str, skip_pattern
     return any(fnmatch.fnmatch(coord, pat) for pat in skip_patterns)
 
 
+def build_module_url_map(repo_dir: Path) -> dict[tuple[str, str], str]:
+    """Map (component_rel_dir, metadata_file_name) -> maven_url from Gradle .module JSON files.
+
+    Gradle stores files in caches/modules-2/files-2.1 and verification-metadata.xml under the
+    logical `files[].name` (e.g. `library-release.aar`, `foo-iosArm64Main-1.0.klib`), whereas a
+    Maven2 repository serves them at `files[].url` (e.g. `components-resources-android-1.12.2.aar`).
+    """
+    mapping: dict[tuple[str, str], str] = {}
+    for mod_path in sorted(repo_dir.rglob("*.module")):
+        if not mod_path.is_file() or mod_path.is_symlink():
+            continue
+        try:
+            doc = json.loads(mod_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        comp_dir = mod_path.parent.relative_to(repo_dir).as_posix()
+        for variant in doc.get("variants") or ():
+            for f in variant.get("files") or ():
+                fname = f.get("name")
+                furl = f.get("url")
+                if isinstance(fname, str) and isinstance(furl, str) and fname and furl and "/" not in furl:
+                    mapping[(comp_dir, fname)] = furl
+    return mapping
+
+
+def remap_repo_files_from_module_metadata(repo_dir: Path, collected: dict[str, str]) -> int:
+    """Ensure every artifact whose .module `url` differs from its logical `name` is placed at `url`."""
+    mapping = build_module_url_map(repo_dir)
+    remapped = 0
+    for (comp_dir, fname), furl in mapping.items():
+        if fname == furl:
+            continue
+        src_rel = f"{comp_dir}/{fname}"
+        dst_rel = f"{comp_dir}/{furl}"
+        assert_public_artifact_path(dst_rel)
+        src = repo_dir / src_rel
+        dst = repo_dir / dst_rel
+        if src.is_file() and not dst.is_file():
+            shutil.copy2(src, dst)
+            collected[dst_rel] = collected.get(src_rel) or sha256_file(dst)
+            remapped += 1
+    return remapped
+
+
 def copy_gradle_files_cache(
     gradle_home: Path,
     repo_dir: Path,
@@ -127,6 +171,7 @@ def copy_gradle_files_cache(
                         if not dest.exists():
                             shutil.copy2(src, dest)
                         copied[rel] = sha256_file(dest)
+    remap_repo_files_from_module_metadata(repo_dir, copied)
     return copied
 
 
@@ -182,38 +227,55 @@ def complete_from_verification_metadata(
     repos: tuple[str, ...] = UPSTREAM_REPOS,
     workers: int = 8,
 ) -> tuple[int, int]:
-    """Fetch missing verified artifacts declared in gradle/verification-metadata.xml."""
-    entries = parse_verification_metadata(metadata_path)
-    missing: list[tuple[str, set[str], Path]] = []
-    for group, name, version, filename, hashes in entries:
-        if should_skip(group, name, version, filename, skip_patterns):
-            continue
-        rel = maven_rel_path(group, name, version, filename)
-        dest = repo_dir / rel
-        if rel in existing or dest.is_file():
-            # Ensure already-copied file matches verification metadata if listed.
-            digest = existing.get(rel) or sha256_file(dest)
-            if digest not in hashes:
-                raise RuntimeError(f"Checksum mismatch for {rel}: {digest} not in {sorted(hashes)}")
-            continue
-        missing.append((rel, hashes, dest))
+    """Fetch missing verified artifacts declared in gradle/verification-metadata.xml.
 
-    fetched = 0
-    unresolved = 0
-    if not missing:
+    Fetches metadata (.module/.pom) first so logical artifact names (e.g. `library-release.aar`)
+    are translated to their true Maven2 URLs via Gradle Module Metadata before fetching binaries.
+    """
+    entries = parse_verification_metadata(metadata_path)
+    metadata_entries = [e for e in entries if e[3].endswith((".module", ".pom"))]
+    artifact_entries = [e for e in entries if not e[3].endswith((".module", ".pom"))]
+
+    def fetch_batch(
+        batch: list[tuple[str, str, str, str, set[str]]],
+        url_map: dict[tuple[str, str], str],
+    ) -> tuple[int, int]:
+        missing: list[tuple[str, set[str], Path]] = []
+        for group, name, version, filename, hashes in batch:
+            if should_skip(group, name, version, filename, skip_patterns):
+                continue
+            comp_dir = "/".join(group.split(".")) + f"/{name}/{version}"
+            mapped_filename = url_map.get((comp_dir, filename), filename)
+            rel = maven_rel_path(group, name, version, mapped_filename)
+            dest = repo_dir / rel
+            if rel in existing or dest.is_file():
+                digest = existing.get(rel) or sha256_file(dest)
+                if digest not in hashes:
+                    raise RuntimeError(f"Checksum mismatch for {rel}: {digest} not in {sorted(hashes)}")
+                continue
+            missing.append((rel, hashes, dest))
+
+        fetched = 0
+        unresolved = 0
+        if not missing:
+            return fetched, unresolved
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_download_verified, rel, hashes, dest, repos) for rel, hashes, dest in missing]
+            for fut in as_completed(futures):
+                rel, result = fut.result()
+                if result and not result.startswith("FAILED:"):
+                    existing[rel] = result
+                    fetched += 1
+                else:
+                    unresolved += 1
+                    print(f"note: optional/historical metadata entry not fetched: {rel} ({result})", file=sys.stderr)
         return fetched, unresolved
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_download_verified, rel, hashes, dest, repos) for rel, hashes, dest in missing]
-        for fut in as_completed(futures):
-            rel, result = fut.result()
-            if result and not result.startswith("FAILED:"):
-                existing[rel] = result
-                fetched += 1
-            else:
-                unresolved += 1
-                print(f"note: optional/historical metadata entry not fetched: {rel} ({result})", file=sys.stderr)
-    return fetched, unresolved
+    f1, u1 = fetch_batch(metadata_entries, {})
+    url_map = build_module_url_map(repo_dir)
+    remap_repo_files_from_module_metadata(repo_dir, existing)
+    f2, u2 = fetch_batch(artifact_entries, url_map)
+    return f1 + f2, u1 + u2
 
 
 def verify_repo_hygiene(repo_dir: Path) -> list[Path]:
@@ -253,15 +315,34 @@ def build_deterministic_tar_gz(repo_dir: Path, archive_path: Path) -> tuple[str,
     return sha256_file(archive_path), len(files), total_raw_bytes
 
 
+def copy_seed_repo(seed_dir: Path, repo_dir: Path) -> dict[str, str]:
+    """Copy an existing Maven2 directory into repo_dir after hygiene checks."""
+    copied: dict[str, str] = {}
+    if not seed_dir.is_dir():
+        return copied
+    for src in verify_repo_hygiene(seed_dir):
+        rel = src.relative_to(seed_dir).as_posix()
+        dest = repo_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            shutil.copy2(src, dest)
+        copied[rel] = sha256_file(dest)
+    return copied
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gradle-home", action="append", default=[], type=Path,
                         help="Gradle user home containing caches/modules-2/files-2.1 (repeatable)")
+    parser.add_argument("--seed-repo", action="append", default=[], type=Path,
+                        help="Existing Maven2 repository directory to merge first (repeatable)")
     parser.add_argument("--verification-metadata", type=Path, default=Path("gradle/verification-metadata.xml"))
     parser.add_argument("--libs-versions", type=Path, default=Path("gradle/libs.versions.toml"))
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--complete-from-verification", action="store_true",
                         help="Download any missing verified artifacts from gradle/verification-metadata.xml")
+    parser.add_argument("--no-archive", action="store_true",
+                        help="Populate out-dir/repo without packing passvault-gradle-deps.tar.gz")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args(argv)
 
@@ -271,9 +352,12 @@ def main(argv: list[str] | None = None) -> int:
     repo_dir.mkdir(parents=True, exist_ok=True)
 
     collected: dict[str, str] = {}
+    for seed in args.seed_repo:
+        collected.update(copy_seed_repo(seed, repo_dir))
+    seeded_count = len(collected)
     for ghome in args.gradle_home:
         collected.update(copy_gradle_files_cache(ghome, repo_dir))
-    print(f"harvested_from_gradle_cache={len(collected)}")
+    print(f"seeded_from_repo={seeded_count} harvested_from_gradle_cache={len(collected) - seeded_count}")
 
     fetched = 0
     unresolved = 0
@@ -282,6 +366,11 @@ def main(argv: list[str] | None = None) -> int:
             args.verification_metadata, repo_dir, collected, workers=args.workers
         )
         print(f"completed_from_verification={fetched} unresolved_optional={unresolved}")
+
+    if args.no_archive:
+        files = verify_repo_hygiene(repo_dir)
+        print(json.dumps({"repo_dir": str(repo_dir), "file_count": len(files)}, sort_keys=True))
+        return 0
 
     archive_path = args.out_dir / "passvault-gradle-deps.tar.gz"
     archive_sha256, file_count, total_raw_bytes = build_deterministic_tar_gz(repo_dir, archive_path)

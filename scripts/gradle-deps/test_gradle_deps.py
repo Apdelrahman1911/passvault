@@ -64,6 +64,30 @@ class HarvestOfflineMavenTests(unittest.TestCase):
             self.assertEqual(count2, 1)
             self.assertEqual(sha1, sha2)
 
+    def test_remaps_gradle_module_logical_names_to_maven_urls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gcache = root / "ghome" / "caches" / "modules-2" / "files-2.1" / "io.example" / "lib-android" / "1.0.0"
+            mod_dir = gcache / "hash1"
+            aar_dir = gcache / "hash2"
+            mod_dir.mkdir(parents=True)
+            aar_dir.mkdir(parents=True)
+            (mod_dir / "lib-android-1.0.0.module").write_text(
+                json.dumps({
+                    "variants": [{
+                        "name": "releaseRuntimeElements",
+                        "files": [{"name": "library-release.aar", "url": "lib-android-1.0.0.aar"}],
+                    }]
+                }),
+                encoding="utf-8",
+            )
+            (aar_dir / "library-release.aar").write_bytes(b"fake-aar")
+            repo = root / "repo"
+            collected = harvest.copy_gradle_files_cache(root / "ghome", repo)
+            expected = "io/example/lib-android/1.0.0/lib-android-1.0.0.aar"
+            self.assertIn(expected, collected)
+            self.assertTrue((repo / expected).is_file())
+
     def test_rejects_secrets_and_apple_sdk_paths(self):
         for bad in (
             "com/example/cert/1.0/signing.p12",
