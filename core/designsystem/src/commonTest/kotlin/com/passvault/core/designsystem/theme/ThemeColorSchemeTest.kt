@@ -12,7 +12,9 @@ class ThemeColorSchemeTest {
     @Test
     fun darkThemeUsesObsidianCanvasForEveryAccent() {
         PassVaultAccent.entries.forEach { accent ->
-            assertEquals(Color(0xFF0B0F17), colorSchemeFor(darkTheme = true, accent = accent).background)
+            val scheme = colorSchemeFor(darkTheme = true, accent = accent)
+            assertEquals(Color.Black, scheme.background)
+            assertEquals(Color.Black, scheme.surfaceContainerLowest)
         }
     }
 

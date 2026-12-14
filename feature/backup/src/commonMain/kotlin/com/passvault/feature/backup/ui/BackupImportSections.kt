@@ -1,7 +1,5 @@
 package com.passvault.feature.backup.ui
 
-import com.passvault.core.designsystem.platform.projectDialogTestTags
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,20 +15,24 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.SecureTextField
-import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.generated.resources.Res
+import com.passvault.core.designsystem.platform.projectDialogTestTags
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.feature.backup.presentation.BackupRestoreFreshness
 import com.passvault.feature.backup.presentation.BackupViewModel
@@ -42,7 +44,7 @@ internal fun BackupFilePickerAction(
     state: BackupViewModel.BackupState,
     onEvent: (BackupViewModel.BackupEvent) -> Unit,
 ) {
-    Button(
+    FilledTonalButton(
         onClick = { onEvent(BackupViewModel.BackupEvent.OnImportFilePickerClick) },
         modifier = Modifier.testTag("backup.pickSource").fillMaxWidth(),
         enabled = !state.hasActiveOperation,
@@ -58,7 +60,11 @@ internal fun BackupFilePickerAction(
 @Composable
 internal fun SelectedBackupCard(state: BackupViewModel.BackupState) {
     if (state.selectedImportDisplayName.isBlank()) return
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

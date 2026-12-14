@@ -1,5 +1,6 @@
 package com.passvault.shared.navigation.adapters
 
+import com.passvault.core.designsystem.components.EditorialRowDivider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -147,14 +148,25 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
             ExpansionPage.Migration -> MigrationControls(bindings.migration)
             ExpansionPage.Sync -> {
                 val openSharing = opener(ExpansionPanel.EncryptedSharing)
-                SyncAndDevicesScreen(bindings.devices, bindings.deviceActions, onOpenEncryptedSharing = openSharing)
-                bindings.syncControls?.invoke()
-                if (openSharing == null && bindings.createEncryptedShare != null) {
-                    ItemAction(Res.string.exp_envelope) { bindings.createEncryptedShare.invoke() }
-                }
+                SyncAndDevicesScreen(
+                    bindings.devices,
+                    bindings.deviceActions,
+                    onOpenEncryptedSharing = openSharing,
+                    providerControls = bindings.syncControls,
+                    shareControls = {
+                        if (openSharing == null && bindings.createEncryptedShare != null) {
+                            ItemAction(Res.string.exp_envelope) { bindings.createEncryptedShare.invoke() }
+                        }
+                    },
+                )
             }
             ExpansionPage.AdvancedSecurity -> {
-                EditorialNavigationGroup {
+                val items = koinInject<com.passvault.shared.di.VaultItemAccess>()
+                EditorialNavigationGroup(title = stringResource(Res.string.security_hygiene)) {
+                    TrashControls(items) {
+                        context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                    }
+                    EditorialRowDivider()
                     EditorialNavigationRow(
                         icon = Icons.Default.HealthAndSafety,
                         title = stringResource(Res.string.ui_open_password_health),
@@ -164,13 +176,6 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
                 val showSchedule = ExpansionPanel.ScheduledBackups !in bindings.panels
                 if (showSchedule && bindings.configureScheduledBackup != null) {
                     ItemAction(Res.string.item_schedule) { bindings.configureScheduledBackup.invoke() }
-                }
-                val items = koinInject<com.passvault.shared.di.VaultItemAccess>()
-                TrashControls(items) {
-                    context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
-                }
-                BulkControls {
-                    context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
                 }
                 SharedAdvancedSecurity(bindings, ::opener)
             }

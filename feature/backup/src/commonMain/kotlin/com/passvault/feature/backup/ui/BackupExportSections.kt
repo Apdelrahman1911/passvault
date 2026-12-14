@@ -1,12 +1,13 @@
 package com.passvault.feature.backup.ui
 
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -18,11 +19,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.EditorialBadge
+import com.passvault.core.designsystem.components.EditorialIconTile
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.SecureTextField
-import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.feature.backup.presentation.BackupViewModel
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -30,18 +34,16 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun BackupSnapshotPanel(credentialCount: Int) {
     EditorialPanel(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            stringResource(Res.string.ui_vault_snapshot),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(
-            pluralStringResource(
-                Res.plurals.ui_credential_count,
-                credentialCount,
-                credentialCount,
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            EditorialIconTile(Icons.Default.Lock)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(Res.string.ui_vault_snapshot), style = MaterialTheme.typography.titleMedium)
+                EditorialBadge(pluralStringResource(Res.plurals.ui_credential_count, credentialCount, credentialCount))
+            }
+        }
         Text(
             stringResource(
                 Res.string.ui_attachment_files_are_packaged,

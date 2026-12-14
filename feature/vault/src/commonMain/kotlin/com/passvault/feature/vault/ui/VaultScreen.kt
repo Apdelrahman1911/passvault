@@ -1,5 +1,7 @@
 package com.passvault.feature.vault.ui
 
+import com.passvault.core.designsystem.theme.onEditorialSurface
+import com.passvault.core.designsystem.theme.editorialSurface
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -442,9 +444,10 @@ fun VaultActionDock(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            color = MaterialTheme.colorScheme.editorialSurface,
+            contentColor = MaterialTheme.colorScheme.onEditorialSurface,
             shape = CircleShape,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 3.dp,
         ) {
             Row(
@@ -522,14 +525,14 @@ private fun DockAction(
             ),
         shape = CircleShape,
         color = if (selected) {
-            MaterialTheme.colorScheme.inverseOnSurface
+            MaterialTheme.colorScheme.onEditorialSurface
         } else {
             androidx.compose.ui.graphics.Color.Transparent
         },
         contentColor = if (selected) {
-            MaterialTheme.colorScheme.inverseSurface
+            MaterialTheme.colorScheme.editorialSurface
         } else {
-            MaterialTheme.colorScheme.inverseOnSurface
+            MaterialTheme.colorScheme.onEditorialSurface
         },
     ) {
         Box(contentAlignment = Alignment.Center) {

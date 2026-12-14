@@ -2,30 +2,23 @@
 
 package com.passvault.feature.backup.ui
 
-import androidx.compose.ui.platform.testTag
-import com.passvault.core.designsystem.generated.resources.Res
-import com.passvault.core.designsystem.generated.resources.*
-import org.jetbrains.compose.resources.stringResource
-
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.passvault.feature.backup.presentation.BackupViewModel
+import androidx.compose.ui.platform.testTag
+import com.passvault.core.designsystem.components.EditorialTabs
+import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
+import com.passvault.feature.backup.presentation.BackupViewModel
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun BackupScreen(
@@ -54,40 +47,24 @@ fun BackupScreen(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
-            PrimaryTabRow(selectedTabIndex = state.selectedTab.ordinal) {
-                BackupViewModel.BackupTab.entries.forEach { tab ->
-                    Tab(
-                        modifier = Modifier.testTag("backup.${tab.name.lowercase()}"),
-                        selected = state.selectedTab == tab,
-                        onClick = { onEvent(BackupViewModel.BackupEvent.OnTabChanged(tab)) },
-                        enabled = !state.hasActiveOperation && !state.showRestoreConfirmation,
-                        text = {
-                            Text(
-                                when (tab) {
-                                    BackupViewModel.BackupTab.EXPORT ->
-                                        stringResource(Res.string.ui_create_backup)
-                                    BackupViewModel.BackupTab.IMPORT ->
-                                        stringResource(Res.string.ui_restore_backup)
-                                },
-                            )
-                        },
-                        icon = {
-                            Icon(
-                                when (tab) {
-                                    BackupViewModel.BackupTab.EXPORT -> Icons.Default.Upload
-                                    BackupViewModel.BackupTab.IMPORT -> Icons.Default.Download
-                                },
-                                contentDescription = null,
-                            )
-                        },
-                    )
-                }
+        val tabs: @Composable () -> Unit = {
+            EditorialTabs(
+                labels = listOf(
+                    stringResource(Res.string.ui_create_backup),
+                    stringResource(Res.string.ui_restore_backup),
+                ),
+                selected = state.selectedTab.ordinal,
+                tag = { "backup.${BackupViewModel.BackupTab.entries[it].name.lowercase()}" },
+                enabled = !state.hasActiveOperation && !state.showRestoreConfirmation,
+            ) { index ->
+                onEvent(BackupViewModel.BackupEvent.OnTabChanged(BackupViewModel.BackupTab.entries[index]))
             }
-            when (state.selectedTab) {
-                BackupViewModel.BackupTab.EXPORT -> BackupExportContent(state, onEvent)
-                BackupViewModel.BackupTab.IMPORT -> BackupImportContent(state, onEvent)
-            }
+        }
+        when (state.selectedTab) {
+            BackupViewModel.BackupTab.EXPORT ->
+                BackupExportContent(state, onEvent, Modifier.padding(padding), tabs = tabs)
+            BackupViewModel.BackupTab.IMPORT ->
+                BackupImportContent(state, onEvent, Modifier.padding(padding), tabs = tabs)
         }
     }
 }

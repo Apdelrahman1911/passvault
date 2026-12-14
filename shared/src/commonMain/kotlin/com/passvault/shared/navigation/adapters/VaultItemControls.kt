@@ -1,5 +1,21 @@
 package com.passvault.shared.navigation.adapters
 
+import com.passvault.core.database.item.VaultItemSummary
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import com.passvault.core.designsystem.components.EditorialRowDivider
+import com.passvault.core.designsystem.components.EditorialBadge
+import com.passvault.core.designsystem.components.EditorialIconTile
+import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +87,7 @@ internal fun ItemAction(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    tonal: Boolean = false,
     onClick: suspend () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -102,7 +119,14 @@ internal fun ItemAction(
         }
         return
     }
-    TextButton(modifier = modifier, enabled = enabled && !busy, onClick = click) { Text(stringResource(label)) }
+    if (tonal) {
+        FilledTonalButton(
+            onClick = click, enabled = enabled && !busy, modifier = modifier,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) { Text(stringResource(label)) }
+    } else {
+        TextButton(modifier = modifier, enabled = enabled && !busy, onClick = click) { Text(stringResource(label)) }
+    }
     if (busy) CircularProgressIndicator(Modifier.padding(4.dp))
     if (failed) Text(stringResource(Res.string.error_credential_invalid_data))
 }
@@ -302,12 +326,21 @@ internal fun ConfirmItemAction(
     buttonLabel: StringResource = title,
     confirmLabel: StringResource = title,
     icon: ImageVector? = null,
+    destructive: Boolean = false,
     action: suspend () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
     val triggerModifier = tag?.let { Modifier.testTag(it) } ?: Modifier
     if (icon != null) {
         EditorialActionRow(icon, stringResource(buttonLabel), { confirm = true }, triggerModifier)
+    } else if (destructive) {
+        OutlinedButton(
+            onClick = { confirm = true },
+            modifier = triggerModifier,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) { Text(stringResource(buttonLabel)) }
     } else {
         TextButton({ confirm = true }, triggerModifier) {
             Text(stringResource(buttonLabel))
@@ -348,12 +381,12 @@ internal fun DuplicateAction(
 
 @Composable
 internal fun TrashControls(access: VaultItemAccess, restored: () -> Unit) {
-    var rows by remember { mutableStateOf(emptyList<Pair<CredentialId, String>>()) }
+    var rows by remember { mutableStateOf(emptyList<VaultItemSummary>()) }
     var open by remember { mutableStateOf(false) }
     suspend fun reload() {
-        rows = access.repository.summaries(trash = true).map { it.id to it.title }
+        rows = access.repository.summaries(trash = true)
     }
-    ItemAction(Res.string.item_trash) {
+    ItemAction(Res.string.item_trash, icon = Icons.Default.Delete) {
         if (open) rows = emptyList()
         else {
             access.purgeExpiredTrash()
@@ -362,25 +395,73 @@ internal fun TrashControls(access: VaultItemAccess, restored: () -> Unit) {
         open = !open
     }
     if (open) {
-        ItemAction(Res.string.item_purge_expired) { access.purgeExpiredTrash(); reload(); restored() }
-        rows.forEach { (id, title) ->
-            key(id) {
-                Text(title)
-                ItemAction(Res.string.item_restore) {
-                    access.repository.restoreFromTrash(id).clearSensitiveValues()
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EditorialBadge(rows.size.toString())
+            ItemAction(Res.string.item_purge_expired, tonal = true) {
+                access.purgeExpiredTrash()
+                reload()
+                restored()
+            }
+        }
+        if (rows.isEmpty()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                EditorialIconTile(Icons.Default.Delete)
+                Text(stringResource(Res.string.trash_empty), Modifier.padding(start = 12.dp))
+            }
+        }
+        rows.forEach { item ->
+            key(item.id) {
+                TrashItem(item, access) {
                     reload()
                     restored()
                 }
-                ConfirmItemAction(
-                    title = Res.string.ui_delete_credential_permanently,
-                    message = Res.string.ui_delete_credential_backup_warning,
-                    buttonLabel = Res.string.credential_delete_permanently_action,
-                    confirmLabel = Res.string.action_delete,
-                ) {
-                    access.repository.permanentlyDelete(id)
-                    reload()
-                    restored()
-                }
+            }
+        }
+    }
+    EditorialRowDivider()
+    BulkControls(open) {
+        if (open) reload()
+        restored()
+    }
+}
+
+@Composable
+private fun TrashItem(item: VaultItemSummary, access: VaultItemAccess, changed: suspend () -> Unit) {
+    EditorialPanel(
+        Modifier.fillMaxWidth().padding(6.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            EditorialIconTile(Icons.Default.Lock, modifier = Modifier.size(36.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    item.trashPurgeAt?.let { stringResource(Res.string.trash_purge_date, it.dateText()) }
+                        ?: stringResource(Res.string.trash_retention),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ItemAction(Res.string.item_restore, tonal = true) {
+                access.repository.restoreFromTrash(item.id).clearSensitiveValues()
+                changed()
+            }
+            ConfirmItemAction(
+                title = Res.string.ui_delete_credential_permanently,
+                message = Res.string.ui_delete_credential_backup_warning,
+                buttonLabel = Res.string.credential_delete_permanently_action,
+                confirmLabel = Res.string.action_delete,
+                destructive = true,
+            ) {
+                access.repository.permanentlyDelete(item.id)
+                changed()
             }
         }
     }

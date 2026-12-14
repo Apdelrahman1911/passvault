@@ -2,6 +2,14 @@
 
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
@@ -72,17 +80,18 @@ private fun SharedMigrationControls() {
     val scope = rememberCoroutineScope()
     val actions = remember(repository, files, otp, scope) { SharedMigrationActions(repository, files, otp, scope) }
     val wizard = remember(actions) { MigrationWizard(actions) }
-    MigrationWizardScreen(wizard)
-    if (wizard.state.format == MigrationFormat.Json || wizard.state.exportFormat == MigrationFormat.Json) {
-        MigrationVariant(Res.string.migration_passvault_json, actions.passVaultJson, !wizard.state.isWorking) {
-            actions.passVaultJson = it
-            if (wizard.state.format == MigrationFormat.Json) wizard.select()
+    MigrationWizardScreen(wizard) { format ->
+        if (format == MigrationFormat.Json) {
+            MigrationVariant(Res.string.migration_passvault_json, actions.passVaultJson, !wizard.state.isWorking) {
+                actions.passVaultJson = it
+                if (wizard.state.format == MigrationFormat.Json) wizard.select()
+            }
         }
-    }
-    if (wizard.state.format == MigrationFormat.Csv || wizard.state.exportFormat == MigrationFormat.Csv) {
-        MigrationVariant(Res.string.migration_encrypted_csv, actions.encryptedCsv, !wizard.state.isWorking) {
-            actions.encryptedCsv = it
-            if (wizard.state.format == MigrationFormat.Csv) wizard.select()
+        if (format == MigrationFormat.Csv) {
+            MigrationVariant(Res.string.migration_encrypted_csv, actions.encryptedCsv, !wizard.state.isWorking) {
+                actions.encryptedCsv = it
+                if (wizard.state.format == MigrationFormat.Csv) wizard.select()
+            }
         }
     }
     actions.prompt?.let { request ->
@@ -97,8 +106,13 @@ private fun MigrationVariant(
     enabled: Boolean,
     change: (Boolean) -> Unit,
 ) {
-    Row {
-        Checkbox(selected, change, enabled = enabled)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(selected, enabled, Role.Checkbox, onValueChange = change),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(selected, onCheckedChange = null, enabled = enabled)
         Text(stringResource(title))
     }
 }

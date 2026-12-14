@@ -1,5 +1,11 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
@@ -49,12 +55,19 @@ internal fun VaultKdfControls() {
     var timings by remember { mutableStateOf(emptyMap<Argon2idProfile, Long>()) }
 
     presets.forEach { (profile, label) ->
-        OutlinedButton(onClick = { pending = profile }, enabled = !busy) {
+        OutlinedButton(
+            onClick = { pending = profile },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        ) {
             val name = stringResource(label)
-            Text(timings[profile]?.let { stringResource(Res.string.kdf_measurement, name, it) } ?: name)
+            val result = timings[profile]?.let { stringResource(Res.string.kdf_measurement, name, it) }
+            Text(result ?: name, Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
         }
     }
-    OutlinedButton(enabled = !busy, onClick = {
+    OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
         busy = true
         status = null
         scope.launch {

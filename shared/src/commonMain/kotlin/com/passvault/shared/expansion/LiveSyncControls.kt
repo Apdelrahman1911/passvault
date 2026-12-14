@@ -1,5 +1,15 @@
 package com.passvault.shared.expansion
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.passvault.core.designsystem.components.EditorialBadge
+import com.passvault.core.designsystem.components.EditorialChoice
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,7 +39,8 @@ internal fun LiveSyncControls(controller: LiveSyncDevicesController) {
     var incomingGrant by remember { mutableStateOf("") }
     val token = rememberSecretInput()
     val working = details.status == SyncStatus.Working
-    PanelChoice(provider.title(), devices.supported.sortedBy { it.ordinal }, { it.title() }) { provider = it }
+    EditorialChoice(provider, devices.supported.sortedBy { it.ordinal }, { it.title() }) { provider = it }
+    ShowSyncStatus(details)
     if (provider != SyncProvider.Off) {
         PanelInput(endpoint, { endpoint = it.take(1024) }, Res.string.item_endpoint)
         PanelInput(namespace, { namespace = it.take(128) }, Res.string.live_sync_namespace)
@@ -38,24 +49,41 @@ internal fun LiveSyncControls(controller: LiveSyncDevicesController) {
         }
     }
     val valid = canSaveSync(provider, endpoint, namespace, controller.requiresServerToken)
-    PanelButton(Res.string.action_save, !working && valid) {
-        controller.configure(provider, endpoint, namespace, token.text)
-        token.clear()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            enabled = !working && valid,
+            onClick = {
+                controller.configure(provider, endpoint, namespace, token.text)
+                token.clear()
+            },
+        ) { Text(stringResource(Res.string.action_save)) }
+        OutlinedButton(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            enabled = !working && details.provider != SyncProvider.Off,
+            onClick = { controller.syncNow() },
+        ) { Text(stringResource(Res.string.live_sync_now)) }
     }
-    PanelButton(Res.string.live_sync_now, !working && details.provider != SyncProvider.Off) { controller.syncNow() }
     if (controller.canManageMembership) {
-        LiveSyncPairingControls(
-            controller = controller,
-            details = details,
-            working = working,
-            peerCard = peerCard,
-            onPeerCard = { peerCard = it },
-            incomingGrant = incomingGrant,
-            onIncomingGrant = { incomingGrant = it },
-            issuedGrant = issuedGrant,
-        )
+        var expanded by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(Res.string.sync_pairing_options))
+        }
+        if (expanded) {
+            LiveSyncPairingControls(
+                controller = controller,
+                details = details,
+                working = working,
+                peerCard = peerCard,
+                onPeerCard = { peerCard = it },
+                incomingGrant = incomingGrant,
+                onIncomingGrant = { incomingGrant = it },
+                issuedGrant = issuedGrant,
+            )
+        }
     }
-    ShowSyncStatus(details)
 }
 
 @Composable
@@ -97,13 +125,13 @@ private fun LiveSyncPairingControls(
 @Composable
 private fun ShowSyncStatus(details: SyncDetails) {
     val statusResource = when (details.status) {
-        SyncStatus.Idle -> null
+        SyncStatus.Idle -> Res.string.exp_available
         SyncStatus.Working -> Res.string.live_sync_working
         SyncStatus.UpToDate -> Res.string.live_ok
         SyncStatus.Conflict -> Res.string.exp_conflict
         SyncStatus.Failed -> Res.string.live_failed
     }
-    statusResource?.let { Text(stringResource(it)) }
+    EditorialBadge(stringResource(statusResource), details.status != SyncStatus.Failed)
     details.lastSync?.let {
         Text(stringResource(Res.string.exp_last_sync, Instant.fromEpochMilliseconds(it).toString()))
     }
