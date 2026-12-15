@@ -1,8 +1,11 @@
 # Testing release resource boundary
 
-Version 1.0.11 reserves Store build 1017006 for TestFlight iOS testing on the
-`testing` branch from `main` commit `dba22b1e` (including the true-black OLED
-dark mode and mobile/desktop UI redesigns from PR #260 and PR #259).
+Version 1.0.12 reserves Store build 1017007 for TestFlight iOS testing on the
+`testing` branch from `main` commit `66f844fa` (PR #262: iOS Advanced Security
+cross-tab crash fix, post-crash WAL recovery & retry fix, dock-aware snackbars,
+and full-page per-type Add Secret & Secret Details/Edit screens).
+Build 1017006 (`1.0.11`) was published to Internal and External TestFlight and
+must not be reused.
 Build 1017005 was rejected by App Store Connect validation (`ITMS-90507` /
 `ITMS-90534`) because Linux-built `xtool` `Info.plist` omitted Xcode's `DT*`
 toolchain metadata keys, and must not be reused.
