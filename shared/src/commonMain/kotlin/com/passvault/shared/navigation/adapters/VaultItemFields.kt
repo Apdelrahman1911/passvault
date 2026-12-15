@@ -6,6 +6,7 @@ import com.passvault.core.domain.item.ItemPayload
 import com.passvault.core.domain.item.RecoveryCode
 import com.passvault.core.domain.item.VaultItemType
 import com.passvault.core.domain.model.SensitiveText
+import kotlin.time.Instant
 import org.jetbrains.compose.resources.StringResource
 
 internal val VaultItemType.label: StringResource get() = when (this) {
@@ -118,3 +119,78 @@ internal fun ItemPayload.displayValues(): List<String> = when (this) {
 }
 
 private fun SensitiveText?.displayText() = this?.toStringUnsafe().orEmpty()
+
+// Keep the positional import format above independent of the full editor projection.
+internal fun VaultItemType.formFields(): List<PayloadField> {
+    if (this == VaultItemType.ENCRYPTED_FILE || this == VaultItemType.CUSTOM_TEMPLATE) return emptyList()
+    val empty = payload(List(fields().size) { "" })
+    return try {
+        empty.editableFields()
+    } finally {
+        empty.clear()
+    }
+}
+
+internal fun VaultItemType.formPayload(
+    edits: Map<String, String>,
+    otp: com.passvault.core.otp.TotpService,
+): ItemPayload {
+    // A note is the only empty payload that owns a non-null secret.
+    if (this == VaultItemType.SECURE_NOTE) return ItemPayload.SecureNote(SensitiveText.from(edits["text"].orEmpty()))
+    return payload(List(fields().size) { "" }).withEditedFields(edits, otp)
+}
+
+internal val PayloadField.masked: Boolean
+    get() = key in setOf(
+        "password", "otp", "number", "cvv", "pin", "account", "iban", "privateKey", "privatePem",
+        "hardwareRef", "passphrase", "key", "uri", "codes", "nationalId", "license",
+    )
+
+internal val PayloadField.range: IntRange?
+    get() = when (key) {
+        "port" -> 1..65535
+        "month" -> 1..12
+        "year" -> 1..9999
+        "seats" -> 1..Int.MAX_VALUE
+        else -> null
+    }
+
+internal fun PayloadField.valid(input: String): Boolean {
+    val bounds = range ?: return true
+    return input.isEmpty() || input.toIntOrNull()?.let { it in bounds } == true
+}
+
+internal fun PayloadField.formLabel(type: VaultItemType): StringResource = when (key) {
+    "holder" -> if (type == VaultItemType.CREDIT_CARD || type == VaultItemType.DEBIT_CARD) {
+        Res.string.typed_cardholder
+    } else label
+    "hidden" -> Res.string.typed_hidden
+    "ssid" -> Res.string.typed_ssid
+    "uri" -> Res.string.typed_uri
+    "scopes" -> Res.string.typed_scopes
+    else -> label
+}
+
+internal fun Long?.dateText(): String = this?.let {
+    Instant.fromEpochMilliseconds(it).toString().substringBefore('T')
+}.orEmpty()
+
+internal fun Map<String, String>.formEdits(): Map<String, String> {
+    val scopes = get("scopes") ?: return toMap()
+    return this + ("scopes" to scopes.split(',', '،', '\n').joinToString("\n") { it.trim() })
+}
+
+internal fun List<PayloadField>.orderedFor(type: VaultItemType): List<PayloadField> {
+    val order = when (type) {
+        VaultItemType.WIFI_CREDENTIAL -> listOf("ssid", "security", "password", "identity", "hidden")
+        VaultItemType.CERTIFICATE -> listOf("issuer", "serial", "chainPem", "privatePem", "hardwareRef")
+        VaultItemType.SSH_KEY -> listOf("publicKey", "privateKey", "passphrase", "hardwareRef")
+        VaultItemType.API_KEY -> listOf("service", "endpoint", "key", "scopes")
+        VaultItemType.IDENTITY -> listOf("fullName", "email", "phone", "address", "nationalId")
+        VaultItemType.PASSPORT -> listOf("holder", "country", "issued", "birthDate", "number")
+        VaultItemType.DRIVERS_LICENSE -> listOf("holder", "jurisdiction", "classes", "number")
+        VaultItemType.LICENSE_KEY -> listOf("product", "owner", "seats", "license")
+        else -> emptyList()
+    }
+    return sortedBy { order.indexOf(it.key) }
+}

@@ -128,12 +128,14 @@ class VaultDatabaseBootstrapTest {
     }
 
     @Test
-    fun `a complete WAL bundle is accepted and its committed content is visible`() = runTest {
+    fun `a complete WAL bundle and a post-crash WAL without shm both recover cleanly`() = runTest {
         withTempDirectory { directory ->
             val source = directory.resolve("source.db")
-            val target = directory.resolve("target/vault.db")
+            val completeTarget = directory.resolve("complete/vault.db")
+            val crashedTarget = directory.resolve("crashed/vault.db")
             createValidDatabase(source)
-            Files.createDirectories(target.parent)
+            Files.createDirectories(completeTarget.parent)
+            Files.createDirectories(crashedTarget.parent)
 
             BundledSQLiteDriver().open(source.toString()).use { connection ->
                 connection.prepare("PRAGMA journal_mode = WAL").use { statement ->
@@ -145,19 +147,25 @@ class VaultDatabaseBootstrapTest {
                 connection.execSQL("INSERT INTO wal_probe (value) VALUES ('committed-in-wal')")
                 assertTrue(Files.size(Path.of(source.toString() + "-wal")) > 0L)
 
-                copyDatabaseBundle(source, target)
+                copyDatabaseBundle(source, completeTarget)
+                copyDatabaseBundle(source, crashedTarget)
             }
+            // Simulate an abrupt crash / cold relaunch where -shm is absent while -wal still holds frames.
+            Files.deleteIfExists(Path.of(crashedTarget.toString() + "-shm"))
+            assertTrue(Files.size(Path.of(crashedTarget.toString() + "-wal")) > 0L)
 
-            val bootstrap = bootstrap(target) { openDatabase(target) }
-            assertEquals(VaultDatabaseBootstrapResult.Ready, bootstrap.openAndVerify())
-            val value = bootstrap.database().useReaderConnection { pooled ->
-                pooled.usePrepared("SELECT value FROM wal_probe") { statement ->
-                    check(statement.step())
-                    statement.getText(0)
+            listOf(completeTarget, crashedTarget).forEach { target ->
+                val bootstrap = bootstrap(target) { openDatabase(target) }
+                assertEquals(VaultDatabaseBootstrapResult.Ready, bootstrap.openAndVerify())
+                val value = bootstrap.database().useReaderConnection { pooled ->
+                    pooled.usePrepared("SELECT value FROM wal_probe") { statement ->
+                        check(statement.step())
+                        statement.getText(0)
+                    }
                 }
+                assertEquals("committed-in-wal", value)
+                bootstrap.close()
             }
-            assertEquals("committed-in-wal", value)
-            bootstrap.close()
         }
     }
 

@@ -8,6 +8,7 @@ import com.passvault.core.navigation.NavigationMutation
 import com.passvault.core.navigation.NavigationRejection
 import com.passvault.core.navigation.NavigationToken
 import com.passvault.core.navigation.PassVaultRoute
+import com.passvault.core.navigation.TopLevelDestination
 import com.passvault.core.security.ClipboardService
 import com.passvault.feature.backup.presentation.BackupViewModel
 import com.passvault.feature.onboarding.presentation.OnboardingViewModel
@@ -32,6 +33,16 @@ internal class RouteAdapterContext(
     fun push(route: PassVaultRoute, token: NavigationToken) {
         if (!backCoordinator.canLeaveForForwardNavigation()) return
         navigator.pushSingleTop(route, token).checkExpected()
+    }
+
+    fun openInTab(
+        destination: TopLevelDestination,
+        route: PassVaultRoute? = null,
+        resetStack: Boolean = false,
+        token: NavigationToken,
+    ) {
+        if (!backCoordinator.canLeaveForForwardNavigation()) return
+        navigator.openInTab(destination, route, resetStack, token).checkExpected()
     }
 
     fun popAfterGuard(token: NavigationToken) {
