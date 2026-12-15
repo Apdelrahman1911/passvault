@@ -16,44 +16,32 @@ import com.passvault.core.designsystem.components.EditorialRowDivider
 import com.passvault.core.designsystem.components.EditorialBadge
 import com.passvault.core.designsystem.components.EditorialIconTile
 import com.passvault.core.designsystem.components.EditorialPanel
-import com.passvault.core.designsystem.components.dockAwareBottomPadding
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.passvault.core.designsystem.components.EditorialActionRow
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -70,12 +58,10 @@ import com.passvault.core.otp.TotpService
 import com.passvault.shared.di.VaultItemAccess
 import com.passvault.shared.di.summaries
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Instant
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 
 /**
  * Asynchronous action button. With an [icon] it renders as a full-width grouped action row (used for secondary
@@ -131,97 +117,13 @@ internal fun ItemAction(
     if (failed) Text(stringResource(Res.string.error_credential_invalid_data))
 }
 
-@Composable
-internal fun ItemTypeSelector(
-    access: VaultItemAccess,
-    folder: String?,
-    enabled: Boolean,
-    created: (CredentialId) -> Unit,
-) {
-    var menu by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(VaultItemType.LOGIN) }
-    Box {
-        OutlinedButton({ menu = true }, enabled = enabled) { Text(stringResource(selected.label)) }
-        DropdownMenu(menu, { menu = false }) {
-            VaultItemType.entries.forEach {
-                DropdownMenuItem({ Text(stringResource(it.label)) }, { selected = it; menu = false })
-            }
-        }
-    }
-    if (selected != VaultItemType.LOGIN) {
-        TypedCreateDialog(access, selected, folder, { selected = VaultItemType.LOGIN }, created)
-    }
-}
-
-@Composable
-private fun TypedCreateDialog(
-    access: VaultItemAccess, type: VaultItemType, folder: String?, dismiss: () -> Unit, created: (CredentialId) -> Unit,
-) {
-    val fields = remember(type) { type.fields() }
-    val values = remember(type) { mutableStateListOf<String>().apply { repeat(fields.size) { add("") } } }
-    val fileCreator = LocalExpansionBindings.current.createEncryptedFile
-    var templates by remember { mutableStateOf(emptyList<ItemTemplate>()) }
-    var template by remember { mutableStateOf<ItemTemplate?>(null) }
-    val templateValues = remember(template) { mutableStateMapOf<String, String>() }
-    var templateError by remember { mutableStateOf(false) }
-    var templateGeneration by remember { mutableIntStateOf(0) }
-    if (type == VaultItemType.CUSTOM_TEMPLATE) {
-        LaunchedEffect(access, templateGeneration) {
-            try {
-                val next = access.templates.list()
-                templates.forEach(ItemTemplate::clearTemplate)
-                templates = next
-                templateError = false
-            }
-            catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { templateError = true }
-        }
-        DisposableEffect(access) { onDispose {
-            templates.forEach(ItemTemplate::clearTemplate)
-        } }
-    }
-    var title by remember { mutableStateOf("") }
-    var expiry by remember { mutableStateOf("") }
-    val expiresAt = dateValue(expiry)
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(type.label)) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(title, { title = it }, label = { Text(stringResource(Res.string.ui_title)) })
-            if (type == VaultItemType.ENCRYPTED_FILE && fileCreator == null) {
-                Text(stringResource(Res.string.exp_unavailable))
-            }
-            if (type == VaultItemType.CUSTOM_TEMPLATE) {
-                TemplateFields(templates, template, templateError, templateValues) { template = it }
-                if (templateError) ItemAction(Res.string.action_retry) { templateGeneration++ }
-                TemplateControls(access.templates, template) {
-                    template = null
-                    templateGeneration++
-                }
-            } else fields.forEachIndexed { i, label ->
-                OutlinedTextField(values[i], { values[i] = it }, label = { Text(stringResource(label)) },
-                    visualTransformation = PasswordVisualTransformation())
-            }
-            ExpiryField(expiry) { expiry = it }
-        }
-    }, confirmButton = {
-        val available = type.canCreate(fileCreator != null, template != null)
-        val valid = title.isNotBlank() && (expiry.isEmpty() || expiresAt != null)
-        ItemAction(Res.string.action_save, available && valid) {
-            if (type == VaultItemType.ENCRYPTED_FILE) {
-                requireNotNull(fileCreator)(title, folder?.let(::FolderId), expiresAt)?.let(created)
-            } else {
-                val draft = ItemDraft(title, folder, expiresAt, type, values)
-                draft.save(access, template, templateValues, created)
-            }
-        }
-    }, dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } })
-}
-
 internal fun dateValue(date: String) = if (date.length == 10)
     runCatching { Instant.parse(date + "T00:00:00Z").toEpochMilliseconds() }.getOrNull() else null
 
 @Composable
-private fun ExpiryField(date: String, change: (String) -> Unit) {
-    OutlinedTextField(date, change, singleLine = true, label = { Text(stringResource(Res.string.item_expiry)) },
+internal fun ExpiryField(date: String, change: (String) -> Unit) {
+    OutlinedTextField(date, change, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(stringResource(Res.string.item_expiry)) },
         isError = date.isNotEmpty() && dateValue(date) == null,
         supportingText = {
             if (date.isNotEmpty() && dateValue(date) == null) Text(stringResource(Res.string.item_invalid_date))
@@ -237,6 +139,7 @@ internal fun ItemDetails(
     copied: (CredentialId) -> Unit,
     copySensitive: suspend (String) -> Boolean,
     currentEntry: Boolean,
+    onBack: () -> Unit,
     onEdit: () -> Unit,
 ) {
     var item by remember(id) { mutableStateOf<VaultItem?>(null) }
@@ -261,37 +164,25 @@ internal fun ItemDetails(
         }
     }
     DisposableEffect(id) { onDispose { item?.clearSensitiveValues() } }
-    Column(
-        Modifier
-            .testTag("screen.vault.credential-detail")
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = dockAwareBottomPadding()),
-    ) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = currentEntry && LocalExpansionSession.current != null && lifecycle == Lifecycle.State.RESUMED
+    val feedback = remember(id) { androidx.compose.material3.SnackbarHostState() }
+    val trash: suspend () -> Unit = { access.trash(id); changed() }
+    TypedPage("screen.vault.credential-detail", onBack, feedback, actions = {
+        if (active && item != null) DetailActions(onEdit, trash)
+    }) {
         if (failed) {
             Text(stringResource(Res.string.error_vault_load))
             ItemAction(Res.string.action_retry) { generation++ }
         } else if (item == null) {
             CircularProgressIndicator()
-        }
-        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-        item?.let { current ->
-            key(current.revision) {
-                Text(current.title.toStringUnsafe(), style = MaterialTheme.typography.headlineMedium)
-                Text(stringResource(current.body.type.label))
-                if (LocalExpansionSession.current != null && currentEntry && lifecycle == Lifecycle.State.RESUMED) {
-                    ItemFields(current, copySensitive)
-                    TextButton(onEdit, Modifier.testTag("credential.edit")) {
-                        Text(stringResource(Res.string.action_edit))
-                    }
-                }
-                TypedAttachmentControls(id) { generation++ }
-                DuplicateAction(access, id, copied)
-                ItemHistory(access, id, revisions) { generation++ }
-                ConfirmItemAction(Res.string.item_to_trash, Res.string.item_trash_notice, "credential.delete") {
-                    access.trash(id)
-                    changed()
+        } else if (active) {
+            item?.let { current ->
+                key(id, current.revision) {
+                    TypedDetails(current, feedback, copySensitive)
+                    TypedAttachmentControls(id) { generation++ }
+                    if (revisions.isNotEmpty()) ItemHistory(access, id, revisions) { generation++ }
+                    ItemActions(access, id, copied, trash)
                 }
             }
         }
@@ -300,17 +191,19 @@ internal fun ItemDetails(
 
 @Composable
 private fun ItemHistory(access: VaultItemAccess, id: CredentialId, revisions: List<String>, reload: () -> Unit) {
-    Text(stringResource(Res.string.item_history))
-    revisions.forEachIndexed { index, revision ->
-        key(revision) {
-            Text(stringResource(Res.string.item_revision_number, index + 1))
-            ConfirmItemAction(Res.string.item_restore, Res.string.item_restore_revision) {
-                access.repository.restoreRevision(id, revision).clearSensitiveValues()
-                reload()
+    TypedSection(stringResource(Res.string.item_history)) {
+        revisions.forEachIndexed { index, revision ->
+            key(revision) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(Res.string.item_revision_number, index + 1), Modifier.weight(1f))
+                    ConfirmItemAction(Res.string.item_restore, Res.string.item_restore_revision) {
+                        access.repository.restoreRevision(id, revision).clearSensitiveValues()
+                        reload()
+                    }
+                }
+                EditorialRowDivider()
             }
         }
-    }
-    if (revisions.isNotEmpty()) {
         ConfirmItemAction(Res.string.credential_clear_history, Res.string.credential_clear_history_message) {
             access.repository.clearHistory(id)
             reload()
@@ -327,12 +220,18 @@ internal fun ConfirmItemAction(
     confirmLabel: StringResource = title,
     icon: ImageVector? = null,
     destructive: Boolean = false,
+    compact: Boolean = false,
     action: suspend () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
     val triggerModifier = tag?.let { Modifier.testTag(it) } ?: Modifier
-    if (icon != null) {
-        EditorialActionRow(icon, stringResource(buttonLabel), { confirm = true }, triggerModifier)
+    if (compact && icon != null) {
+        androidx.compose.material3.IconButton({ confirm = true }, triggerModifier) {
+            androidx.compose.material3.Icon(icon, stringResource(buttonLabel), tint = MaterialTheme.colorScheme.error)
+        }
+    } else if (icon != null) {
+        EditorialActionRow(icon, stringResource(buttonLabel), { confirm = true }, triggerModifier,
+            destructive = destructive)
     } else if (destructive) {
         OutlinedButton(
             onClick = { confirm = true },
@@ -490,34 +389,6 @@ internal fun LegacyExpiryAction(access: VaultItemAccess, id: CredentialId, expir
 }
 
 @Composable
-private fun ItemFields(item: VaultItem, copySensitive: suspend (String) -> Boolean) {
-    item.body.editableFields().filter { it.value.isNotEmpty() }.forEach { field ->
-        key(field.key) { ProtectedItemField(stringResource(field.label), field.value, copySensitive) }
-    }
-    item.notes?.let { ProtectedItemField(stringResource(Res.string.ui_notes), it.toStringUnsafe(), copySensitive) }
-    item.fields.forEach { field ->
-        key(field.id) { ProtectedItemField(field.name, field.value.toStringUnsafe(), copySensitive) }
-    }
-}
-
-@Composable
-private fun ProtectedItemField(label: String, value: String, copySensitive: suspend (String) -> Boolean) {
-    var reveal by remember { mutableStateOf(false) }
-    LaunchedEffect(reveal) {
-        if (reveal) {
-            delay(15_000)
-            reveal = false
-        }
-    }
-    Text(label)
-    TextButton({ reveal = !reveal }) {
-        Text(stringResource(if (reveal) Res.string.action_hide else Res.string.action_show))
-    }
-    ItemAction(Res.string.action_copy) { check(copySensitive(value)) }
-    if (reveal) Text(value)
-}
-
-@Composable
 internal fun TypedItemEditor(access: VaultItemAccess, id: CredentialId, dismiss: () -> Unit, saved: () -> Unit) {
     var item by remember(id) { mutableStateOf<VaultItem?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
@@ -546,37 +417,7 @@ internal fun TypedItemEditor(access: VaultItemAccess, id: CredentialId, dismiss:
     }
 }
 
-@Composable
-private fun EditItem(access: VaultItemAccess, item: VaultItem, dismiss: () -> Unit, saved: () -> Unit) {
-    val fields = remember(item.revision) { item.body.editableFields() }
-    val values = remember(item.revision) { mutableStateMapOf<String, String>() }
-    val custom = remember(item.revision) { mutableStateMapOf<String, String>() }
-    val otp = koinInject<TotpService>()
-    var title by remember(item.revision) { mutableStateOf(item.title.toStringUnsafe()) }
-    var notes by remember(item.revision) { mutableStateOf(item.notes?.toStringUnsafe().orEmpty()) }
-    var expiry by remember(item.revision) { mutableStateOf(item.expiresAt.dateText()) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(Res.string.action_edit)) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(title, { title = it }, label = { Text(stringResource(Res.string.ui_title)) })
-            ItemInput(stringResource(Res.string.ui_notes), notes) { notes = it }
-            ExpiryField(expiry) { expiry = it }
-            fields.forEach { field ->
-                ItemInput(stringResource(field.label), values[field.key] ?: field.value) { values[field.key] = it }
-            }
-            item.fields.forEach { field ->
-                val id = field.id.value
-                ItemInput(field.name, custom[id] ?: field.value.toStringUnsafe()) { custom[id] = it }
-            }
-        }
-    }, confirmButton = {
-        ItemAction(Res.string.action_save, title.isNotBlank() && (expiry.isEmpty() || dateValue(expiry) != null)) {
-            saveItemEdits(access, item, ItemEdits(title, notes, expiry, values, custom), otp)
-            saved()
-        }
-    }, dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } })
-}
-
-private class ItemEdits(
+internal class ItemEdits(
     val title: String,
     val notes: String,
     val expiry: String,
@@ -584,7 +425,7 @@ private class ItemEdits(
     val custom: Map<String, String>,
 )
 
-private suspend fun saveItemEdits(access: VaultItemAccess, item: VaultItem, edits: ItemEdits, otp: TotpService) {
+internal suspend fun saveItemEdits(access: VaultItemAccess, item: VaultItem, edits: ItemEdits, otp: TotpService) {
     val draft = requireNotNull(access.repository.get(item.id))
     try {
         check(draft.revision == item.revision)
@@ -597,7 +438,7 @@ private suspend fun saveItemEdits(access: VaultItemAccess, item: VaultItem, edit
         val expiry = if (edits.expiry == item.expiresAt.dateText()) item.expiresAt else dateValue(edits.expiry)
         val changed = draft.copy(title = title, notes = notes, body = body, fields = fields, expiresAt = expiry)
         try {
-            access.repository.update(changed)
+            access.repository.update(changed).clearSensitiveValues()
         } finally {
             changed.clearSensitiveValues()
         }
@@ -606,49 +447,17 @@ private suspend fun saveItemEdits(access: VaultItemAccess, item: VaultItem, edit
     }
 }
 
-@Composable
-private fun ItemInput(label: String, value: String, change: (String) -> Unit) {
-    OutlinedTextField(value, change, label = { Text(label) }, visualTransformation = PasswordVisualTransformation())
-}
-
-private fun Long?.dateText(): String = this?.let {
-    Instant.fromEpochMilliseconds(it).toString().substringBefore('T')
-}.orEmpty()
-
-@Composable
-private fun TemplateFields(
-    templates: List<ItemTemplate>,
-    template: ItemTemplate?,
-    templateError: Boolean,
-    templateValues: MutableMap<String, String>,
-    select: (ItemTemplate) -> Unit,
-) {
-    if (templateError || templates.isEmpty()) Text(stringResource(Res.string.exp_unavailable))
-    templates.forEach { option ->
-        FilterChip(selected = template == option, onClick = { select(option) },
-            label = { Text(option.name.toStringUnsafe()) })
-    }
-    template?.fields?.forEach { field ->
-        OutlinedTextField(templateValues[field.id].orEmpty(), { templateValues[field.id] = it },
-            label = { Text(field.label.toStringUnsafe()) }, visualTransformation = PasswordVisualTransformation())
-    }
-}
-
-private fun VaultItemType.canCreate(hasFileCreator: Boolean, hasTemplate: Boolean) = when (this) {
-    VaultItemType.ENCRYPTED_FILE -> hasFileCreator
-    VaultItemType.CUSTOM_TEMPLATE -> hasTemplate
-    else -> true
-}
-
-private class ItemDraft(
+internal class ItemDraft(
     val title: String,
     val folder: String?,
     val expiresAt: Long?,
     val type: VaultItemType,
-    val values: List<String>,
+    val values: Map<String, String>,
+    val notes: String,
 )
 
-private suspend fun ItemDraft.save(
+internal suspend fun ItemDraft.save(
+    otp: TotpService,
     access: VaultItemAccess,
     selectedTemplate: ItemTemplate?,
     templateValues: Map<String, String>,
@@ -657,8 +466,10 @@ private suspend fun ItemDraft.save(
     val secrets = templateValues.filterValues(String::isNotEmpty).mapValues { SensitiveText.from(it.value) }
     try {
         val customFields = selectedTemplate?.instantiateFields(secrets).orEmpty()
+        val body = selectedTemplate?.instantiate() ?: type.formPayload(values, otp)
         val item = VaultItem(
-            CredentialId(""), "", SensitiveText.from(title), selectedTemplate?.instantiate() ?: type.payload(values),
+            CredentialId(""), "", SensitiveText.from(title), body,
+            notes = notes.takeIf(String::isNotEmpty)?.let(SensitiveText::from),
             fields = customFields, expiresAt = expiresAt, folder = folder?.let(::FolderId),
             createdAt = 0, updatedAt = 0,
         )

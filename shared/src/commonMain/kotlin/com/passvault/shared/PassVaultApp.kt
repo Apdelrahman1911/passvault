@@ -55,6 +55,7 @@ fun PassVaultApp() {
         appSettingsStore,
         bootstrapAttempt,
     ) {
+        value = StartupState.Loading
         val settings = try {
             appSettingsStore.load().getOrDefault(AppSettings()).normalized()
         } catch (cancelled: CancellationException) {
@@ -204,6 +205,7 @@ private fun AppContent() {
         vaultRepository,
         bootstrapAttempt,
     ) {
+        value = InitialRouteState.Loading
         value = resolveInitialRoute(vaultRepository.exists())
     }
 
