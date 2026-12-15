@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -26,6 +29,9 @@ object NavigationDockMetrics {
 
     /** Height of the soft background fade that lets content recede behind the dock. */
     val ScrimHeight: Dp = 96.dp
+
+    /** Bottom padding applied to snackbars so they appear cleanly above the floating dock pill. */
+    val SnackbarClearance: Dp = 80.dp
 }
 
 /**
@@ -40,6 +46,26 @@ val LocalNavigationDockClearance = staticCompositionLocalOf { 0.dp }
 @ReadOnlyComposable
 fun dockAwareBottomPadding(base: Dp = ComponentSpacing.screenVertical): Dp =
     maxOf(base, LocalNavigationDockClearance.current)
+
+/**
+ * SnackbarHost lifted above the floating navigation dock whenever the dock is visible so
+ * transient feedback banners never render behind the navigation pill.
+ */
+@Composable
+fun DockAwareSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    val bottomPadding = if (LocalNavigationDockClearance.current > 0.dp) {
+        NavigationDockMetrics.SnackbarClearance
+    } else {
+        0.dp
+    }
+    SnackbarHost(
+        hostState = hostState,
+        modifier = modifier.padding(bottom = bottomPadding),
+    )
+}
 
 /**
  * Non-interactive background fade drawn behind the floating dock. It carries no semantics and does not

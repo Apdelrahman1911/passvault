@@ -170,7 +170,14 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
                     EditorialNavigationRow(
                         icon = Icons.Default.HealthAndSafety,
                         title = stringResource(Res.string.ui_open_password_health),
-                        onClick = { context.push(com.passvault.core.navigation.HealthRoute.Health, token) },
+                        onClick = {
+                            context.openInTab(
+                                destination = com.passvault.core.navigation.TopLevelDestination.GENERATOR,
+                                route = com.passvault.core.navigation.HealthRoute.Health,
+                                resetStack = false,
+                                token = token,
+                            )
+                        },
                     )
                 }
                 val showSchedule = ExpansionPanel.ScheduledBackups !in bindings.panels

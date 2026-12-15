@@ -7,6 +7,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_NOFOLLOW
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READWRITE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -184,17 +185,38 @@ class VaultDatabaseBootstrap internal constructor(
     private fun inspectExistingFile(): VaultDatabaseFailure? {
         if (!storage.databaseExists()) return null
         return try {
-            BundledSQLiteDriver().open(
-                storage.databasePath,
-                SQLITE_OPEN_READONLY or SQLITE_OPEN_NOFOLLOW,
-            ).use { connection ->
-                requireQuickCheck(connection)
+            openAndQuickCheck(SQLITE_OPEN_READONLY or SQLITE_OPEN_NOFOLLOW)
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (error.sqlitePrimaryResultCode() in WAL_RECOVERY_RETRY_CODES) {
+                retryQuickCheckForWalRecovery()
+            } else {
+                classifyOpenFailure(error)
             }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // SQLite exposes platform-specific exception implementations.
+    private fun retryQuickCheckForWalRecovery(): VaultDatabaseFailure? {
+        // After an abrupt process crash (e.g. SIGABRT on iOS), an uncheckpointed WAL file with
+        // a missing or stale -shm index cannot be recovered on a SQLITE_OPEN_READONLY handle.
+        // Re-open the existing database read-write (without SQLITE_OPEN_CREATE) before Room
+        // claims ownership so SQLite can replay committed WAL frames and pass quick_check.
+        return try {
+            openAndQuickCheck(SQLITE_OPEN_READWRITE or SQLITE_OPEN_NOFOLLOW)
             null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             classifyOpenFailure(error)
+        }
+    }
+
+    private fun openAndQuickCheck(flags: Int) {
+        BundledSQLiteDriver().open(storage.databasePath, flags).use { connection ->
+            requireQuickCheck(connection)
         }
     }
 
@@ -494,7 +516,9 @@ internal class LocalVaultDatabaseStorage(
 
 private const val QUICK_CHECK_OK = "ok"
 private const val SQLITE_PRIMARY_RESULT_CODE_MASK = 0xff
+private const val SQLITE_READONLY = 8
 private const val SQLITE_CORRUPT = 11
+private const val SQLITE_CANTOPEN = 14
 private const val SQLITE_NOTADB = 26
 private const val MAX_CAUSE_DEPTH = 16
 private const val MAX_RETAINED_DIAGNOSTICS = 16
@@ -502,6 +526,7 @@ private const val MAX_DIAGNOSTIC_FILE_BYTES = 4_096L
 private const val MAX_RECOVERY_TOKEN_ATTEMPTS = 100
 private const val ATTACHMENT_DIRECTORY_NAME = "attachments"
 private val CORRUPTION_RESULT_CODES = setOf(SQLITE_CORRUPT, SQLITE_NOTADB)
+private val WAL_RECOVERY_RETRY_CODES = setOf(SQLITE_READONLY, SQLITE_CANTOPEN)
 private val SQLITE_ERROR_CODE = Regex("Error code: ([0-9]+)")
 private val DIAGNOSTIC_LINE = Regex(
     "[0-9]{1,20} (QUICK_CHECK_FAILED|INVALID_DATABASE_FILE|DATABASE_OPEN_FAILED|" +

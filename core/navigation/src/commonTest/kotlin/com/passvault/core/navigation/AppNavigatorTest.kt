@@ -153,6 +153,30 @@ class AppNavigatorTest {
     }
 
     @Test
+    fun `opening health from settings expansion switches to generator stack cleanly`() {
+        val navigator = unlockedNavigator()
+        assertEquals(
+            NavigationMutation.Applied,
+            navigator.selectTab(TopLevelDestination.SETTINGS, navigator.currentToken()),
+        )
+        assertEquals(
+            NavigationMutation.Applied,
+            navigator.push(SettingsRoute.Expansion(ExpansionPage.AdvancedSecurity), navigator.currentToken()),
+        )
+        assertEquals(
+            NavigationMutation.Applied,
+            navigator.openInTab(
+                destination = TopLevelDestination.GENERATOR,
+                route = HealthRoute.Health,
+                resetStack = false,
+                token = navigator.currentToken(),
+            ),
+        )
+        assertEquals(TopLevelDestination.GENERATOR, navigator.state.selectedDestination.value)
+        assertEquals(listOf(GeneratorRoute.Generator, HealthRoute.Health), navigator.state.activeStack())
+    }
+
+    @Test
     fun `malformed route arguments are rejected before entering a live stack`() {
         val navigator = unlockedNavigator()
 

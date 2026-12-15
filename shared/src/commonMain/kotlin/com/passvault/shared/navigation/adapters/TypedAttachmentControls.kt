@@ -1,6 +1,10 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material3.AlertDialog
+import com.passvault.core.designsystem.components.EditorialRowDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,11 +43,15 @@ internal fun TypedAttachmentControls(id: CredentialId, changed: () -> Unit) {
             failed = true
         }
     }
-    Text(stringResource(Res.string.ui_encrypted_attachments))
-    if (failed) ItemAction(Res.string.action_retry, onClick = ::reload)
-    ItemAction(Res.string.ui_add_attachment) { if (files.add(id)) { reload(); changed() } }
-    rows.forEach { row ->
-        key(row.id) { TypedAttachmentActions(files, id, row) { reload(); changed() } }
+    TypedSection(stringResource(Res.string.ui_encrypted_attachments)) {
+        if (failed) ItemAction(Res.string.action_retry, onClick = ::reload)
+        ItemAction(Res.string.ui_add_attachment, icon = Icons.Default.AttachFile) {
+            if (files.add(id)) { reload(); changed() }
+        }
+        rows.forEach { row ->
+            EditorialRowDivider()
+            key(row.id) { TypedAttachmentActions(files, id, row) { reload(); changed() } }
+        }
     }
 }
 
@@ -56,14 +64,20 @@ private fun TypedAttachmentActions(
 ) {
     Text(stringResource(Res.string.ui_attachment_file_size, row.fileName, row.sizeBytes))
     val available = row.availability == AttachmentAvailability.AVAILABLE
-    ItemAction(Res.string.ui_open_attachment, available) {
-        files.open(id, row, AttachmentOutputAction.OPEN)
-    }
-    ItemAction(Res.string.ui_export_attachment, available) {
-        files.open(id, row, AttachmentOutputAction.EXPORT)
-    }
     var rename by remember { mutableStateOf(false) }
-    TextButton({ rename = true }) { Text(stringResource(Res.string.ui_rename_attachment)) }
+    FlowRow {
+        ItemAction(Res.string.ui_open_attachment, available) {
+            files.open(id, row, AttachmentOutputAction.OPEN)
+        }
+        ItemAction(Res.string.ui_export_attachment, available) {
+            files.open(id, row, AttachmentOutputAction.EXPORT)
+        }
+        TextButton({ rename = true }) { Text(stringResource(Res.string.ui_rename_attachment)) }
+        ConfirmItemAction(Res.string.action_delete, Res.string.ui_attachment_delete_message) {
+            files.delete(id, row.id)
+            reload()
+        }
+    }
     if (rename) {
         var name by remember { mutableStateOf(row.fileName) }
         AlertDialog(
@@ -81,9 +95,5 @@ private fun TypedAttachmentActions(
                 TextButton({ rename = false }) { Text(stringResource(Res.string.action_cancel)) }
             },
         )
-    }
-    ConfirmItemAction(Res.string.action_delete, Res.string.ui_attachment_delete_message) {
-        files.delete(id, row.id)
-        reload()
     }
 }
