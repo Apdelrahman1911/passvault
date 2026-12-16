@@ -1,9 +1,11 @@
 # Testing release resource boundary
 
-Version 1.0.12 reserves Store build 1017007 for TestFlight iOS testing on the
-`testing` branch from `main` commit `66f844fa` (PR #262: iOS Advanced Security
-cross-tab crash fix, post-crash WAL recovery & retry fix, dock-aware snackbars,
-and full-page per-type Add Secret & Secret Details/Edit screens).
+Version 1.0.13 reserves Store build 1017008 for Internal and External TestFlight
+iOS testing on the `testing` branch from `main` commit `168f5a46` (PR #263:
+POSIX `realpath` iOS database reopen fix, inline Create Vault password validation,
+opaque iOS Metal layer & smooth navigation transitions, and top-level-only bottom
+navigation dock visibility).
+Build 1017007 (`1.0.12`) was published to Internal TestFlight and must not be reused.
 Build 1017006 (`1.0.11`) was published to Internal and External TestFlight and
 must not be reused.
 Build 1017005 was rejected by App Store Connect validation (`ITMS-90507` /
