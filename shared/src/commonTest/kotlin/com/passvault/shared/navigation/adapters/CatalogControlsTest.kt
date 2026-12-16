@@ -5,8 +5,17 @@ import com.passvault.core.domain.model.SensitiveText
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class CatalogControlsTest {
+    @Test
+    fun createPasswordValidationReportsInlineIssues() {
+        assertNull(validateCatalogCreatePassword(""))
+        assertEquals(CatalogPasswordIssue.TOO_SHORT, validateCatalogCreatePassword("short"))
+        assertEquals(CatalogPasswordIssue.PREDICTABLE, validateCatalogCreatePassword("aaaaaaaaaaaa"))
+        assertNull(validateCatalogCreatePassword("Correct-Horse-Battery-99!"))
+    }
+
     @Test
     fun destructiveAndRoutingActionsUseTheHostTransition() = runTest {
         val session = RecordingCatalogSession()

@@ -22,7 +22,7 @@ import com.passvault.core.navigation.PassVaultRoute
  */
 internal const val IOS_NAVIGATION_TRANSITION_DURATION_MILLIS = 200
 
-private val iosRegularNavigationEasing = CubicBezierEasing(0.2833f, 0.99f, 0.31833f, 0.99f)
+private val iosRegularNavigationEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 /** Navigation 3's regular iOS visual curve with PassVault's verified base duration. */
 internal fun <T> iosRegularNavigationTween(): TweenSpec<T> =

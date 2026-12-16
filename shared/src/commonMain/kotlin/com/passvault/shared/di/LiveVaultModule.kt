@@ -1,12 +1,18 @@
 package com.passvault.shared.di
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.PasswordGenerator
 import com.passvault.core.crypto.VaultKeyHierarchy
+import com.passvault.core.designsystem.theme.PassVaultTheme
 import com.passvault.core.domain.provider.RevocationGenerationTracker
 import com.passvault.core.domain.repository.AppSettingsStore
 import com.passvault.core.domain.repository.VaultRepository
@@ -94,11 +100,19 @@ fun LivePassVaultApp() {
         }
     } else if (error) {
         val retry = androidx.compose.runtime.rememberCoroutineScope()
-        com.passvault.core.designsystem.components.ErrorState(
-            onAction = { retry.launch { slots.start() } },
-        )
+        PassVaultTheme(darkTheme = isSystemInDarkTheme()) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                com.passvault.core.designsystem.components.ErrorState(
+                    onAction = { retry.launch { slots.start() } },
+                )
+            }
+        }
     } else {
-        com.passvault.core.designsystem.components.LoadingState()
+        PassVaultTheme(darkTheme = isSystemInDarkTheme()) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                com.passvault.core.designsystem.components.LoadingState()
+            }
+        }
     }
     androidx.compose.runtime.LaunchedEffect(slots) { slots.start() }
 }

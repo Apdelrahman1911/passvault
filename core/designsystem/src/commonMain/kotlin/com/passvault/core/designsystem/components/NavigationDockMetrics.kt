@@ -11,7 +11,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
@@ -39,7 +39,7 @@ object NavigationDockMetrics {
  * The authenticated tab shell provides [NavigationDockMetrics.ContentClearance] while the dock is visible;
  * screens outside that shell (onboarding, unlock, dialogs) observe zero.
  */
-val LocalNavigationDockClearance = staticCompositionLocalOf { 0.dp }
+val LocalNavigationDockClearance = compositionLocalOf { 0.dp }
 
 /** The larger of a screen's own bottom spacing and the floating dock clearance. */
 @Composable
