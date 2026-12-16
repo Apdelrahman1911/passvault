@@ -5,6 +5,7 @@ package com.passvault.core.database
 import androidx.room.Room
 import com.passvault.core.database.multivault.VaultStorageSlot
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import kotlinx.cinterop.toKString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import platform.Foundation.NSApplicationSupportDirectory
@@ -15,18 +16,36 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
+import platform.posix.free
+import platform.posix.realpath
 
+
+/**
+ * Resolves all symbolic link components through POSIX `realpath`, preserving Apple's `/private`
+ * prefix on iOS (`/var` -> `/private/var`). `NSURL.URLByResolvingSymlinksInPath` intentionally
+ * strips `/private`, leaving `/var/...` which `SQLITE_OPEN_NOFOLLOW` rejects on physical iPhones.
+ */
+internal fun canonicalIosDirectoryPath(rawPath: String): String {
+    val resolved = realpath(rawPath, null)
+        ?: error("The iOS storage directory path could not be canonicalized")
+    return try {
+        resolved.toKString()
+    } finally {
+        free(resolved)
+    }
+}
 
 private fun secureDatabasePath(slot: VaultStorageSlot): String {
     val fileManager = NSFileManager.defaultManager
-    val applicationSupport = fileManager.URLForDirectory(
+    val rawApplicationSupport = fileManager.URLForDirectory(
         directory = NSApplicationSupportDirectory,
         inDomain = NSUserDomainMask,
         appropriateForURL = null,
         create = true,
         error = null,
-    )?.URLByResolvingSymlinksInPath?.path
+    )?.path
         ?: error("The iOS Application Support directory is unavailable")
+    val applicationSupport = canonicalIosDirectoryPath(rawApplicationSupport)
     val appRoot = "$applicationSupport/PassVault"
     val databaseDirectory = slot.directoryName?.let { "$appRoot/$it" } ?: appRoot
     check(

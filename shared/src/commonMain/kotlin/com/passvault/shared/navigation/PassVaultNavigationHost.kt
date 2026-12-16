@@ -58,6 +58,7 @@ import com.passvault.core.navigation.PassVaultRoute
 import com.passvault.core.navigation.SettingsRoute
 import com.passvault.core.navigation.TopLevelDestination
 import com.passvault.core.navigation.VaultRoute
+import com.passvault.core.navigation.topLevelDestinationOrNull
 import com.passvault.core.security.ClipboardService
 import com.passvault.core.security.VaultUiSecurityCoordinator
 import com.passvault.feature.backup.presentation.BackupViewModel
@@ -240,7 +241,12 @@ private fun NavigationDisplay(
         }
 
     BoxWithConstraints(modifier) {
-        val showTabs = root == NavigationRoot.MAIN
+        val currentRoute = if (root == NavigationRoot.MAIN) {
+            state.stack(selected).lastOrNull()
+        } else {
+            null
+        }
+        val showTabs = shouldShowBottomNavigationDock(root, currentRoute)
         VaultTabShell(
             selectedTab = selected,
             onSelectedTab = { destination ->
@@ -286,6 +292,11 @@ private fun openCredentialCreate(context: RouteAdapterContext) {
     ).checkExpected()
 }
 
+internal fun shouldShowBottomNavigationDock(
+    root: NavigationRoot,
+    currentRoute: PassVaultRoute?,
+): Boolean = root == NavigationRoot.MAIN && currentRoute?.topLevelDestinationOrNull() != null
+
 internal fun isApplicationBackKey(key: Key, type: KeyEventType): Boolean =
     type == KeyEventType.KeyDown && (key == Key.Escape || key == Key.Back)
 
@@ -314,11 +325,13 @@ private data class NavigationEntryCollections(
 private fun rememberNavigationEntryCollections(context: RouteAdapterContext): NavigationEntryCollections {
     val state = context.navigator.state
     verifyRouteAdapterRegistry()
-    val provider = entryProvider {
-        authRouteAdapters(context)
-        vaultRouteAdapters(context)
-        toolsRouteAdapters(context)
-        settingsRouteAdapters(context)
+    val provider = remember(context) {
+        entryProvider {
+            authRouteAdapters(context)
+            vaultRouteAdapters(context)
+            toolsRouteAdapters(context)
+            settingsRouteAdapters(context)
+        }
     }
     return NavigationEntryCollections(
         authentication = decoratedEntries(state.authenticationStack, provider),

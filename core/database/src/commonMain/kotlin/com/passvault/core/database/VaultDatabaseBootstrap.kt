@@ -190,10 +190,11 @@ class VaultDatabaseBootstrap internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (error.sqlitePrimaryResultCode() in WAL_RECOVERY_RETRY_CODES) {
-                retryQuickCheckForWalRecovery()
+            val classified = classifyOpenFailure(error)
+            if (classified is VaultDatabaseFailure.Corrupt) {
+                classified
             } else {
-                classifyOpenFailure(error)
+                retryQuickCheckForWalRecovery()
             }
         }
     }
@@ -516,9 +517,7 @@ internal class LocalVaultDatabaseStorage(
 
 private const val QUICK_CHECK_OK = "ok"
 private const val SQLITE_PRIMARY_RESULT_CODE_MASK = 0xff
-private const val SQLITE_READONLY = 8
 private const val SQLITE_CORRUPT = 11
-private const val SQLITE_CANTOPEN = 14
 private const val SQLITE_NOTADB = 26
 private const val MAX_CAUSE_DEPTH = 16
 private const val MAX_RETAINED_DIAGNOSTICS = 16
@@ -526,7 +525,6 @@ private const val MAX_DIAGNOSTIC_FILE_BYTES = 4_096L
 private const val MAX_RECOVERY_TOKEN_ATTEMPTS = 100
 private const val ATTACHMENT_DIRECTORY_NAME = "attachments"
 private val CORRUPTION_RESULT_CODES = setOf(SQLITE_CORRUPT, SQLITE_NOTADB)
-private val WAL_RECOVERY_RETRY_CODES = setOf(SQLITE_READONLY, SQLITE_CANTOPEN)
 private val SQLITE_ERROR_CODE = Regex("Error code: ([0-9]+)")
 private val DIAGNOSTIC_LINE = Regex(
     "[0-9]{1,20} (QUICK_CHECK_FAILED|INVALID_DATABASE_FILE|DATABASE_OPEN_FAILED|" +

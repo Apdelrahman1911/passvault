@@ -24,10 +24,10 @@ fun mainViewController(): UIViewController {
 
     val controller = ComposeUIViewController(
         configure = {
-            // Let each Compose screen draw beneath the iOS status bar and
-            // Home indicator. WindowInsets.safeDrawing still keeps controls
-            // inside the usable area.
-            opaque = false
+            // Keep the Metal layer opaque so alpha-animated transitions, ripples, and
+            // Snackbars never composite against the underlying UIKit launch surface and flash.
+            // ContentView's .ignoresSafeArea(.container, edges: .all) still draws edge-to-edge.
+            opaque = true
             // Compose UI owns the single start-edge Back input. Its default
             // end edge remains disabled so RTL never enables both edges.
         },

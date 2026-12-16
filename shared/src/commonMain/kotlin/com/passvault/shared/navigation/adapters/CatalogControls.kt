@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,13 +49,17 @@ import com.passvault.core.designsystem.components.VaultChoice
 import com.passvault.core.designsystem.components.VaultSwitcherBar
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.platform.projectDialogTestTags
+import com.passvault.core.domain.model.MasterPasswordPolicy
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.model.VaultSessionState
+import com.passvault.core.domain.model.codePointLength
+import com.passvault.core.domain.model.hasWellFormedUnicode
 import com.passvault.core.domain.vault.VaultCatalogEntry
 import com.passvault.core.domain.vault.VaultSecurityMode
 import com.passvault.feature.vault.ui.LocalVaultCatalogControls
 import com.passvault.shared.di.ActiveVaultSlot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.currentKoinScope
@@ -227,6 +233,83 @@ private fun VaultOverflowMenu(
     }
 }
 
+internal enum class CatalogPasswordIssue {
+    INVALID_UNICODE,
+    TOO_SHORT,
+    TOO_LONG,
+    PREDICTABLE,
+}
+
+internal fun validateCatalogCreatePassword(password: String): CatalogPasswordIssue? = when {
+    password.isEmpty() -> null
+    !password.hasWellFormedUnicode() -> CatalogPasswordIssue.INVALID_UNICODE
+    password.codePointLength() < MasterPasswordPolicy.MIN_LENGTH -> CatalogPasswordIssue.TOO_SHORT
+    password.codePointLength() > MasterPasswordPolicy.MAX_LENGTH -> CatalogPasswordIssue.TOO_LONG
+    !MasterPasswordPolicy.accepts(password) -> CatalogPasswordIssue.PREDICTABLE
+    else -> null
+}
+
+@Composable
+private fun CatalogPasswordIssue.messageText(): String = when (this) {
+    CatalogPasswordIssue.INVALID_UNICODE -> stringResource(Res.string.error_master_password_invalid)
+    CatalogPasswordIssue.TOO_SHORT ->
+        stringResource(Res.string.error_master_password_too_short, MasterPasswordPolicy.MIN_LENGTH)
+    CatalogPasswordIssue.TOO_LONG ->
+        stringResource(Res.string.error_master_password_too_long, MasterPasswordPolicy.MAX_LENGTH)
+    CatalogPasswordIssue.PREDICTABLE -> stringResource(Res.string.error_master_password_predictable)
+}
+
+private class CatalogDialogState(val action: CatalogCommand) {
+    var name by mutableStateOf("")
+    var password by mutableStateOf("")
+    var busy by mutableStateOf(false)
+    var submitError by mutableStateOf<StringResource?>(null)
+
+    val needsName: Boolean get() = action == CatalogCommand.Create || action == CatalogCommand.Rename
+    val needsPassword: Boolean get() = action == CatalogCommand.Create || action == CatalogCommand.Delete
+    val passwordIssue: CatalogPasswordIssue?
+        get() = if (action == CatalogCommand.Create) validateCatalogCreatePassword(password) else null
+    val formValid: Boolean
+        get() = (!needsName || name.isNotBlank()) && when (action) {
+            CatalogCommand.Create -> MasterPasswordPolicy.accepts(password)
+            CatalogCommand.Delete -> password.isNotEmpty()
+            else -> true
+        }
+}
+
+private fun CatalogCommand.confirmTag(): Modifier = when (this) {
+    CatalogCommand.Create -> Modifier.testTag("item_vault_create")
+    CatalogCommand.Switch -> Modifier.testTag("exp_confirm")
+    else -> Modifier
+}
+
+private suspend fun submitCatalogDialog(
+    state: CatalogDialogState,
+    session: CatalogSession,
+    target: String?,
+    onSuccess: () -> Unit,
+) {
+    state.busy = true
+    state.submitError = null
+    val secret = SensitiveText.from(state.password)
+    try {
+        session.execute(state.action, state.name, target, secret)
+        state.password = ""
+        onSuccess()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        state.submitError = if (state.action == CatalogCommand.Delete) {
+            Res.string.error_unlock_failed
+        } else {
+            Res.string.error_vault_load
+        }
+    } finally {
+        secret.clear()
+        state.busy = false
+    }
+}
+
 @Composable
 private fun CatalogCommandDialog(
     session: CatalogSession,
@@ -236,57 +319,99 @@ private fun CatalogCommandDialog(
     dismiss: () -> Unit,
     updated: () -> Unit,
 ) {
-    var password by remember(action, target) { mutableStateOf("") }
-    var name by remember(action, target) { mutableStateOf("") }
-    val needsName = action == CatalogCommand.Create || action == CatalogCommand.Rename
-    val needsPassword = action == CatalogCommand.Create || action == CatalogCommand.Delete
-    val formValid = (!needsName || name.isNotBlank()) && (!needsPassword || password.isNotEmpty())
-    val confirmModifier = when (action) {
-        CatalogCommand.Create -> Modifier.testTag("item_vault_create")
-        CatalogCommand.Switch -> Modifier.testTag("exp_confirm")
-        else -> Modifier
+    val scope = rememberCoroutineScope()
+    val state = remember(action, target) { CatalogDialogState(action) }
+    val closeDialog: () -> Unit = {
+        state.password = ""
+        dismiss()
     }
     AlertDialog(
         modifier = Modifier.projectDialogTestTags(),
-        onDismissRequest = dismiss,
+        onDismissRequest = closeDialog,
         title = { Text(stringResource(action.title)) },
-        text = {
-            Column {
-                if (action != CatalogCommand.Create) {
-                    entries.singleOrNull { it.id == target }?.let { Text(it.name) }
-                }
-                if (needsName) {
-                    OutlinedTextField(
-                        name, { name = it },
-                        modifier = Modifier.testTag("item_vault_name"),
-                        label = { Text(stringResource(Res.string.item_vault_name)) },
-                        singleLine = true,
-                    )
-                }
-                if (action == CatalogCommand.Delete) Text(stringResource(Res.string.item_wipe_confirm))
-                if (needsPassword) {
-                    SecureTextField(
-                        password, { password = it },
-                        modifier = Modifier.testTag("ui_password"),
-                        label = stringResource(Res.string.ui_password),
-                    )
-                }
-            }
-        },
+        text = { CatalogCommandDialogBody(state, target, entries) },
         confirmButton = {
-            ItemAction(action.title, formValid, confirmModifier) {
-                val secret = SensitiveText.from(password)
-                password = ""
-                try {
-                    session.execute(action, name, target, secret)
-                    dismiss()
-                    updated()
-                } finally {
-                    secret.clear()
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
+                TextButton(
+                    modifier = action.confirmTag(),
+                    enabled = state.formValid && !state.busy,
+                    onClick = {
+                        if (!state.busy && state.formValid) {
+                            scope.launch {
+                                submitCatalogDialog(state, session, target) {
+                                    dismiss()
+                                    updated()
+                                }
+                            }
+                        }
+                    },
+                ) { Text(stringResource(action.title)) }
             }
         },
-        dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } },
+        dismissButton = {
+            TextButton(closeDialog, enabled = !state.busy) { Text(stringResource(Res.string.action_cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun CatalogCommandDialogBody(
+    state: CatalogDialogState,
+    target: String?,
+    entries: List<VaultCatalogEntry>,
+) {
+    val submitError = state.submitError
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (state.action != CatalogCommand.Create) {
+            entries.singleOrNull { it.id == target }?.let { Text(it.name) }
+        }
+        if (state.needsName) CatalogNameField(state)
+        if (state.action == CatalogCommand.Delete) Text(stringResource(Res.string.item_wipe_confirm))
+        if (state.needsPassword) CatalogPasswordField(state)
+        if (!state.needsName && !state.needsPassword && submitError != null) {
+            Text(
+                stringResource(submitError),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CatalogNameField(state: CatalogDialogState) {
+    val inlineError = state.submitError?.takeUnless { state.needsPassword }
+    OutlinedTextField(
+        state.name,
+        { state.name = it; state.submitError = null },
+        enabled = !state.busy,
+        modifier = Modifier.fillMaxWidth().testTag("item_vault_name"),
+        label = { Text(stringResource(Res.string.item_vault_name)) },
+        singleLine = true,
+        isError = inlineError != null,
+        supportingText = inlineError?.let { res ->
+            { Text(stringResource(res), color = MaterialTheme.colorScheme.error) }
+        },
+    )
+}
+
+@Composable
+private fun CatalogPasswordField(state: CatalogDialogState) {
+    val inlineError = state.passwordIssue?.messageText() ?: state.submitError?.let { stringResource(it) }
+    val supporting = if (state.action == CatalogCommand.Create && inlineError == null) {
+        stringResource(Res.string.ui_use_at_least_12_characters)
+    } else {
+        null
+    }
+    SecureTextField(
+        value = state.password,
+        onValueChange = { state.password = it; state.submitError = null },
+        enabled = !state.busy,
+        modifier = Modifier.fillMaxWidth().testTag("ui_password"),
+        label = stringResource(Res.string.ui_password),
+        supportingText = supporting,
+        errorMessage = inlineError,
     )
 }
 
