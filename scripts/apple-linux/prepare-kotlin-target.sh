@@ -13,10 +13,11 @@ set -euo pipefail
 umask 077
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-target=${1:?ios_simulator_arm64|ios_arm64}
+target=${1:?ios_simulator_arm64|ios_arm64|--prefetch-only}
 case "$target" in
   ios_simulator_arm64) triple=arm64-apple-ios-simulator ;;
   ios_arm64) triple=arm64-apple-ios ;;
+  --prefetch-only) triple="" ;;
   *) echo "Unsupported target $target (iosX64 is not declared by PassVault)" >&2; exit 2 ;;
 esac
 : "${APPLE_XCODE_TOOLCHAIN_USR:?}" "${KOTLIN_LINUX_APPLE:?}" "${APPLE_LINUX_ROOT:?}" "${XDG_CONFIG_HOME:?}"
@@ -32,9 +33,6 @@ export APPLE_TOOLCHAIN="$APPLE_LINUX_ROOT/toolchain"
 if [[ ! -d "$APPLE_TOOLCHAIN" ]]; then
   bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$APPLE_XCODE_TOOLCHAIN_USR"
 fi
-sdk=$(jq -er --arg triple "$triple" '.targetTriples[$triple].sdkRootPath' "$bundle/swift-sdk.json")
-export SDKROOT
-SDKROOT=$(realpath -e "$bundle/$sdk")
 export KOTLIN_VERSION
 KOTLIN_VERSION=$(sed -nE 's/^kotlin = "([^"]+)"$/\1/p' "$repo/gradle/libs.versions.toml")
 [[ -n $KOTLIN_VERSION ]]
@@ -46,33 +44,46 @@ assert len(floors) == 1, floors
 print(floors.pop())
 PY
 )
+# Fetch public, SHA-256-verified Kotlin/Native and Konan archives into APPLE_PUBLIC_CACHE when provided.
+public_root="${APPLE_PUBLIC_CACHE:-$APPLE_LINUX_ROOT}"
+fetch_manifest_dir() {
+  local dest_dir="$1"
+  local manifest="$2"
+  mkdir -p "$dest_dir"
+  local pids=()
+  while read -r digest url; do
+    [[ -n $digest ]] || continue
+    local archive="$dest_dir/${url##*/}"
+    (
+      if [[ -f "$archive" ]] && printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - >/dev/null 2>&1; then
+        exit 0
+      fi
+      curl -fsSL --proto '=https' --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$archive.part"
+      printf '%s  %s\n' "$digest" "$archive.part" | sha256sum -c - >/dev/null
+      mv -f "$archive.part" "$archive"
+    ) &
+    pids+=($!)
+  done < "$manifest"
+  for pid in "${pids[@]}"; do
+    wait "$pid"
+  done
+}
+export KOTLIN_RELEASE_ARCHIVES="$public_root/kotlin-release-$KOTLIN_VERSION"
+export KONAN_HOST_INPUTS="$public_root/konan-host-inputs"
+fetch_manifest_dir "$KOTLIN_RELEASE_ARCHIVES" "$KOTLIN_LINUX_APPLE/public-tool-inputs/kotlin-$KOTLIN_VERSION.sha256" &
+pid_kotlin=$!
+fetch_manifest_dir "$KONAN_HOST_INPUTS" "$KOTLIN_LINUX_APPLE/public-tool-inputs/konan-linux-x64.sha256" &
+pid_konan=$!
+wait "$pid_kotlin" "$pid_konan"
+if [[ $target == --prefetch-only ]]; then
+  exit 0
+fi
+sdk=$(jq -er --arg triple "$triple" '.targetTriples[$triple].sdkRootPath' "$bundle/swift-sdk.json")
+export SDKROOT
+SDKROOT=$(realpath -e "$bundle/$sdk")
 # repos.init.gradle keeps PassVault's own plugin repository order for APP=passvault.
 export APP=passvault XTOOL_KONAN_TARGET=$target XTOOL_WORK="$APPLE_LINUX_ROOT/work-$target"
 export XTOOL_NATIVE_TOOL="$KOTLIN_LINUX_APPLE/scripts/native-tool"
-# Download the pinned Kotlin/Native release archives once per job for every target
-# (prepare.sh verifies them again against the overlay's SHA-256 manifest).
-export KOTLIN_RELEASE_ARCHIVES="$APPLE_LINUX_ROOT/kotlin-release-$KOTLIN_VERSION"
-if [[ ! -f "$KOTLIN_RELEASE_ARCHIVES/.verified" ]]; then
-  mkdir -p "$KOTLIN_RELEASE_ARCHIVES"
-  while read -r digest url; do
-    archive="$KOTLIN_RELEASE_ARCHIVES/${url##*/}"
-    curl -fsSL --proto '=https' --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$archive"
-    printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - >/dev/null
-  done < "$KOTLIN_LINUX_APPLE/public-tool-inputs/kotlin-$KOTLIN_VERSION.sha256"
-  touch "$KOTLIN_RELEASE_ARCHIVES/.verified"
-fi
-# Kotlin/Native's own Linux host dependencies (LLVM essentials, libffi), verified here and
-# seeded into each step's private KONAN_DATA_DIR by run-ios-gradle.sh / build-ios-app.sh.
-export KONAN_HOST_INPUTS="$APPLE_LINUX_ROOT/konan-host-inputs"
-if [[ ! -f "$KONAN_HOST_INPUTS/.verified" ]]; then
-  mkdir -p "$KONAN_HOST_INPUTS"
-  while read -r digest url; do
-    archive="$KONAN_HOST_INPUTS/${url##*/}"
-    curl -fsSL --proto '=https' --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$archive"
-    printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - >/dev/null
-  done < "$KOTLIN_LINUX_APPLE/public-tool-inputs/konan-linux-x64.sha256"
-  touch "$KONAN_HOST_INPUTS/.verified"
-fi
 rm -rf "$XTOOL_WORK"
 mkdir -p "$XTOOL_WORK"
 started=$(date +%s)

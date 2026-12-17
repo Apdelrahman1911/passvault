@@ -22,9 +22,18 @@ git -C "$src" fetch -q --depth=1 --filter=blob:none "https://github.com/$DARWINK
 git -C "$src" checkout -q --detach FETCH_HEAD
 [[ $(git -C "$src" rev-parse HEAD) == "$DARWINKIT_COMMIT" ]]
 pkg="$src/engine/tools/dev/actool"
-swift build --package-path "$pkg" --only-use-versions-from-resolved-file -c release --product actool
-bin=$(swift build --package-path "$pkg" -c release --show-bin-path)
-install -m755 "$bin/actool" "$dest/bin/actool"
+rm -f "$dest/.static-swift-stdlib"
+if swift build --package-path "$pkg" --only-use-versions-from-resolved-file -c release --static-swift-stdlib --product actool; then
+  bin=$(swift build --package-path "$pkg" -c release --static-swift-stdlib --show-bin-path)
+  install -m755 "$bin/actool" "$dest/bin/actool"
+  if ! ldd "$dest/bin/actool" 2>/dev/null | grep -qE 'libswift|not found'; then
+    printf '%s\n' "$DARWINKIT_COMMIT:$SWIFT_VERSION" > "$dest/.static-swift-stdlib"
+  fi
+else
+  swift build --package-path "$pkg" --only-use-versions-from-resolved-file -c release --product actool
+  bin=$(swift build --package-path "$pkg" -c release --show-bin-path)
+  install -m755 "$bin/actool" "$dest/bin/actool"
+fi
 rm -rf "$src"
-echo "actool=$DARWINKIT_REPOSITORY@$DARWINKIT_COMMIT"
+echo "actool=$DARWINKIT_REPOSITORY@$DARWINKIT_COMMIT static_swift=$([[ -f "$dest/.static-swift-stdlib" ]] && echo true || echo false)"
 if [[ -n ${GITHUB_PATH:-} ]]; then echo "$dest/bin" >> "$GITHUB_PATH"; fi

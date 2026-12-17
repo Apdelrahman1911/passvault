@@ -190,7 +190,7 @@ def _xcconfig():
 
 def settings(mode):
     """Return floor, marketing, build, bundle_id and non_exempt_encryption for MODE."""
-    if mode not in ("debug", "release", "store-simulator"):
+    if mode not in ("debug", "device-debug", "release", "store-simulator"):
         raise SystemExit(f"unknown iOS build mode {mode}")
     xcconfig = _xcconfig()
     floors = set(re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);",
@@ -199,9 +199,11 @@ def settings(mode):
         raise SystemExit(f"Expected one iOS deployment target, found {sorted(floors)}")
     marketing = xcconfig["MARKETING_VERSION"]
     build = xcconfig["CURRENT_PROJECT_VERSION"]
-    bundle_id = "com.passvault.ios.debug" if mode == "debug" else "com.passvault.ios"
+    bundle_id = "com.passvault.ios.debug" if mode in ("debug", "device-debug") else "com.passvault.ios"
     encryption = False
-    if mode != "debug":
+    if mode == "device-debug":
+        bundle_id = os.environ.get("PASSVAULT_IOS_BUNDLE_ID") or bundle_id
+    elif mode != "debug":
         marketing = os.environ.get("PASSVAULT_IOS_MARKETING_VERSION") or marketing
         build = os.environ.get("PASSVAULT_IOS_BUILD_VERSION") or build
         bundle_id = os.environ.get("PASSVAULT_IOS_BUNDLE_ID") or bundle_id

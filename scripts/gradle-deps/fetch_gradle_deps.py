@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import time
@@ -161,32 +162,68 @@ def pull_oci_archive(ref: str, expected_archive_sha256: str, archive_dest: Path,
         )
 
 
+def _extract_stream(tf: tarfile.TarFile, resolved_dest: Path) -> int:
+    dest_prefix = str(resolved_dest) + os.sep
+    created_dirs: set[str] = {str(resolved_dest)}
+    extracted = 0
+    for member in tf:
+        if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+            raise RuntimeError(f"Unsafe tar member type rejected: {member.name}")
+        if not member.isfile():
+            continue
+        member_path = Path(member.name)
+        if member_path.is_absolute() or ".." in member_path.parts:
+            raise RuntimeError(f"Unsafe tar member path rejected: {member.name}")
+        target_str = os.path.normpath(os.path.join(str(resolved_dest), *member_path.parts))
+        if not target_str.startswith(dest_prefix):
+            raise RuntimeError(f"Tar path escaped destination: {member.name}")
+        parent_str = os.path.dirname(target_str)
+        if parent_str not in created_dirs:
+            os.makedirs(parent_str, exist_ok=True)
+            created_dirs.add(parent_str)
+        src = tf.extractfile(member)
+        if src is None:
+            continue
+        with src, open(target_str, "wb") as out:
+            shutil.copyfileobj(src, out, length=1024 * 1024)
+        extracted += 1
+    return extracted
+
+
 def safe_extract_tar_gz(archive_path: Path, dest_dir: Path) -> int:
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     resolved_dest = dest_dir.resolve()
-    extracted = 0
-    with tarfile.open(archive_path, mode="r:gz") as tf:
-        for member in tf.getmembers():
-            if member.issym() or member.islnk() or member.isdev() or member.isfifo():
-                raise RuntimeError(f"Unsafe tar member type rejected: {member.name}")
-            if not member.isfile():
-                continue
-            member_path = Path(member.name)
-            if member_path.is_absolute() or ".." in member_path.parts:
-                raise RuntimeError(f"Unsafe tar member path rejected: {member.name}")
-            target = (resolved_dest / member_path).resolve()
-            if not target.is_relative_to(resolved_dest):
-                raise RuntimeError(f"Tar path escaped destination: {member.name}")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            src = tf.extractfile(member)
-            if src is None:
-                continue
-            with src, target.open("wb") as out:
-                shutil.copyfileobj(src, out, length=1024 * 1024)
-            extracted += 1
-    return extracted
+    decompressor = None
+    if os.name != "nt":
+        decompressor = shutil.which("pigz") or shutil.which("gzip")
+    if decompressor:
+        proc = subprocess.Popen(
+            [decompressor, "-dc", str(archive_path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert proc.stdout is not None and proc.stderr is not None
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
+                extracted = _extract_stream(tf, resolved_dest)
+            stderr_bytes = proc.stderr.read()
+        except Exception:
+            proc.kill()
+            proc.wait()
+            raise
+        finally:
+            proc.stdout.close()
+            proc.stderr.close()
+        rc = proc.wait()
+        if rc != 0:
+            raise RuntimeError(
+                f"{Path(decompressor).name} failed with exit {rc}: {stderr_bytes.decode('utf-8', errors='replace').strip()}"
+            )
+        return extracted
+    with tarfile.open(archive_path, mode="r|gz") as tf:
+        return _extract_stream(tf, resolved_dest)
 
 
 def main(argv: list[str] | None = None) -> int:

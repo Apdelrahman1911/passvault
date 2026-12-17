@@ -196,6 +196,26 @@ class ResourceGuardTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "explicit Linux"):
                 runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "TRUE"})
 
+    def test_gradle_parallelism_is_bounded_and_disabled_for_ios_release_link(self):
+        self.assertEqual(runner.ci_gradle_parallelism({}), (1, False))
+        self.assertEqual(
+            runner.ci_gradle_parallelism({"PASSVAULT_CI_GRADLE_WORKERS": "2", "PASSVAULT_CI_GRADLE_PARALLEL": "true"}),
+            (2, True),
+        )
+        self.assertEqual(
+            runner.ci_gradle_parallelism({
+                "PASSVAULT_CI_IOS_RELEASE_LINK": "true",
+                "PASSVAULT_CI_GRADLE_WORKERS": "4",
+                "PASSVAULT_CI_GRADLE_PARALLEL": "true",
+            }),
+            (1, False),
+        )
+        for bad in ("0", "5", "abc"):
+            with self.assertRaisesRegex(RuntimeError, "PASSVAULT_CI_GRADLE_WORKERS"):
+                runner.ci_gradle_parallelism({"PASSVAULT_CI_GRADLE_WORKERS": bad})
+        with self.assertRaisesRegex(RuntimeError, "PASSVAULT_CI_GRADLE_PARALLEL"):
+            runner.ci_gradle_parallelism({"PASSVAULT_CI_GRADLE_PARALLEL": "yes"})
+
     def test_linux_memory_fraction_counts_swap_only_on_request(self):
         meminfo = "MemTotal: 16000 kB\nMemFree: 1000 kB\nMemAvailable: 2000 kB\nSwapTotal: 8000 kB\nSwapFree: 6000 kB\n"
         self.assertAlmostEqual(runner.linux_memory_fraction(meminfo), 0.125)

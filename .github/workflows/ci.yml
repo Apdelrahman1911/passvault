@@ -6,10 +6,10 @@ on:
   pull_request:
     branches: [ main, testing, release ]
 
-# Serialize updates to this PR/ref without cancelling a running verification.
+# Cancel superseded PR runs immediately while serializing push runs on protected branches.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -39,6 +39,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: validate
+    env:
+      PASSVAULT_CI_GRADLE_WORKERS: '2'
+      PASSVAULT_CI_GRADLE_PARALLEL: 'true'
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -82,6 +85,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: dependency-verification
+    env:
+      PASSVAULT_CI_GRADLE_WORKERS: '2'
+      PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -101,6 +108,15 @@ jobs:
         uses: ./.github/actions/gradle-offline-repo
         with:
           token: ${{ github.token }}
+
+      - name: Restore Gradle build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/passvault-build-cache
+          key: passvault-build-cache-android-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-${{ github.sha }}
+          restore-keys: |
+            passvault-build-cache-android-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-
+            passvault-build-cache-android-
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -169,6 +185,10 @@ jobs:
       max-parallel: 2
       matrix:
         os: [ubuntu-latest, windows-latest]
+    env:
+      PASSVAULT_CI_GRADLE_WORKERS: '2'
+      PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -195,6 +215,15 @@ jobs:
         uses: ./.github/actions/gradle-offline-repo
         with:
           token: ${{ github.token }}
+
+      - name: Restore Gradle build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/passvault-build-cache
+          key: passvault-build-cache-desktop-${{ matrix.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-${{ github.sha }}
+          restore-keys: |
+            passvault-build-cache-desktop-${{ matrix.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-
+            passvault-build-cache-desktop-${{ matrix.os }}-
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -239,6 +268,9 @@ jobs:
       PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+      PASSVAULT_CI_GRADLE_WORKERS: '2'
+      PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -259,6 +291,15 @@ jobs:
         with:
           token: ${{ github.token }}
 
+      - name: Restore Gradle build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/passvault-build-cache
+          key: passvault-build-cache-macos-pkg-${{ matrix.architecture }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-${{ github.sha }}
+          restore-keys: |
+            passvault-build-cache-macos-pkg-${{ matrix.architecture }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-
+            passvault-build-cache-macos-pkg-${{ matrix.architecture }}-
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
@@ -270,6 +311,12 @@ jobs:
           swap-gib: '4'
           age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
           token: ${{ github.token }}
+
+      - name: Restore cached Temurin JDKs and rcodesign
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apple-tools
+          key: passvault-macos-temurin-v1-${{ matrix.architecture }}-${{ hashFiles('ci/apple-linux/tools.lock') }}
 
       - name: Install rcodesign and the pinned Temurin JDKs
         shell: bash
@@ -332,6 +379,10 @@ jobs:
     needs: dependency-verification
     permissions:
       contents: read
+    env:
+      PASSVAULT_CI_GRADLE_WORKERS: '2'
+      PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -358,6 +409,15 @@ jobs:
         uses: ./.github/actions/gradle-offline-repo
         with:
           token: ${{ github.token }}
+
+      - name: Restore Gradle build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/passvault-build-cache
+          key: passvault-build-cache-test-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-${{ github.sha }}
+          restore-keys: |
+            passvault-build-cache-test-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-
+            passvault-build-cache-test-
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -390,6 +450,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: dependency-verification
+    env:
+      PASSVAULT_CI_GRADLE_WORKERS: '2'
+      PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -409,6 +473,15 @@ jobs:
         uses: ./.github/actions/gradle-offline-repo
         with:
           token: ${{ github.token }}
+
+      - name: Restore Gradle build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/passvault-build-cache
+          key: passvault-build-cache-shared-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-${{ github.sha }}
+          restore-keys: |
+            passvault-build-cache-shared-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-
+            passvault-build-cache-shared-
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -457,6 +530,15 @@ jobs:
         with:
           token: ${{ github.token }}
 
+      - name: Restore Gradle build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/passvault-build-cache
+          key: passvault-build-cache-ios-compile-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-${{ github.sha }}
+          restore-keys: |
+            passvault-build-cache-ios-compile-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties') }}-
+            passvault-build-cache-ios-compile-
+
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-disabled: true
@@ -476,6 +558,10 @@ jobs:
 
       # Memory hygiene: compile and KSP/cinterop first in their own JVM, then release it.
       - name: Compile iOS simulator sources (Room KSP and libsodium cinterop)
+        env:
+          PASSVAULT_CI_GRADLE_WORKERS: '2'
+          PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+          PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         run: >
           scripts/apple-linux/run-ios-gradle.sh ios_simulator_arm64
           --require :core:crypto:cinteropRawSodiumIosSimulatorArm64
@@ -484,7 +570,7 @@ jobs:
           --require :core:crypto:compileKotlinIosSimulatorArm64
           --require :shared:compileKotlinIosSimulatorArm64
           --
-          --max-workers=1
+          --max-workers=2 --parallel
           :core:crypto:cinteropRawSodiumIosSimulatorArm64
           :shared:compileKotlinIosSimulatorArm64
           --stacktrace
@@ -495,6 +581,7 @@ jobs:
       - name: Link unsigned iOS release framework
         env:
           PASSVAULT_CI_IOS_RELEASE_LINK: 'true'
+          PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         # Memory hygiene: the iosArm64 klibs compile in-process (2 GiB Gradle heap), Gradle stops,
         # and only the link gets the out-of-process 5 GiB Kotlin/Native heap. Both builds run in a
         # memory cgroup that keeps 2 GiB of RAM for the runner agent, so swap pressure lands on the
@@ -505,7 +592,7 @@ jobs:
             --require :core:database:kspKotlinIosArm64 \
             --require :shared:compileKotlinIosArm64 \
             -- \
-            --no-daemon --max-workers=1 \
+            --no-daemon --max-workers=2 --parallel \
             :core:crypto:cinteropRawSodiumIosArm64 :shared:compileKotlinIosArm64 --stacktrace
           ./gradlew --stop
           scripts/apple-linux/run-in-memory-cgroup.sh 2 scripts/apple-linux/run-ios-gradle.sh ios_arm64 \
@@ -551,6 +638,8 @@ jobs:
     permissions:
       contents: read
       packages: read
+    env:
+      GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.configureondemand=false'
     defaults:
       run:
         shell: bash
@@ -571,7 +660,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          cache-disabled: true
+          gradle-home-cache-cleanup: true
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Prepare Linux Apple toolchains
         uses: ./.github/actions/apple-linux-setup
@@ -628,6 +718,7 @@ jobs:
       contents: read
       packages: read
     env:
+      GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.configureondemand=false'
       X86SIM_DATA: /mnt/x86sim/data
       X86SIM_CACHE: /mnt/x86sim/cache
       X86SIM_APPLESIM: /mnt/x86sim/data/applesim
@@ -658,7 +749,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          cache-disabled: true
+          gradle-home-cache-cleanup: true
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Prepare Linux Apple toolchains and x86sim
         uses: ./.github/actions/apple-linux-setup
@@ -672,22 +764,27 @@ jobs:
         run: scripts/apple-linux/build-ios-app.sh simulator "$RUNNER_TEMP/ios-sim"
 
       - name: Link Kotlin/Native simulator test executables
-        run: >
-          scripts/apple-linux/run-ios-gradle.sh ios_simulator_arm64
-          --require :core:crypto:linkDebugTestIosSimulatorArm64
-          --require :core:database:linkDebugTestIosSimulatorArm64
-          --require :core:security:linkDebugTestIosSimulatorArm64
-          --require :shared:linkDebugTestIosSimulatorArm64
-          --
-          --max-workers=1
-          '-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8'
-          -Pkotlin.native.disableCompilerDaemon=true
-          '-Pkotlin.native.jvmArgs=-Xmx5g'
-          :core:crypto:linkDebugTestIosSimulatorArm64
-          :core:database:linkDebugTestIosSimulatorArm64
-          :core:security:linkDebugTestIosSimulatorArm64
-          :shared:linkDebugTestIosSimulatorArm64
-          --stacktrace
+        run: |
+          set -euo pipefail
+          # Overlap x86sim runtime download/unpack with Gradle test linking (zero simulator RAM during link).
+          scripts/apple-linux/x86sim-boot.sh --stage-only "$PV_IOS_DEVICE" "$RUNNER_TEMP/ios-evidence" &
+          stage_pid=$!
+          scripts/apple-linux/run-ios-gradle.sh ios_simulator_arm64 \
+            --require :core:crypto:linkDebugTestIosSimulatorArm64 \
+            --require :core:database:linkDebugTestIosSimulatorArm64 \
+            --require :core:security:linkDebugTestIosSimulatorArm64 \
+            --require :shared:linkDebugTestIosSimulatorArm64 \
+            -- \
+            --max-workers=1 \
+            '-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8' \
+            -Pkotlin.native.disableCompilerDaemon=true \
+            '-Pkotlin.native.jvmArgs=-Xmx5g' \
+            :core:crypto:linkDebugTestIosSimulatorArm64 \
+            :core:database:linkDebugTestIosSimulatorArm64 \
+            :core:security:linkDebugTestIosSimulatorArm64 \
+            :shared:linkDebugTestIosSimulatorArm64 \
+            --stacktrace
+          wait "$stage_pid"
 
       - name: Boot an iPhone 17 Pro (iOS 27.2) in x86sim
         run: |

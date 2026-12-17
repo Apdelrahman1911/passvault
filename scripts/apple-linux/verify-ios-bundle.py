@@ -60,13 +60,13 @@ def macho(path):
 
 def main():
     kind, raw_path = sys.argv[1:]
-    need(kind in ("simulator", "device", "store-simulator"),
-         "kind must be simulator, device or store-simulator")
+    need(kind in ("simulator", "device", "device-debug", "store-simulator"),
+         "kind must be simulator, device, device-debug or store-simulator")
     bundle = Path(raw_path)
     need(bundle.is_dir() and bundle.name == "PassVault.app", "expected PassVault.app")
     expected = settings({"simulator": "debug", "device": "release"}.get(kind, kind))
     floor = expected["floor"]
-    simulator = kind != "device"
+    simulator = kind not in ("device", "device-debug")
     info = plistlib.loads((bundle / "Info.plist").read_bytes())
     expected_id = expected["bundle_id"]
     need(info.get("CFBundleIdentifier") == expected_id, f"CFBundleIdentifier {info.get('CFBundleIdentifier')}")
@@ -77,11 +77,11 @@ def main():
     expected_platform = "iPhoneSimulator" if simulator else "iPhoneOS"
     need(expected_platform in info.get("CFBundleSupportedPlatforms", []), "CFBundleSupportedPlatforms")
     need(info.get("UILaunchStoryboardName"), "UILaunchStoryboardName")
-    if kind != "simulator":
+    if kind not in ("simulator", "device-debug"):
         need(info.get("ITSAppUsesNonExemptEncryption") is expected["non_exempt_encryption"],
              "ITSAppUsesNonExemptEncryption does not match the approved export compliance")
     dt_summary = {}
-    if kind == "device":
+    if kind in ("device", "device-debug"):
         for dt_key in _REQUIRED_DT_KEYS:
             dt_val = info.get(dt_key)
             need(isinstance(dt_val, str) and bool(dt_val.strip()),

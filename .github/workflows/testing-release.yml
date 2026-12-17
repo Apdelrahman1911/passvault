@@ -436,6 +436,11 @@ jobs:
           swap-gib: '4'
           age-identity: ${{ secrets.APPLE_INPUTS_AGE_IDENTITY }}
           token: ${{ github.token }}
+      - name: Restore cached Temurin JDKs and rcodesign
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apple-tools
+          key: passvault-macos-temurin-v1-${{ matrix.architecture }}-${{ hashFiles('ci/apple-linux/tools.lock') }}
       - name: Install rcodesign and the pinned Temurin JDKs
         run: >
           bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools"
