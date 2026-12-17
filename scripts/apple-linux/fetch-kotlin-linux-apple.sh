@@ -14,25 +14,30 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 source "$root/ci/apple-linux/tools.lock"
 dest=${1:?usage: fetch-kotlin-linux-apple.sh DEST}
 [[ "$DARWINKIT_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-rm -rf "$dest"
-git init -q "$dest"
-git -C "$dest" sparse-checkout set --no-cone /integrations/kotlin-linux-apple/ \
-  /qualification/integrations/option-a/overlay-verification.py
-git -C "$dest" fetch -q --depth=1 --filter=blob:none \
-  "https://github.com/$DARWINKIT_REPOSITORY.git" "$DARWINKIT_COMMIT"
-git -C "$dest" checkout -q --detach FETCH_HEAD
-[[ "$(git -C "$dest" rev-parse HEAD)" == "$DARWINKIT_COMMIT" ]]
 overlay="$dest/integrations/kotlin-linux-apple"
-(cd "$overlay" && sha256sum --quiet -c "$root/ci/apple-linux/kotlin-linux-apple.sha256")
-# Only verified files may run.
-find "$overlay" -type f | while read -r file; do
-  relative=${file#"$overlay/"}
-  if ! grep -qF "  $relative" "$root/ci/apple-linux/kotlin-linux-apple.sha256"; then
-    rm -f -- "$file"
-  fi
-done
-chmod 755 "$overlay/scripts/native-tool" "$overlay/scripts/"*.sh
-echo "kotlin_linux_apple=$DARWINKIT_REPOSITORY@$DARWINKIT_COMMIT verified"
+if [[ -d "$overlay" ]] && (cd "$overlay" && sha256sum --quiet -c "$root/ci/apple-linux/kotlin-linux-apple.sha256" 2>/dev/null); then
+  chmod 755 "$overlay/scripts/native-tool" "$overlay/scripts/"*.sh
+  echo "kotlin_linux_apple=$DARWINKIT_REPOSITORY@$DARWINKIT_COMMIT verified (cached)"
+else
+  rm -rf "$dest"
+  git init -q "$dest"
+  git -C "$dest" sparse-checkout set --no-cone /integrations/kotlin-linux-apple/ \
+    /qualification/integrations/option-a/overlay-verification.py
+  git -C "$dest" fetch -q --depth=1 --filter=blob:none \
+    "https://github.com/$DARWINKIT_REPOSITORY.git" "$DARWINKIT_COMMIT"
+  git -C "$dest" checkout -q --detach FETCH_HEAD
+  [[ "$(git -C "$dest" rev-parse HEAD)" == "$DARWINKIT_COMMIT" ]]
+  (cd "$overlay" && sha256sum --quiet -c "$root/ci/apple-linux/kotlin-linux-apple.sha256")
+  # Only verified files may run.
+  find "$overlay" -type f | while read -r file; do
+    relative=${file#"$overlay/"}
+    if ! grep -qF "  $relative" "$root/ci/apple-linux/kotlin-linux-apple.sha256"; then
+      rm -f -- "$file"
+    fi
+  done
+  chmod 755 "$overlay/scripts/native-tool" "$overlay/scripts/"*.sh
+  echo "kotlin_linux_apple=$DARWINKIT_REPOSITORY@$DARWINKIT_COMMIT verified"
+fi
 if [[ -n ${GITHUB_ENV:-} ]]; then
   echo "KOTLIN_LINUX_APPLE=$overlay" >> "$GITHUB_ENV"
   # scripts/sdk.py accepts any well-formed SDK version unless pinned.

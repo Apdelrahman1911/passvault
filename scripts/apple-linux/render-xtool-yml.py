@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ios_settings import iphoneos_toolchain_metadata, settings  # noqa: E402
 
 mode, output = sys.argv[1:]
-if mode not in ("debug", "release", "store-simulator"):
-    sys.exit("mode must be debug, release or store-simulator")
+if mode not in ("debug", "device-debug", "release", "store-simulator"):
+    sys.exit("mode must be debug, device-debug, release or store-simulator")
 expected = settings(mode)
 floor, marketing, build = expected["floor"], expected["marketing"], expected["build"]
 
@@ -38,6 +38,15 @@ if mode == "debug":
         f"    application-identifier: {q('PVTEST0000.' + bundle)}\n"
         "    keychain-access-groups:\n"
         f"      - {q('PVTEST0000.' + bundle)}\n")
+elif mode == "device-debug":
+    bundle, display = expected["bundle_id"], "PassVault Debug"
+    extra_lines = [
+        f"    {dt_key}: {q(dt_value)}"
+        for dt_key, dt_value in sorted(iphoneos_toolchain_metadata().items())
+    ]
+    extra_info = "\n".join(extra_lines) + "\n"
+    swift_defines = '  debugSwiftDefines: ["DEBUG"]\n'
+    simulator = ""
 else:
     bundle, display = expected["bundle_id"], "PassVault"
     extra_lines = [f"    ITSAppUsesNonExemptEncryption: {q(expected['non_exempt_encryption'])}"]
@@ -87,7 +96,8 @@ frameworks:
     preLinkTasks:
       - ":shared:compileKotlin{{GradleTarget}}"
     preLinkGradleArgs:
-      - "--max-workers=1"
+      - "--max-workers=2"
+      - "--parallel"
     linkGradleArgs:
       - "--max-workers=1"
       - "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"

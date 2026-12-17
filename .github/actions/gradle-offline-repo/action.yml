@@ -14,17 +14,60 @@ inputs:
     description: When true, export PASSVAULT_OFFLINE_ONLY=true so Gradle registers zero external repositories.
     required: false
     default: 'false'
+  skip-if-gradle-cached:
+    description: >
+      When true (and offline-only is false), skip restoring and unpacking the offline Maven archive
+      if setup-gradle already restored a warm Gradle dependency cache (>= 500 files).
+    required: false
+    default: 'false'
 
 runs:
   using: composite
   steps:
+    - name: Check if Gradle dependency cache is already warm
+      id: check
+      shell: bash
+      env:
+        SKIP_IF_CACHED: ${{ inputs.skip-if-gradle-cached }}
+        OFFLINE_ONLY: ${{ inputs.offline-only }}
+      run: |
+        set -euo pipefail
+        skip=false
+        if [[ "$SKIP_IF_CACHED" == "true" && "$OFFLINE_ONLY" != "true" ]]; then
+          if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+            PY=python3
+          else
+            PY=python
+          fi
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          files_dir="$gradle_home/caches/modules-2/files-2.1"
+          if [[ -d "$files_dir" ]]; then
+            count="$("$PY" -c '
+        import os, sys
+        n = 0
+        for _, _, files in os.walk(sys.argv[1]):
+            n += len(files)
+            if n >= 500:
+                break
+        print(n)
+        ' "$files_dir")"
+            if (( count >= 500 )); then
+              skip=true
+              echo "gradle_deps_skipped=warm_gradle_cache sampled_files=$count gradle_home=$gradle_home"
+            fi
+          fi
+        fi
+        echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
     - name: Restore offline Gradle archive cache
+      if: steps.check.outputs.skip != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/passvault-gradle-deps-cache
         key: passvault-gradle-deps-v1-${{ hashFiles(inputs.lockfile) }}
 
     - name: Fetch, verify, and unpack offline Gradle Maven repository
+      if: steps.check.outputs.skip != 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}

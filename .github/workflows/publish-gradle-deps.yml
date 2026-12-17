@@ -17,6 +17,10 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: publish-gradle-deps-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   publish:
     name: Harvest, Verify, and Publish Offline Gradle Repo
@@ -24,7 +28,7 @@ jobs:
     timeout-minutes: 60
     env:
       JAVA_VERSION: '17'
-      GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.parallel=false -Dorg.gradle.configureondemand=false'
+      GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4 -Dorg.gradle.parallel=true -Dorg.gradle.configureondemand=false'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,7 +62,7 @@ jobs:
             --libs-versions gradle/libs.versions.toml \
             --complete-from-verification \
             --no-archive \
-            --workers 8 \
+            --workers 16 \
             --out-dir "$RUNNER_TEMP/pass1-out"
 
       - name: Pass 2 — Warm fresh Gradle cache using Pass 1 offline repo first
@@ -107,7 +111,8 @@ jobs:
             --verification-metadata gradle/verification-metadata.xml \
             --libs-versions gradle/libs.versions.toml \
             --complete-from-verification \
-            --workers 8 \
+            --format zst \
+            --workers 16 \
             --out-dir "$RUNNER_TEMP/gradle-deps-out"
 
       - name: Prove zero-network cold-cache Gradle resolution with strict verification-metadata.xml
@@ -158,7 +163,7 @@ jobs:
             --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
             "$repo:$tag" \
-            passvault-gradle-deps.tar.gz:application/gzip \
+            passvault-gradle-deps.tar.zst:application/zstd \
             manifest.json:application/json)
           digest=$(oras resolve --registry-config "$reg" "$repo:$tag")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]

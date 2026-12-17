@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
 # Build PassVault's original SwiftUI host and Kotlin framework on Linux with xtool.
 #
-#   scripts/apple-linux/build-ios-app.sh simulator|store-simulator|device OUT_DIR
+#   scripts/apple-linux/build-ios-app.sh simulator|store-simulator|device|device-debug OUT_DIR
 #
 # simulator:       Debug arm64 iOS Simulator .app (com.passvault.ios.debug) for x86sim.
 # store-simulator: Release arm64 iOS Simulator .app (com.passvault.ios) for App Store
 #                  screenshots in x86sim.
 # device:          Release arm64 iPhoneOS .ipa (com.passvault.ios), unsigned; sign with
 #                  scripts/apple-linux/sign-ios-ipa.sh (rcodesign).
+# device-debug:    Debug arm64 iPhoneOS .ipa (com.passvault.ios.debug), unsigned; fast
+#                  unoptimized Kotlin/Native link for direct physical iPhone testing.
 # Requires the prepared Konan target (prepare-kotlin-target.sh ios_simulator_arm64 or
 # ios_arm64), xtool and actool on PATH. Store builds take the PASSVAULT_IOS_* overrides
 # documented in scripts/apple-linux/ios_settings.py.
 set -euo pipefail
 umask 022
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-kind=${1:?simulator|store-simulator|device}
+kind=${1:?simulator|store-simulator|device|device-debug}
 out=${2:?OUT_DIR}
 case "$kind" in
-  simulator) target=ios_simulator_arm64 mode=debug triple=arm64-apple-ios-simulator configuration=debug ;;
-  store-simulator) target=ios_simulator_arm64 mode=store-simulator triple=arm64-apple-ios-simulator configuration=release ;;
-  device) target=ios_arm64 mode=release triple=arm64-apple-ios configuration=release ;;
-  *) echo "simulator|store-simulator|device" >&2; exit 2 ;;
+  simulator) target=ios_simulator_arm64 mode=debug triple=arm64-apple-ios-simulator configuration=debug is_ipa=false ;;
+  store-simulator) target=ios_simulator_arm64 mode=store-simulator triple=arm64-apple-ios-simulator configuration=release is_ipa=false ;;
+  device) target=ios_arm64 mode=release triple=arm64-apple-ios configuration=release is_ipa=true ;;
+  device-debug) target=ios_arm64 mode=device-debug triple=arm64-apple-ios configuration=debug is_ipa=true ;;
+  *) echo "simulator|store-simulator|device|device-debug" >&2; exit 2 ;;
 esac
 : "${APPLE_LINUX_ROOT:?}"
 # shellcheck disable=SC1090
@@ -40,11 +43,11 @@ python3 -I scripts/apple-linux/render-xtool-yml.py "$mode" xtool.yml
 rm -rf xtool
 unset XTOOL_ACTOOL XTOOL_IBTOOL
 args=(dev build --configuration "$configuration" --triple "$triple" --receipt .apple-linux/receipt.json)
-[[ $kind == device ]] && args+=(--ipa)
+$is_ipa && args+=(--ipa)
 started=$(date +%s)
 xtool "${args[@]}"
 echo "xtool_build_seconds=$(( $(date +%s) - started ))"
-if [[ $kind != device ]]; then
+if ! $is_ipa; then
   test -d xtool/PassVault.app
   rm -rf "$out/PassVault.app"
   cp -a xtool/PassVault.app "$out/PassVault.app"

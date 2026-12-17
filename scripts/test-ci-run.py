@@ -196,6 +196,48 @@ class ResourceGuardTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "explicit Linux"):
                 runner.ci_resource_limits({"PASSVAULT_CI_IOS_RELEASE_LINK": "TRUE"})
 
+    def test_gradle_parallelism_is_bounded_and_disabled_for_ios_release_link(self):
+        self.assertEqual(runner.ci_gradle_parallelism({}), (1, False))
+        self.assertEqual(
+            runner.ci_gradle_parallelism({"PASSVAULT_CI_GRADLE_WORKERS": "2", "PASSVAULT_CI_GRADLE_PARALLEL": "true"}),
+            (2, True),
+        )
+        self.assertEqual(
+            runner.ci_gradle_parallelism({
+                "PASSVAULT_CI_IOS_RELEASE_LINK": "true",
+                "PASSVAULT_CI_GRADLE_WORKERS": "4",
+                "PASSVAULT_CI_GRADLE_PARALLEL": "true",
+            }),
+            (1, False),
+        )
+        for bad in ("0", "5", "abc"):
+            with self.assertRaisesRegex(RuntimeError, "PASSVAULT_CI_GRADLE_WORKERS"):
+                runner.ci_gradle_parallelism({"PASSVAULT_CI_GRADLE_WORKERS": bad})
+        with self.assertRaisesRegex(RuntimeError, "PASSVAULT_CI_GRADLE_PARALLEL"):
+            runner.ci_gradle_parallelism({"PASSVAULT_CI_GRADLE_PARALLEL": "yes"})
+
+    def test_elevated_gradle_heap_is_opt_in_and_host_bounded(self):
+        def meminfo(kib):
+            return f"MemTotal:       {kib} kB\nMemAvailable:   {kib // 2} kB\n"
+
+        for bad in ("1024", "8192", "abc"):
+            with self.assertRaisesRegex(RuntimeError, "PASSVAULT_CI_GRADLE_HEAP_MIB"):
+                runner.ci_resource_limits({"PASSVAULT_CI_GRADLE_HEAP_MIB": bad})
+        with patch.object(runner.sys, "platform", "linux"), \
+                patch.object(runner.Path, "read_text", return_value=meminfo(16 * 1024 ** 2)):
+            self.assertEqual(runner.ci_resource_limits({"PASSVAULT_CI_GRADLE_HEAP_MIB": "4096"}), (4096, 35 * 60))
+            self.assertEqual(
+                runner.ci_resource_limits({
+                    "PASSVAULT_CI_IOS_RELEASE_LINK": "true",
+                    "PASSVAULT_CI_GRADLE_HEAP_MIB": "4096",
+                }),
+                (2048, 50 * 60),
+            )
+        with patch.object(runner.sys, "platform", "linux"), \
+                patch.object(runner.Path, "read_text", return_value=meminfo(8 * 1024 ** 2)):
+            with self.assertRaisesRegex(RuntimeError, "at least 14 GiB"):
+                runner.ci_resource_limits({"PASSVAULT_CI_GRADLE_HEAP_MIB": "4096"})
+
     def test_linux_memory_fraction_counts_swap_only_on_request(self):
         meminfo = "MemTotal: 16000 kB\nMemFree: 1000 kB\nMemAvailable: 2000 kB\nSwapTotal: 8000 kB\nSwapFree: 6000 kB\n"
         self.assertAlmostEqual(runner.linux_memory_fraction(meminfo), 0.125)

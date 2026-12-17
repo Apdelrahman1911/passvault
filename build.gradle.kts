@@ -465,17 +465,19 @@ gradle.projectsEvaluated {
         val configuration = targetProject.configurations.getByName(configurationName)
         val configurationsToInventory = buildList {
             add(configuration)
-            if (scopeName == "desktop") {
-                add(project(":app-cli").configurations.getByName("runtimeClasspath"))
-            }
             // These libraries can be built independently of the shared application graph.
-            val expansionLibraries = listOf(":core:interchange", ":core:passkeys", ":core:sync")
+            val expansionLibraries = buildList {
+                addAll(listOf(":core:interchange", ":core:passkeys", ":core:sync"))
+                if (scopeName != "iosArm64") {
+                    add(":core:devtools")
+                }
+                if (scopeName == "desktop") {
+                    add(":app-cli")
+                }
+            }
             val libraryGraph = configuration.copyRecursive()
             expansionLibraries.forEach { path ->
                 libraryGraph.dependencies.add(targetProject.dependencies.project(mapOf("path" to path)))
-            }
-            if (scopeName != "iosArm64") {
-                libraryGraph.dependencies.add(targetProject.dependencies.project(mapOf("path" to ":core:devtools")))
             }
             add(libraryGraph)
         }

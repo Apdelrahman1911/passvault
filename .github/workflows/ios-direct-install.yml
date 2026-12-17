@@ -8,6 +8,14 @@ on:
         type: boolean
         required: false
         default: true
+      build_configuration:
+        description: Debug (fast unoptimized link) or Release (optimized LTO)
+        type: choice
+        required: false
+        default: debug
+        options:
+          - debug
+          - release
 
 concurrency:
   group: passvault-ios-direct-install
@@ -18,7 +26,7 @@ permissions:
 
 env:
   JAVA_VERSION: '17'
-  GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -Dorg.gradle.parallel=false -Dorg.gradle.configureondemand=false'
+  GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.configureondemand=false'
 
 jobs:
   install-to-iphone:
@@ -44,15 +52,16 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-home-cache-cleanup: true
+
       - name: Pre-seed offline Gradle Maven repository
         uses: ./.github/actions/gradle-offline-repo
         with:
           token: ${{ github.token }}
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-disabled: true
+          skip-if-gradle-cached: 'true'
 
       - name: Prepare Linux Apple toolchains
         uses: ./.github/actions/apple-linux-setup
@@ -68,9 +77,14 @@ jobs:
       - name: Build unsigned PassVault Debug iPhoneOS IPA
         env:
           PASSVAULT_IOS_BUNDLE_ID: ${{ vars.IOS_DIRECT_BUNDLE_ID || 'com.passvault.ios.debug' }}
+          BUILD_CONFIGURATION: ${{ inputs.build_configuration || 'debug' }}
         run: |
           set -euo pipefail
-          scripts/apple-linux/build-ios-app.sh device "$RUNNER_TEMP/ios-device"
+          if [[ "$BUILD_CONFIGURATION" == "release" ]]; then
+            scripts/apple-linux/build-ios-app.sh device "$RUNNER_TEMP/ios-device"
+          else
+            scripts/apple-linux/build-ios-app.sh device-debug "$RUNNER_TEMP/ios-device"
+          fi
           ./gradlew --stop
 
       - name: Sign PassVault Debug IPA with Apple Development identity
@@ -174,8 +188,21 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Restore cached pymobiledevice3 wheelhouse
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pymobiledevice3-venv
+          key: passvault-pymobiledevice3-11.69.1-py312-${{ runner.os }}-${{ runner.arch }}
+
       - name: Install pymobiledevice3
-        run: python3 -m pip install --no-cache-dir 'pymobiledevice3==11.69.1'
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/pymobiledevice3-venv"
+          if [[ ! -x "$venv/bin/python" ]] || ! "$venv/bin/python" -c "import pymobiledevice3" >/dev/null 2>&1; then
+            python3 -m venv "$venv"
+            "$venv/bin/python" -m pip install --no-cache-dir 'pymobiledevice3==11.69.1'
+          fi
+          echo "$venv/bin" >> "$GITHUB_PATH"
 
       - name: Join Tailscale tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0

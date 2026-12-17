@@ -234,7 +234,18 @@ def ci_resource_limits(environment):
     """
     requested = environment.get("PASSVAULT_CI_IOS_RELEASE_LINK", "false")
     if requested == "false":
-        return 2048, 35 * 60
+        raw_heap = environment.get("PASSVAULT_CI_GRADLE_HEAP_MIB", "2048").strip()
+        if not raw_heap.isdigit() or not (2048 <= int(raw_heap) <= 4096):
+            raise RuntimeError("PASSVAULT_CI_GRADLE_HEAP_MIB must be an integer from 2048 to 4096")
+        heap_mib = int(raw_heap)
+        if heap_mib > 2048:
+            if not sys.platform.startswith("linux"):
+                raise RuntimeError("Elevated CI Gradle heap requires an explicit Linux job")
+            fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+            total = int(fields["MemTotal"].split()[0]) * 1024
+            if total < 14 * 1024 ** 3:
+                raise RuntimeError("Elevated CI Gradle heap requires at least 14 GiB host RAM")
+        return heap_mib, 35 * 60
     if requested != "true" or not sys.platform.startswith("linux"):
         raise RuntimeError("The iOS release-link profile requires an explicit Linux job")
     fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
@@ -242,6 +253,19 @@ def ci_resource_limits(environment):
     if total < 14 * 1024 ** 3:
         raise RuntimeError("The iOS release-link profile requires at least 14 GiB host RAM")
     return 2048, 50 * 60
+
+
+def ci_gradle_parallelism(environment):
+    """Return (max_workers, parallel) bounded safely for hosted CI runners."""
+    if environment.get("PASSVAULT_CI_IOS_RELEASE_LINK", "false") == "true":
+        return 1, False
+    raw_workers = environment.get("PASSVAULT_CI_GRADLE_WORKERS", "1").strip()
+    if not raw_workers.isdigit() or not (1 <= int(raw_workers) <= 4):
+        raise RuntimeError("PASSVAULT_CI_GRADLE_WORKERS must be an integer from 1 to 4")
+    raw_parallel = environment.get("PASSVAULT_CI_GRADLE_PARALLEL", "false").strip()
+    if raw_parallel not in ("true", "false"):
+        raise RuntimeError("PASSVAULT_CI_GRADLE_PARALLEL must be true or false")
+    return int(raw_workers), raw_parallel == "true"
 
 
 def main(script):
@@ -255,6 +279,8 @@ def main(script):
     if shutil.disk_usage(repo).free < 3 * 1024 ** 3:
         raise RuntimeError("Insufficient hosted disk headroom before startup")
     heap_mib, batch_timeout_seconds = ci_resource_limits(os.environ)
+    gradle_workers, gradle_parallel = ci_gradle_parallelism(os.environ)
+    parallel_str = "true" if gradle_parallel else "false"
     # The explicit Linux release-link profile runs with a disk swap file sized for the Kotlin/Native
     # link spike, so its floor counts free swap: the kernel only starts swapping near its own
     # watermarks, and running out of RAM plus swap is what would take the runner down.
@@ -274,13 +300,18 @@ def main(script):
                GRADLE_USER_HOME=str(private / "gradle"), KONAN_DATA_DIR=str(private / "konan"),
                APPDATA=str(private / "home" / "AppData" / "Roaming"),
                LOCALAPPDATA=str(private / "home" / "AppData" / "Local"),
-               CMAKE_BUILD_PARALLEL_LEVEL="1")
+               CMAKE_BUILD_PARALLEL_LEVEL=str(gradle_workers))
     env["JAVA_TOOL_OPTIONS"] = f'-Duser.home="{home}" -Djava.io.tmpdir="{private / "tmp"}"'
-    env["GRADLE_OPTS"] = f"-Dpassvault.ci.owner={private.name} -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -Dorg.gradle.parallel=false -Dorg.gradle.configureondemand=false"
+    env["GRADLE_OPTS"] = (
+        f"-Dpassvault.ci.owner={private.name} -Dorg.gradle.daemon=false "
+        f"-Dorg.gradle.workers.max={gradle_workers} -Dorg.gradle.parallel={parallel_str} "
+        "-Dorg.gradle.configureondemand=false"
+    )
     (private / "gradle" / "gradle.properties").write_text(
         f"org.gradle.jvmargs=-Xmx{heap_mib}m -Dfile.encoding=UTF-8 -Dpassvault.ci.owner={private.name}\n"
-        "org.gradle.workers.max=1\norg.gradle.parallel=false\norg.gradle.daemon=false\n"
+        f"org.gradle.workers.max={gradle_workers}\norg.gradle.parallel={parallel_str}\norg.gradle.daemon=false\n"
         "org.gradle.configureondemand=false\norg.gradle.configuration-cache=false\n"
+        "org.gradle.caching=true\n"
         "kotlin.compiler.execution.strategy=in-process\n")
     scopes = []
     windows_termination_attempted = set()

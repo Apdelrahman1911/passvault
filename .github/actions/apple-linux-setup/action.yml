@@ -31,6 +31,26 @@ inputs:
 runs:
   using: composite
   steps:
+    # Strictly public, SHA-256/commit-pinned tool caches only (NEVER Apple SDKs or secrets).
+    - name: Restore cached bundled actool binary
+      if: inputs.app == 'true' || inputs.simulator == 'true'
+      id: actool-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/apple-actool
+        key: passvault-apple-actool-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/apple-linux/tools.lock') }}
+
+    - name: Restore cached public Apple-on-Linux tools and Konan archives
+      id: public-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ runner.temp }}/apple-tools
+          ${{ runner.temp }}/apple-public-cache
+        key: passvault-apple-public-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/apple-linux/tools.lock', 'ci/apple-linux/kotlin-linux-apple.sha256', 'gradle/libs.versions.toml') }}
+        restore-keys: |
+          passvault-apple-public-v1-${{ runner.os }}-${{ runner.arch }}-
+
     - name: Prepare the Linux runner
       id: runner
       shell: bash
@@ -41,19 +61,32 @@ runs:
         TARGETS: ${{ inputs.targets }}
       run: |
         set -euo pipefail
+        source ci/apple-linux/tools.lock
+        actool_ready=false
+        if [[ $APP == true || $SIMULATOR == true ]]; then
+          if [[ -x "$RUNNER_TEMP/apple-actool/bin/actool" && -x "$RUNNER_TEMP/apple-actool/libexec/actool" && -f "$RUNNER_TEMP/apple-actool/.actool-bundle-stamp" ]] &&
+             [[ "$(cat "$RUNNER_TEMP/apple-actool/.actool-bundle-stamp")" == "$DARWINKIT_COMMIT:$SWIFT_VERSION" ]] &&
+             ! LD_LIBRARY_PATH="$RUNNER_TEMP/apple-actool/lib" ldd "$RUNNER_TEMP/apple-actool/libexec/actool" 2>/dev/null | grep -q 'not found'; then
+            actool_ready=true
+            echo "$RUNNER_TEMP/apple-actool/bin" >> "$GITHUB_PATH"
+            echo "Using cached self-contained actool bundle ($DARWINKIT_COMMIT:$SWIFT_VERSION); skipping Swift 6.4.3 and actool compile."
+          fi
+        fi
         steps=(free-disk "swap=$SWAP_GIB" llvm)
-        # The pinned Swift builds actool. Other jobs' `xtool sdk install` uses the image's Swift,
-        # which darwinkit's setup-apple-sdk finds when none is on PATH.
-        if [[ $APP == true || $SIMULATOR == true ]]; then steps+=(swift); fi
+        # The pinned Swift only builds actool. When a verified actool bundle is cached, skip downloading Swift 6.4.3.
+        if [[ ( $APP == true || $SIMULATOR == true ) && $actool_ready != true ]]; then
+          steps+=(swift)
+        fi
         if [[ $SIMULATOR == true ]]; then steps+=(x86sim-host); fi
         bash scripts/apple-linux/setup-runner.sh "${steps[@]}"
         {
           echo "APPLE_LINUX_ROOT=$RUNNER_TEMP/apple-linux"
+          echo "APPLE_PUBLIC_CACHE=$RUNNER_TEMP/apple-public-cache"
           echo "LLVM_HOME=/usr/lib/llvm-20"
           # darwinkit's setup-apple-sdk installs xtool's darwin Swift SDK here.
           echo "XDG_CONFIG_HOME=$RUNNER_TEMP/apple-linux/config"
         } >> "$GITHUB_ENV"
-        mkdir -p "$RUNNER_TEMP/apple-linux/config" "$RUNNER_TEMP/apple-linux/bin"
+        mkdir -p "$RUNNER_TEMP/apple-linux/config" "$RUNNER_TEMP/apple-linux/bin" "$RUNNER_TEMP/apple-public-cache"
         ios_min=$(python3 -I - iosApp/iosApp.xcodeproj/project.pbxproj <<'PY'
         import re, sys
         floors = set(re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);", open(sys.argv[1]).read()))
@@ -63,6 +96,7 @@ runs:
         )
         {
           echo "ios_min=$ios_min"
+          echo "actool_ready=$actool_ready"
           if [[ -n $TARGETS ]]; then
             echo "platform=all"
             echo "xtool=true"
@@ -86,7 +120,7 @@ runs:
       shell: bash
       run: bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" age oras
     - name: Build darwinkit's actool from the pinned source
-      if: inputs.app == 'true' || inputs.simulator == 'true'
+      if: (inputs.app == 'true' || inputs.simulator == 'true') && steps.runner.outputs.actool_ready != 'true'
       shell: bash
       run: bash scripts/apple-linux/build-actool.sh "$RUNNER_TEMP/apple-actool"
     - name: Pull and decrypt the private Apple inputs
@@ -131,16 +165,20 @@ runs:
       run: |
         set -euo pipefail
         source ci/apple-linux/tools.lock
+        cached="$APPLE_PUBLIC_CACHE/collect-x86sim-crashes.sh"
         collector="$APPLE_LINUX_ROOT/bin/collect-x86sim-crashes.sh"
-        curl -fsSL --proto '=https' --retry 4 --retry-all-errors -o "$collector" \
-          "https://raw.githubusercontent.com/$DARWINKIT_REPOSITORY/$DARWINKIT_COMMIT/skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh"
-        printf '%s  %s\n' "$DARWINKIT_CRASH_COLLECTOR_SHA256" "$collector" | sha256sum -c - >/dev/null
-        chmod 755 "$collector"
+        if [[ ! -f "$cached" ]] || ! printf '%s  %s\n' "$DARWINKIT_CRASH_COLLECTOR_SHA256" "$cached" | sha256sum -c - >/dev/null 2>&1; then
+          curl -fsSL --proto '=https' --retry 4 --retry-all-errors -o "$cached.part" \
+            "https://raw.githubusercontent.com/$DARWINKIT_REPOSITORY/$DARWINKIT_COMMIT/skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh"
+          printf '%s  %s\n' "$DARWINKIT_CRASH_COLLECTOR_SHA256" "$cached.part" | sha256sum -c - >/dev/null
+          mv -f "$cached.part" "$cached"
+        fi
+        install -m 755 "$cached" "$collector"
         echo "DARWINKIT_CRASH_COLLECTOR=$collector" >> "$GITHUB_ENV"
     - name: Fetch darwinkit's pinned kotlin-linux-apple overlay
       if: inputs.targets != ''
       shell: bash
-      run: bash scripts/apple-linux/fetch-kotlin-linux-apple.sh "$RUNNER_TEMP/kotlin-linux-apple"
+      run: bash scripts/apple-linux/fetch-kotlin-linux-apple.sh "$APPLE_PUBLIC_CACHE/kotlin-linux-apple"
     - name: Prepare Kotlin/Native Apple targets
       if: inputs.targets != ''
       shell: bash

@@ -81,6 +81,16 @@ dependencyResolutionManagement {
 
 rootProject.name = "passvault"
 
+val customBuildCacheDir = providers.environmentVariable("PASSVAULT_GRADLE_BUILD_CACHE_DIR").orNull
+    ?.takeIf { it.isNotBlank() }
+if (customBuildCacheDir != null) {
+    buildCache {
+        local {
+            directory = file(customBuildCacheDir)
+        }
+    }
+}
+
 include(
     ":app-android",
     ":app-desktop",

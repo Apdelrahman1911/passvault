@@ -89,15 +89,18 @@ class UI:
                 None,
             )
             if btn is None:
-                # x86sim exposes no Compose test tags, so find the accessory by its "Done" label
-                # and button role. Keyboard keys report role "key"; their Done key would submit.
+                # KeyboardDismissButton sits above the IME (y < 75% of viewport height).
+                # Never click the iOS software keyboard's bottom-row Done key, which can report
+                # role "button" on x86sim and triggers ImeAction.Done (submitting the active form).
                 done = labels(self.language)["ui_done"]
+                vp_h = (self.last_snapshot.get("viewport") or {}).get("height") or 844
                 btn = next(
                     (
                         n for n in nodes
                         if str(n.get("role") or "").strip().lower() != "key"
                         and role_matches(n, "button")
                         and done in (n.get("name"), n.get("label"), n.get("text"))
+                        and (n.get("bounds") or {}).get("y", vp_h) < vp_h * 0.75
                     ),
                     None,
                 )
@@ -975,7 +978,8 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.fill("ui_master_password", "x")
     ui.wait("ui_continue", "button", enabled=False)
     ui.fill("ui_master_password", master)
-    ui.click("ui_continue")
+    if not resolve(ui.nodes(), "ui_confirm_master_password", ui.language):
+        ui.click("ui_continue")
     if not ui.optional("ui_confirm_master_password"):
         pending_continue = resolve(ui.nodes(), "ui_continue", ui.language, "button")
         if pending_continue and pending_continue.get("enabled") is True:

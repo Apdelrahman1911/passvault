@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import time
@@ -27,6 +28,9 @@ OCI_MANIFEST_ACCEPT = ", ".join((
     "application/vnd.oci.image.manifest.v1+json",
     "application/vnd.docker.distribution.manifest.v2+json",
 ))
+ARCHIVE_TITLES = ("passvault-gradle-deps.tar.zst", "passvault-gradle-deps.tar.gz")
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+GZIP_MAGIC = b"\x1f\x8b"
 
 
 def sha256_file(path: Path) -> str:
@@ -139,11 +143,13 @@ def pull_oci_archive(ref: str, expected_archive_sha256: str, archive_dest: Path,
     archive_layer = None
     for layer in manifest.get("layers", []):
         title = (layer.get("annotations") or {}).get("org.opencontainers.image.title", "")
-        if title == "passvault-gradle-deps.tar.gz" or layer.get("digest") == f"sha256:{expected_archive_sha256}":
+        if title in ARCHIVE_TITLES or layer.get("digest") == f"sha256:{expected_archive_sha256}":
             archive_layer = layer
             break
     if archive_layer is None:
-        raise RuntimeError("OCI manifest does not contain passvault-gradle-deps.tar.gz layer")
+        raise RuntimeError(
+            "OCI manifest does not contain passvault-gradle-deps.tar.zst or passvault-gradle-deps.tar.gz layer"
+        )
 
     blob_digest = archive_layer["digest"]
     if blob_digest != f"sha256:{expected_archive_sha256}":
@@ -161,32 +167,109 @@ def pull_oci_archive(ref: str, expected_archive_sha256: str, archive_dest: Path,
         )
 
 
-def safe_extract_tar_gz(archive_path: Path, dest_dir: Path) -> int:
+def _extract_stream(tf: tarfile.TarFile, resolved_dest: Path) -> int:
+    dest_prefix = str(resolved_dest) + os.sep
+    created_dirs: set[str] = {str(resolved_dest)}
+    extracted = 0
+    for member in tf:
+        if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+            raise RuntimeError(f"Unsafe tar member type rejected: {member.name}")
+        if not member.isfile():
+            continue
+        member_path = Path(member.name)
+        if member_path.is_absolute() or ".." in member_path.parts:
+            raise RuntimeError(f"Unsafe tar member path rejected: {member.name}")
+        target_str = os.path.normpath(os.path.join(str(resolved_dest), *member_path.parts))
+        if not target_str.startswith(dest_prefix):
+            raise RuntimeError(f"Tar path escaped destination: {member.name}")
+        parent_str = os.path.dirname(target_str)
+        if parent_str not in created_dirs:
+            os.makedirs(parent_str, exist_ok=True)
+            created_dirs.add(parent_str)
+        src = tf.extractfile(member)
+        if src is None:
+            continue
+        with src, open(target_str, "wb") as out:
+            shutil.copyfileobj(src, out, length=1024 * 1024)
+        extracted += 1
+    return extracted
+
+
+def _find_zstd() -> str | None:
+    found = shutil.which("zstd")
+    if found:
+        return found
+    if os.name == "nt":
+        for candidate in (
+            Path(r"C:\Program Files\Git\usr\bin\zstd.exe"),
+            Path(r"C:\msys64\usr\bin\zstd.exe"),
+        ):
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def _detect_archive_kind(archive_path: Path) -> str:
+    with archive_path.open("rb") as fh:
+        magic = fh.read(4)
+    if magic == ZSTD_MAGIC:
+        return "zst"
+    if magic[:2] == GZIP_MAGIC:
+        return "gz"
+    if archive_path.name.endswith(".tar.zst"):
+        return "zst"
+    return "gz"
+
+
+def _extract_via_command(cmd: list[str], resolved_dest: Path) -> int:
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None and proc.stderr is not None
+    try:
+        with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
+            extracted = _extract_stream(tf, resolved_dest)
+        stderr_bytes = proc.stderr.read()
+    except Exception:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+    rc = proc.wait()
+    if rc != 0:
+        raise RuntimeError(
+            f"{Path(cmd[0]).name} failed with exit {rc}: {stderr_bytes.decode('utf-8', errors='replace').strip()}"
+        )
+    return extracted
+
+
+def safe_extract_archive(archive_path: Path, dest_dir: Path) -> int:
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     resolved_dest = dest_dir.resolve()
-    extracted = 0
-    with tarfile.open(archive_path, mode="r:gz") as tf:
-        for member in tf.getmembers():
-            if member.issym() or member.islnk() or member.isdev() or member.isfifo():
-                raise RuntimeError(f"Unsafe tar member type rejected: {member.name}")
-            if not member.isfile():
-                continue
-            member_path = Path(member.name)
-            if member_path.is_absolute() or ".." in member_path.parts:
-                raise RuntimeError(f"Unsafe tar member path rejected: {member.name}")
-            target = (resolved_dest / member_path).resolve()
-            if not target.is_relative_to(resolved_dest):
-                raise RuntimeError(f"Tar path escaped destination: {member.name}")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            src = tf.extractfile(member)
-            if src is None:
-                continue
-            with src, target.open("wb") as out:
-                shutil.copyfileobj(src, out, length=1024 * 1024)
-            extracted += 1
-    return extracted
+    kind = _detect_archive_kind(archive_path)
+    if kind == "zst":
+        zstd_bin = _find_zstd()
+        if not zstd_bin:
+            raise RuntimeError("zstd binary is required to extract a .tar.zst offline Gradle archive")
+        return _extract_via_command([zstd_bin, "-dc", str(archive_path)], resolved_dest)
+
+    decompressor = None
+    if os.name != "nt":
+        decompressor = shutil.which("pigz") or shutil.which("gzip")
+    if decompressor:
+        return _extract_via_command([decompressor, "-dc", str(archive_path)], resolved_dest)
+    with tarfile.open(archive_path, mode="r|gz") as tf:
+        return _extract_stream(tf, resolved_dest)
+
+
+def safe_extract_tar_gz(archive_path: Path, dest_dir: Path) -> int:
+    return safe_extract_archive(archive_path, dest_dir)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -206,17 +289,28 @@ def main(argv: list[str] | None = None) -> int:
 
     start = time.monotonic()
     args.cache_dir.mkdir(parents=True, exist_ok=True)
-    archive_path = args.cache_dir / "passvault-gradle-deps.tar.gz"
+    archive_path = None
+    for candidate_name in ARCHIVE_TITLES:
+        candidate = args.cache_dir / candidate_name
+        if candidate.is_file() and sha256_file(candidate) == expected_sha256:
+            archive_path = candidate
+            break
     source = "cache"
-    if archive_path.is_file() and sha256_file(archive_path) == expected_sha256:
-        pass
-    else:
+    if archive_path is None:
         source = "ghcr"
-        archive_path.unlink(missing_ok=True)
+        for candidate_name in ARCHIVE_TITLES:
+            (args.cache_dir / candidate_name).unlink(missing_ok=True)
+        staging_path = args.cache_dir / "passvault-gradle-deps.download"
+        staging_path.unlink(missing_ok=True)
         gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
-        pull_oci_archive(ref, expected_sha256, archive_path, gh_token)
+        pull_oci_archive(ref, expected_sha256, staging_path, gh_token)
+        kind = _detect_archive_kind(staging_path)
+        archive_path = args.cache_dir / (
+            "passvault-gradle-deps.tar.zst" if kind == "zst" else "passvault-gradle-deps.tar.gz"
+        )
+        staging_path.replace(archive_path)
 
-    extracted = safe_extract_tar_gz(archive_path, args.dest)
+    extracted = safe_extract_archive(archive_path, args.dest)
     resolved_dest = str(args.dest.resolve())
     github_env = os.environ.get("GITHUB_ENV")
     if github_env:
