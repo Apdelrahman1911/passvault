@@ -39,10 +39,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: validate
-    # checkThirdPartyAttribution resolves cross-project configurations; keep --no-parallel for Gradle 9 lock safety.
     env:
       PASSVAULT_CI_GRADLE_WORKERS: '2'
-      PASSVAULT_CI_GRADLE_PARALLEL: 'false'
+      PASSVAULT_CI_GRADLE_PARALLEL: 'true'
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
