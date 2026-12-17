@@ -16,7 +16,8 @@ source "$root/ci/apple-linux/tools.lock"
 apt_updated=false
 apt_install() {
   if ! $apt_updated; then sudo apt-get update -qq; apt_updated=true; fi
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" >/dev/null
+  sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l \
+    apt-get install -y -qq --no-install-recommends "$@" >/dev/null
 }
 want_free_disk=false
 swap_gib=""
@@ -38,14 +39,12 @@ for step in "$@"; do
   esac
 done
 
-# Overlap disk cleanup, swap allocation, and optional Swift download with apt-get.
+# Overlap non-apt disk cleanup, swap allocation, and optional Swift download with apt-get.
 bg_pids=()
 if $want_free_disk; then
   (
     sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android \
       /opt/hostedtoolcache/CodeQL /usr/local/share/powershell
-    sudo apt-get clean
-    df -h / /mnt | sed 's/^/disk: /'
   ) &
   bg_pids+=($!)
 fi
@@ -109,6 +108,11 @@ fi
 for pid in "${bg_pids[@]}"; do
   wait "$pid"
 done
+
+if $want_free_disk; then
+  sudo apt-get clean
+  df -h / /mnt | sed 's/^/disk: /'
+fi
 
 if $want_swift && [[ -x "$RUNNER_TEMP/swift-$SWIFT_VERSION/usr/bin/swift" ]]; then
   echo "$RUNNER_TEMP/swift-$SWIFT_VERSION/usr/bin" >> "$GITHUB_PATH"
