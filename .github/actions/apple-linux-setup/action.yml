@@ -186,17 +186,6 @@ runs:
         TARGETS: ${{ inputs.targets }}
       run: |
         set -euo pipefail
-        read -r -a target_list <<< "$TARGETS"
-        if (( ${#target_list[@]} > 1 )); then
-          bash scripts/apple-linux/prepare-kotlin-target.sh --prefetch-only
-          pids=()
-          for target in "${target_list[@]}"; do
-            bash scripts/apple-linux/prepare-kotlin-target.sh "$target" &
-            pids+=($!)
-          done
-          for pid in "${pids[@]}"; do
-            wait "$pid"
-          done
-        else
-          bash scripts/apple-linux/prepare-kotlin-target.sh "${target_list[0]}"
-        fi
+        for target in $TARGETS; do
+          bash scripts/apple-linux/prepare-kotlin-target.sh "$target"
+        done

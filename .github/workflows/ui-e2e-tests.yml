@@ -26,24 +26,23 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.rows.outputs.matrix }}
+      has_rows: ${{ steps.rows.outputs.has_rows }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
       - id: rows
-        shell: python
+        shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           FILTER: ${{ inputs.platform || 'all' }}
-        run: |
-          import json, os
-          runners = {
-              "android": "ubuntu-24.04", "ios": "ubuntu-24.04",
-              "windows": "windows-2025", "linux": "ubuntu-24.04",
-          }
-          rows = [dict(row=row, runner=runner, target=row.split("-")[0])
-                  for row, runner in runners.items() if os.environ["FILTER"] in ("all", row)]
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              print("matrix=" + json.dumps({"include": rows}), file=output)
+        run: python3 scripts/ci-path-filter.py --github-output "$GITHUB_OUTPUT"
 
   native:
     needs: select
+    if: needs.select.outputs.has_rows == 'true'
     name: UI / ${{ matrix.row }}
     strategy:
       fail-fast: false
@@ -76,6 +75,10 @@ jobs:
       PV_MODE: ${{ inputs.mode || (github.event_name == 'schedule' && 'full') || 'smoke' }}
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+      - name: Exclude CI build directories from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath "$env:RUNNER_TEMP", "$env:GITHUB_WORKSPACE", "$env:USERPROFILE\.gradle" -ErrorAction SilentlyContinue
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -89,13 +92,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-home-cache-cleanup: true
       - name: Pre-seed offline Gradle Maven repository
         uses: ./.github/actions/gradle-offline-repo
         with:
           token: ${{ github.token }}
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          gradle-home-cache-cleanup: true
+          skip-if-gradle-cached: 'true'
       # The Apple toolchain steps use the runner's system Python (PyYAML, Pillow), so they
       # run before setup-python puts Python 3.12 first on PATH.
       - name: Prepare Linux Apple toolchains and x86sim
@@ -109,8 +113,22 @@ jobs:
       - name: Build PassVault for the iOS Simulator and boot an iPhone in x86sim
         if: matrix.row == 'ios'
         run: |
+          set -euo pipefail
+          stage_pid=""
+          cleanup_stage() {
+            if [[ -n "$stage_pid" ]] && kill -0 "$stage_pid" 2>/dev/null; then
+              kill "$stage_pid" 2>/dev/null || true
+              wait "$stage_pid" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_stage EXIT
+          # Overlap x86sim applesim/runtime/device staging with the Gradle + xtool simulator build.
+          scripts/apple-linux/x86sim-boot.sh --stage-only passvault-ui "$RUNNER_TEMP/ios-evidence" &
+          stage_pid=$!
           scripts/apple-linux/build-ios-app.sh simulator "$RUNNER_TEMP/ios-sim"
           ./gradlew --stop
+          wait "$stage_pid"
+          stage_pid=""
           scripts/apple-linux/x86sim-boot.sh passvault-ui "$RUNNER_TEMP/ios-evidence"
           rm -rf -- "$RUNNER_TEMP/apple-inputs" "$X86SIM_APPLESIM"
           # Crash reports older than this marker are not from this UI session.

@@ -111,6 +111,7 @@ jobs:
             --verification-metadata gradle/verification-metadata.xml \
             --libs-versions gradle/libs.versions.toml \
             --complete-from-verification \
+            --format zst \
             --workers 16 \
             --out-dir "$RUNNER_TEMP/gradle-deps-out"
 
@@ -162,7 +163,7 @@ jobs:
             --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
             "$repo:$tag" \
-            passvault-gradle-deps.tar.gz:application/gzip \
+            passvault-gradle-deps.tar.zst:application/zstd \
             manifest.json:application/json)
           digest=$(oras resolve --registry-config "$reg" "$repo:$tag")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]

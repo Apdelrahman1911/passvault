@@ -9,6 +9,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -63,6 +65,13 @@ class HarvestOfflineMavenTests(unittest.TestCase):
             self.assertEqual(count1, 1)
             self.assertEqual(count2, 1)
             self.assertEqual(sha1, sha2)
+
+            if shutil.which("zstd"):
+                zsha1, zcount1, _ = harvest.build_deterministic_tar_zst(repo1, root / "a1.tar.zst")
+                zsha2, zcount2, _ = harvest.build_deterministic_tar_zst(repo2, root / "a2.tar.zst")
+                self.assertEqual(zcount1, 1)
+                self.assertEqual(zcount2, 1)
+                self.assertEqual(zsha1, zsha2)
 
     def test_remaps_gradle_module_logical_names_to_maven_urls(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -180,6 +189,72 @@ class FetchGradleDepsTests(unittest.TestCase):
                     mock.patch.object(fetch, "_http_download_file", side_effect=fake_download):
                 fetch.pull_oci_archive(ref, archive_sha, dest, "gh-tok")
             self.assertEqual(dest.read_bytes(), archive_bytes)
+
+    def test_zstd_cache_hit_oci_pull_and_path_traversal_rejection(self):
+        zstd_bin = fetch._find_zstd()
+        if not zstd_bin:
+            self.skipTest("zstd binary not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_repo = root / "src"
+            art = src_repo / "com/example/demo/2.0/demo-2.0.pom"
+            art.parent.mkdir(parents=True)
+            art.write_text("<project>zst</project>", encoding="utf-8")
+
+            cache_dir = root / "cache"
+            archive = cache_dir / "passvault-gradle-deps.tar.zst"
+            sha, count, _ = harvest.build_deterministic_tar_zst(src_repo, archive)
+            self.assertEqual(count, 1)
+            self.assertEqual(archive.read_bytes()[:4], fetch.ZSTD_MAGIC)
+
+            lock = root / "gradle-deps.lock"
+            manifest_bytes = json.dumps({
+                "schemaVersion": 2,
+                "layers": [{
+                    "digest": f"sha256:{sha}",
+                    "annotations": {"org.opencontainers.image.title": "passvault-gradle-deps.tar.zst"},
+                }],
+            }).encode("utf-8")
+            manifest_digest = "sha256:" + hashlib.sha256(manifest_bytes).hexdigest()
+            ref = f"ghcr.io/apdelrahman1911/passvault-gradle-deps@{manifest_digest}"
+            lock.write_text(
+                f"GRADLE_DEPS_REF={ref}\nGRADLE_DEPS_ARCHIVE_SHA256={sha}\n",
+                encoding="utf-8",
+            )
+            dest = root / "maven-repo"
+            with mock.patch.object(fetch, "pull_oci_archive", side_effect=AssertionError("unexpected pull")):
+                rc = fetch.main(["--lock", str(lock), "--cache-dir", str(cache_dir), "--dest", str(dest)])
+            self.assertEqual(rc, 0)
+            self.assertEqual((dest / "com/example/demo/2.0/demo-2.0.pom").read_text(encoding="utf-8"), "<project>zst</project>")
+
+            pulled = root / "pulled.tar.zst"
+            archive_bytes = archive.read_bytes()
+
+            def fake_download(url, headers, out_path, retries=3):
+                out_path.write_bytes(archive_bytes)
+                return sha
+
+            with mock.patch.object(fetch, "_ghcr_bearer_token", return_value="tok"), \
+                    mock.patch.object(fetch, "_http_get_bytes", return_value=manifest_bytes), \
+                    mock.patch.object(fetch, "_http_download_file", side_effect=fake_download):
+                fetch.pull_oci_archive(ref, sha, pulled, "gh-tok")
+            self.assertEqual(pulled.read_bytes(), archive_bytes)
+
+            # Verify unsafe path traversal is rejected inside .tar.zst streams as well.
+            raw_tar = io.BytesIO()
+            with tarfile.open(fileobj=raw_tar, mode="w") as tf:
+                info = tarfile.TarInfo(name="../outside.txt")
+                data = b"pwned"
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+            evil_zst = root / "evil.tar.zst"
+            subprocess.run(
+                [zstd_bin, "-q", "-f", "-o", str(evil_zst)],
+                input=raw_tar.getvalue(),
+                check=True,
+            )
+            with self.assertRaisesRegex(RuntimeError, "Unsafe tar member path"):
+                fetch.safe_extract_archive(evil_zst, root / "evil-out")
 
 
 if __name__ == "__main__":

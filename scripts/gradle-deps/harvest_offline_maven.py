@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tarfile
 import urllib.error
@@ -290,28 +291,71 @@ def verify_repo_hygiene(repo_dir: Path) -> list[Path]:
     return files
 
 
+def _write_deterministic_tar(repo_dir: Path, files: list[Path], fileobj) -> int:
+    total_raw_bytes = 0
+    with tarfile.open(fileobj=fileobj, mode="w|", format=tarfile.PAX_FORMAT) as tf:
+        for path in files:
+            rel = path.relative_to(repo_dir).as_posix()
+            st = path.stat()
+            total_raw_bytes += st.st_size
+            info = tarfile.TarInfo(name=rel)
+            info.size = st.st_size
+            info.mode = 0o644
+            info.mtime = 0
+            info.uid = 0
+            info.gid = 0
+            info.uname = ""
+            info.gname = ""
+            with path.open("rb") as fh:
+                tf.addfile(info, fh)
+    return total_raw_bytes
+
+
 def build_deterministic_tar_gz(repo_dir: Path, archive_path: Path) -> tuple[str, int, int]:
     """Pack repo_dir into a bit-for-bit reproducible gzip tarball."""
     files = verify_repo_hygiene(repo_dir)
     archive_path.parent.mkdir(parents=True, exist_ok=True)
-    total_raw_bytes = 0
     with archive_path.open("wb") as raw_out:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, compresslevel=6, mtime=0) as gz:
-            with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
-                for path in files:
-                    rel = path.relative_to(repo_dir).as_posix()
-                    st = path.stat()
-                    total_raw_bytes += st.st_size
-                    info = tarfile.TarInfo(name=rel)
-                    info.size = st.st_size
-                    info.mode = 0o644
-                    info.mtime = 0
-                    info.uid = 0
-                    info.gid = 0
-                    info.uname = ""
-                    info.gname = ""
-                    with path.open("rb") as fh:
-                        tf.addfile(info, fh)
+            total_raw_bytes = _write_deterministic_tar(repo_dir, files, gz)
+    return sha256_file(archive_path), len(files), total_raw_bytes
+
+
+def build_deterministic_tar_zst(repo_dir: Path, archive_path: Path, level: int = 6) -> tuple[str, int, int]:
+    """Pack repo_dir into a bit-for-bit reproducible Zstandard tarball (single-threaded for determinism)."""
+    zstd_bin = shutil.which("zstd")
+    if not zstd_bin:
+        raise RuntimeError("zstd binary is required to build a .tar.zst archive")
+    files = verify_repo_hygiene(repo_dir)
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = archive_path.with_suffix(archive_path.suffix + ".part")
+    tmp_path.unlink(missing_ok=True)
+    proc = subprocess.Popen(
+        [zstd_bin, f"-{level}", "-T1", "--no-progress", "-q", "-f", "-o", str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdin is not None and proc.stderr is not None
+    try:
+        total_raw_bytes = _write_deterministic_tar(repo_dir, files, proc.stdin)
+        proc.stdin.close()
+        stderr_bytes = proc.stderr.read()
+    except Exception:
+        proc.kill()
+        proc.wait()
+        tmp_path.unlink(missing_ok=True)
+        raise
+    finally:
+        if not proc.stdin.closed:
+            proc.stdin.close()
+        proc.stderr.close()
+    rc = proc.wait()
+    if rc != 0:
+        tmp_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"zstd failed with exit {rc}: {stderr_bytes.decode('utf-8', errors='replace').strip()}"
+        )
+    tmp_path.replace(archive_path)
     return sha256_file(archive_path), len(files), total_raw_bytes
 
 
@@ -342,7 +386,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--complete-from-verification", action="store_true",
                         help="Download any missing verified artifacts from gradle/verification-metadata.xml")
     parser.add_argument("--no-archive", action="store_true",
-                        help="Populate out-dir/repo without packing passvault-gradle-deps.tar.gz")
+                        help="Populate out-dir/repo without packing the offline archive")
+    parser.add_argument("--format", choices=("zst", "gz"), default="zst",
+                        help="Archive compression format (default: zst)")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args(argv)
 
@@ -372,8 +418,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"repo_dir": str(repo_dir), "file_count": len(files)}, sort_keys=True))
         return 0
 
-    archive_path = args.out_dir / "passvault-gradle-deps.tar.gz"
-    archive_sha256, file_count, total_raw_bytes = build_deterministic_tar_gz(repo_dir, archive_path)
+    if args.format == "zst":
+        archive_path = args.out_dir / "passvault-gradle-deps.tar.zst"
+        archive_sha256, file_count, total_raw_bytes = build_deterministic_tar_zst(repo_dir, archive_path)
+    else:
+        archive_path = args.out_dir / "passvault-gradle-deps.tar.gz"
+        archive_sha256, file_count, total_raw_bytes = build_deterministic_tar_gz(repo_dir, archive_path)
     manifest = {
         "schema": 1,
         "archive": archive_path.name,
