@@ -28,7 +28,7 @@ import androidx.compose.material3.CardDefaults
 import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -53,7 +53,6 @@ import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
-import com.passvault.core.designsystem.platform.passVaultScrollableTopAppBarInsets
 import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
@@ -99,10 +98,9 @@ fun TwoFactorCodesScreen(
             if (showBackButton) {
                 TopAppBar(
                     title = {},
-                    windowInsets = passVaultScrollableTopAppBarInsets(),
                     navigationIcon = {
-                        IconButton(
-                            modifier = Modifier.testTag("nav.back"),
+                        AdaptiveIconButton(
+                            modifier = Modifier.padding(start = Spacing.sm).testTag("nav.back"),
                             onClick = { onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnBackClick) },
                         ) {
                             Icon(
@@ -173,7 +171,7 @@ private fun TwoFactorCodesHeader(
         eyebrow = stringResource(Res.string.ui_encrypted_vault),
         title = stringResource(Res.string.ui_two_factor_codes),
         actions = {
-            IconButton(
+            AdaptiveIconButton(
                 modifier = Modifier.testTag("totp.retry"),
                 onClick = { onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnRefresh) },
                 enabled = !isLoading,
@@ -332,7 +330,7 @@ private fun TwoFactorCodeValue(
             )
         }
         Spacer(modifier = Modifier.width(Spacing.sm))
-        IconButton(
+        AdaptiveIconButton(
             modifier = Modifier.testTag("totp.copy"),
             onClick = {
                 onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnCopyCodeClick(item.credentialId))

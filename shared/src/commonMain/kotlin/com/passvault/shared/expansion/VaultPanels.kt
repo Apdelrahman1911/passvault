@@ -5,10 +5,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
 import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
 import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
 import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
@@ -57,7 +57,7 @@ internal fun <T> PanelChoice(
     }
     Box {
         OutlinedButton(onClick = { open = true }, enabled = choices.isNotEmpty()) { Text(current) }
-        AdaptiveDropDown(
+        PassVaultAdaptiveDropDown(
             expanded = open,
             onDismissRequest = { open = false },
             iosItems = iosItems,

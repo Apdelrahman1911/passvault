@@ -6,10 +6,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.unit.dp
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -32,8 +33,8 @@ fun BackupScreen(
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    IconButton(
-                        modifier = Modifier.testTag("nav.back"),
+                    AdaptiveIconButton(
+                        modifier = Modifier.padding(start = 8.dp).testTag("nav.back"),
                         onClick = { onEvent(BackupViewModel.BackupEvent.OnBackClick) },
                     ) {
                         Icon(

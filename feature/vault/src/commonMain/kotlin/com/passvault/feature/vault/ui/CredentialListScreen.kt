@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -36,11 +38,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
+import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
 import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
 import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
 import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
@@ -498,7 +500,7 @@ private fun CategorySelector(state: VaultViewModel.VaultState, onEvent: (VaultVi
             },
         )
         @OptIn(ExperimentalNativeCmpKitUiApi::class)
-        AdaptiveDropDown(
+        PassVaultAdaptiveDropDown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             iosItems = categoryIosItems,
@@ -650,8 +652,14 @@ private fun EmptyState(
     Box(
         modifier = modifier
             .testTag(if (hasCredentials) "vault.noResults" else "vault.empty")
-            .padding(ComponentSpacing.screenHorizontal),
-        contentAlignment = Alignment.Center,
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = ComponentSpacing.screenHorizontal,
+                end = ComponentSpacing.screenHorizontal,
+                top = Spacing.lg,
+                bottom = dockAwareBottomPadding(Spacing.lg),
+            ),
+        contentAlignment = Alignment.TopCenter,
     ) {
         EditorialPanel(
             modifier = Modifier.widthIn(max = 520.dp),
@@ -725,7 +733,7 @@ private fun EmptyStateAction(
                 Text(stringResource(Res.string.ui_clear_filters))
             }
         } else {
-            Button(
+            AdaptiveButton(
                 onClick = onAddClick,
                 modifier = Modifier.testTag("vault.create").heightIn(min = ComponentSpacing.touchTargetMin),
             ) {
@@ -764,7 +772,7 @@ private fun SortSelector(
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
             },
         )
-        AdaptiveDropDown(
+        PassVaultAdaptiveDropDown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             iosItems = iosItems,

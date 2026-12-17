@@ -17,9 +17,9 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
 import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownSection
 import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
@@ -214,10 +214,11 @@ private fun VaultOverflowMenu(
         AdaptiveIconButton(onClick = { choosingDelete = false; expanded = true }) {
             Icon(Icons.Default.MoreVert, stringResource(Res.string.workspace_vault_actions))
         }
-        AdaptiveDropDown(
+        PassVaultAdaptiveDropDown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             iosItems = emptyList(),
+            anchorAlignment = Alignment.BottomEnd,
             iosSections = iosSections,
         ) {
             VaultOverflowMaterialItems(

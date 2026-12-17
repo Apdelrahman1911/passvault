@@ -35,7 +35,6 @@ import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.tokens.Spacing
 import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
 import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
 import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import org.jetbrains.compose.resources.stringResource
@@ -104,7 +103,7 @@ private fun androidx.compose.foundation.layout.BoxScope.VaultSwitcherDropdown(
     onDismiss: () -> Unit,
     onSelect: (VaultChoice) -> Unit,
 ) {
-    AdaptiveDropDown(
+    PassVaultAdaptiveDropDown(
         expanded = expanded,
         onDismissRequest = onDismiss,
         iosItems = vaults.map { vault ->

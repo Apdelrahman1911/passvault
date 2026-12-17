@@ -27,14 +27,14 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -232,22 +232,23 @@ private fun CustomFieldEditFooter(
                 .weight(1f)
                 .testTag("credential.custom.type").toggleable(
                     value = draft.isSecret,
-                    role = Role.Checkbox,
+                    role = Role.Switch,
                     onValueChange = { onDraftChange(draft.copy(isSecret = it)) },
                 ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(checked = draft.isSecret, onCheckedChange = null)
+            AdaptiveSwitch(checked = draft.isSecret, onCheckedChange = null)
             Text(stringResource(Res.string.ui_secret_field))
         }
         Row {
-            IconButton(modifier = Modifier.testTag("dialog.cancel"), onClick = onCancel) {
+            AdaptiveIconButton(modifier = Modifier.testTag("dialog.cancel"), onClick = onCancel) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(Res.string.action_cancel),
                 )
             }
-            IconButton(
+            AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.custom.save"),
                 onClick = onSave,
                 enabled = draft.name.isNotBlank(),
@@ -277,13 +278,13 @@ private fun CustomFieldDisplayCard(
         ) {
             CustomFieldDisplayValue(field, Modifier.weight(1f))
             Row {
-                IconButton(modifier = Modifier.testTag("credential.custom.edit"), onClick = onEdit) {
+                AdaptiveIconButton(modifier = Modifier.testTag("credential.custom.edit"), onClick = onEdit) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = stringResource(Res.string.action_edit),
                     )
                 }
-                IconButton(modifier = Modifier.testTag("credential.custom.remove"), onClick = onRemove) {
+                AdaptiveIconButton(modifier = Modifier.testTag("credential.custom.remove"), onClick = onRemove) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = stringResource(Res.string.ui_remove),
@@ -426,15 +427,22 @@ private fun AddCustomFieldFields(
         }
         Spacer(modifier = Modifier.height(16.dp))
         Row(
-            modifier = Modifier.testTag("credential.custom.type").toggleable(
-                value = isSecret,
-                role = Role.Checkbox,
-                onValueChange = onSecretChange,
-            ),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("credential.custom.type").toggleable(
+                    value = isSecret,
+                    role = Role.Switch,
+                    onValueChange = onSecretChange,
+                )
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(checked = isSecret, onCheckedChange = null)
-            Text(stringResource(Res.string.ui_secret_field_masked))
+            Text(
+                text = stringResource(Res.string.ui_secret_field_masked),
+                modifier = Modifier.weight(1f),
+            )
+            AdaptiveSwitch(checked = isSecret, onCheckedChange = null)
         }
     }
 }

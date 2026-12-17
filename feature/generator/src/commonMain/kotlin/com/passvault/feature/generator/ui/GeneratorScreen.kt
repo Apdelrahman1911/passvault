@@ -124,7 +124,7 @@ private fun GeneratorContent(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = if (showBackButton) ComponentSpacing.screenVertical else 0.dp,
+                top = if (showBackButton) ComponentSpacing.screenVertical else Spacing.sm,
                 bottom = dockAwareBottomPadding(),
             ),
     ) {
@@ -211,7 +211,10 @@ private fun GeneratorBackBar(onNavigateBack: () -> Unit) {
         title = {},
         windowInsets = passVaultScrollableTopAppBarInsets(),
         navigationIcon = {
-            AdaptiveIconButton(modifier = Modifier.testTag("nav.back"), onClick = onNavigateBack) {
+            AdaptiveIconButton(
+                modifier = Modifier.padding(start = Spacing.sm).testTag("nav.back"),
+                onClick = onNavigateBack,
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(Res.string.ui_go_back),

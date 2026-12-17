@@ -151,7 +151,6 @@ internal fun ExpiryField(date: String, change: (String) -> Unit) {
         )
         AdaptiveCompactDatePicker(
             state = pickerState,
-            modifier = Modifier.fillMaxWidth(),
             materialPlaceholder = stringResource(Res.string.item_expiry),
             materialConfirmText = stringResource(Res.string.ui_ok),
             materialDismissText = stringResource(Res.string.action_cancel),

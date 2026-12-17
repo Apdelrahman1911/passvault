@@ -120,7 +120,7 @@ private fun MasterPasswordConfirmationScaffold(
                 navigationIcon = {
                     if (!state.vaultCreated) {
                         AdaptiveIconButton(
-                            modifier = Modifier.testTag("nav.back"),
+                            modifier = Modifier.padding(start = Spacing.sm).testTag("nav.back"),
                             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnBackClick) },
                         ) {
                             Icon(

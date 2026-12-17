@@ -12,8 +12,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
 import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
@@ -122,7 +122,7 @@ private fun TemplateFieldEditor(field: TemplateInput, remove: () -> Unit) {
     )
     Box {
         TextButton({ menu = true }) { Text(stringResource(field.kind.label)) }
-        AdaptiveDropDown(
+        PassVaultAdaptiveDropDown(
             expanded = menu,
             onDismissRequest = { menu = false },
             iosItems = iosItems,

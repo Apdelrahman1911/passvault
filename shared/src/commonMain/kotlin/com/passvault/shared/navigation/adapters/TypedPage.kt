@@ -42,9 +42,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
 import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
 import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
@@ -121,7 +121,7 @@ internal fun ItemTypeSelector(type: VaultItemType, enabled: Boolean, select: (Va
             Text(stringResource(type.label), Modifier.weight(1f))
             Icon(Icons.Default.ArrowDropDown, stringResource(Res.string.typed_type))
         }
-        AdaptiveDropDown(
+        PassVaultAdaptiveDropDown(
             expanded = menu,
             onDismissRequest = { menu = false },
             iosItems = iosItems,
@@ -157,7 +157,7 @@ internal fun TypedPage(
                 title = {},
                 colors = passVaultTopAppBarColors(),
                 navigationIcon = {
-                    AdaptiveIconButton(back, Modifier.testTag("nav.back")) {
+                    AdaptiveIconButton(back, Modifier.padding(start = 8.dp).testTag("nav.back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.action_back))
                     }
                 },

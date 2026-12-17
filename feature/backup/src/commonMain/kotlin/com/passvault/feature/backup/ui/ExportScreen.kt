@@ -7,10 +7,10 @@ import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import com.passvault.feature.backup.presentation.BackupViewModel
 import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 
@@ -34,8 +36,8 @@ fun ExportScreen(
             TopAppBar(
                 title = {},
                 navigationIcon = {
-                    IconButton(
-                        modifier = Modifier.testTag("nav.back"),
+                    AdaptiveIconButton(
+                        modifier = Modifier.padding(start = 8.dp).testTag("nav.back"),
                         onClick = onNavigateBack,
                         enabled = !state.hasActiveOperation,
                     ) {
