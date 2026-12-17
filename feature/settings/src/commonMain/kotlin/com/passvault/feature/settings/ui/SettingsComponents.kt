@@ -3,6 +3,7 @@ package com.passvault.feature.settings.ui
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -12,6 +13,7 @@ import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialNavigationGroup
 import com.passvault.core.designsystem.components.EditorialNavigationRow
 import com.passvault.core.designsystem.generated.resources.Res
@@ -32,7 +34,7 @@ internal fun SettingsScrollableTopBar(
         modifier = modifier,
         windowInsets = passVaultScrollableTopAppBarInsets(),
         navigationIcon = {
-            AdaptiveIconButton(modifier = Modifier.testTag("nav.back"), onClick = onBack) {
+            AdaptiveIconButton(modifier = Modifier.padding(start = 4.dp).testTag("nav.back"), onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(Res.string.ui_go_back),

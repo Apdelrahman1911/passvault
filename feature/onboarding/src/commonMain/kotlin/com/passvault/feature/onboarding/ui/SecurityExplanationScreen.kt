@@ -65,7 +65,7 @@ fun SecurityExplanationScreen(
                 navigationIcon = {
                     if (canNavigateBack) {
                         AdaptiveIconButton(
-                            modifier = Modifier.testTag("nav.back"),
+                            modifier = Modifier.padding(start = Spacing.sm).testTag("nav.back"),
                             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnBackClick) },
                         ) {
                             Icon(

@@ -8,13 +8,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
 import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
 import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
 import androidx.compose.material3.Icon
@@ -203,7 +205,7 @@ private fun TotpSetupActions(
     state: CredentialViewModel.CredentialState,
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
-    Button(
+    AdaptiveButton(
         onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpAddClick) },
         enabled = state.totpSetupInput.isNotBlank(),
         modifier = Modifier
@@ -225,6 +227,7 @@ private fun TotpSetupActions(
         modifier = Modifier.testTag("totp.scan").fillMaxWidth(),
     ) {
         Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+        Spacer(modifier = Modifier.width(8.dp))
         Text(stringResource(Res.string.ui_totp_scan_qr))
     }
 }

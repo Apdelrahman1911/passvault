@@ -2,10 +2,13 @@ package com.passvault.core.designsystem.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
 import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownSection
 import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 
 @Composable
@@ -116,7 +120,7 @@ fun <T> EditorialChoice(
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
             }
         }
-        AdaptiveDropDown(
+        PassVaultAdaptiveDropDown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             iosItems = optionLabels.map { (option, title) ->
@@ -140,5 +144,34 @@ fun <T> EditorialChoice(
                 )
             }
         }
+    }
+}
+
+/**
+ * Mounts [AdaptiveDropDown] only while [expanded] inside a 1.dp corner anchor so NativeCmpKit's
+ * UIKitView never punches an opaque cutout over the trigger button on iOS while keeping native
+ * UIMenu presentation on iOS and Material 3 DropdownMenu on Android/Desktop.
+ */
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@Composable
+fun BoxScope.PassVaultAdaptiveDropDown(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    iosItems: List<AdaptiveDropDownItem>,
+    modifier: Modifier = Modifier,
+    anchorAlignment: Alignment = Alignment.BottomStart,
+    iosSections: List<AdaptiveDropDownSection> = emptyList(),
+    materialContent: @Composable ColumnScope.() -> Unit,
+) {
+    if (!expanded) return
+    Box(modifier = Modifier.size(1.dp).align(anchorAlignment)) {
+        AdaptiveDropDown(
+            expanded = true,
+            onDismissRequest = onDismissRequest,
+            iosItems = iosItems,
+            modifier = modifier,
+            iosSections = iosSections,
+            materialContent = materialContent,
+        )
     }
 }

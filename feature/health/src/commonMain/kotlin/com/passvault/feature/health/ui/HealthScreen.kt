@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
@@ -156,7 +157,7 @@ private fun LazyListScope.healthHeaderItems(
                 windowInsets = passVaultScrollableTopAppBarInsets(),
                 navigationIcon = {
                     AdaptiveIconButton(
-                        modifier = Modifier.testTag("nav.back"),
+                        modifier = Modifier.padding(start = 8.dp).testTag("nav.back"),
                         onClick = { onEvent(HealthViewModel.HealthEvent.OnBackClick) },
                     ) {
                         Icon(
