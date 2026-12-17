@@ -308,7 +308,7 @@ class UI:
                         top_clipped = True
                         bottom_clipped = False
                     else:
-                        bottom_limit = min(int(vp_h * 0.80), d_top - 12) if (vp_h and d_top) else int(vp_h * 0.80)
+                        bottom_limit = min(int(vp_h * 0.80), d_top - 12) if (vp_h and d_top) else int(vp_h * 0.90)
                         top_clipped = bool(bounds and vp_h and y < vp_h * 0.25 and h < 24)
                         bottom_clipped = bool(bounds and vp_h and (y + h > bottom_limit or (y > vp_h * 0.65 and h < 24)))
                         if not (top_clipped or bottom_clipped):
@@ -327,6 +327,9 @@ class UI:
                     if not moved and vp_h:
                         mid_x = int(vp_w // 2)
                         from_y, to_y = (int(vp_h * 0.28), int(vp_h * 0.65)) if direction == "up" else (int(vp_h * 0.62), int(vp_h * 0.22))
+                        if direction == "down" and bounds and y <= from_y <= y + h:
+                            from_y = max(int(vp_h * 0.25), int(y - 24))
+                            to_y = max(int(vp_h * 0.12), from_y - int(vp_h * 0.30))
                         try:
                             self.cmd("pointer.drag", x=mid_x, y=from_y, end_x=mid_x, end_y=to_y, duration_ms=250)
                             time.sleep(0.3)
