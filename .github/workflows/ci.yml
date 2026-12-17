@@ -88,6 +88,7 @@ jobs:
     env:
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+      PASSVAULT_CI_GRADLE_HEAP_MIB: '4096'
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -384,6 +385,7 @@ jobs:
     env:
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
+      PASSVAULT_CI_GRADLE_HEAP_MIB: '4096'
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
