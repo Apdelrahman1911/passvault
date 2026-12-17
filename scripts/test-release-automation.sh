@@ -900,7 +900,7 @@ for legal_document in LICENSE.txt NOTICE.txt THIRD_PARTY_NOTICES.md; do
         exit 1
     fi
 done
-if [[ "$(find THIRD_PARTY_LICENSES -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" != "25" ]]; then
+if [[ "$(find THIRD_PARTY_LICENSES -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" != "26" ]]; then
     echo "The canonical third-party license set has an unexpected file count." >&2
     exit 1
 fi
