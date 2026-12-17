@@ -138,7 +138,7 @@ internal fun ExpiryField(date: String, change: (String) -> Unit) {
     LaunchedEffect(date) {
         val parsed = dateValue(date)
         if (parsed != null && pickerState.selectedDateMillis != parsed) {
-            pickerState.setSelection(parsed)
+            pickerState.selectedDateMillis = parsed
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
