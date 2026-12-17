@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import re
 import struct
+import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 import zlib
@@ -201,6 +203,47 @@ class TapAboveDockTests(unittest.TestCase):
 
 
 class MoveToTrashTests(unittest.TestCase):
+    def test_dismiss_mobile_keyboard_ignores_bottom_row_ios_keyboard_done_key(self):
+        done_label = labels("en")["ui_done"]
+        keyboard_done = {
+            "id": "kbd-done",
+            "role": "button",
+            "label": done_label,
+            "bounds": {"x": 290, "y": 755, "width": 92, "height": 42},
+        }
+        accessory_done = {
+            "id": "acc-done",
+            "role": "button",
+            "label": done_label,
+            "bounds": {"x": 300, "y": 490, "width": 74, "height": 48},
+        }
+        calls = []
+
+        class FakeUI(UI):
+            def __init__(self, nodes_list):
+                super().__init__(None)
+                self._nodes = nodes_list
+                self.snapshot_id = "snap-1"
+                self.last_snapshot = {"viewport": {"width": 390, "height": 844}}
+
+            def nodes(self):
+                self.last_nodes = self._nodes
+                return self._nodes
+
+            def cmd(self, command, **params):
+                calls.append((command, params))
+                return {}
+
+        fake_agent = types.SimpleNamespace(ClientError=RuntimeError)
+        with mock.patch.dict(sys.modules, {"agent": fake_agent}), \
+                mock.patch.dict(os.environ, {"PV_ROW": "ios"}), \
+                mock.patch("e2e.scenarios.time.sleep"):
+            FakeUI([keyboard_done]).dismiss_mobile_keyboard()
+            self.assertEqual(calls, [])
+
+            FakeUI([keyboard_done, accessory_done]).dismiss_mobile_keyboard()
+            self.assertEqual(calls, [("element.click", {"snapshot_id": "snap-1", "id": "acc-done"})])
+
     def test_ignores_item_history_restore_on_live_detail_and_retries_on_ios(self):
         node_to_trash = {"id": "t1", "role": "button", "name": labels("en")["item_to_trash"]}
         node_restore = {"id": "r1", "role": "button", "name": labels("en")["item_restore"]}
