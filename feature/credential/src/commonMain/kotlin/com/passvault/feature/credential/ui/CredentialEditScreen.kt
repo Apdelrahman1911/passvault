@@ -39,20 +39,20 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,7 +106,7 @@ fun CredentialEditScreen(
 @Composable
 private fun CredentialEditLoading(modifier: Modifier) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+        AdaptiveCircularProgressIndicator()
     }
 }
 
@@ -158,7 +158,7 @@ private fun CredentialEditTopBar(
     TopAppBar(
         title = {},
         navigationIcon = {
-            IconButton(
+            AdaptiveIconButton(
                 modifier = Modifier.testTag("nav.back"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnCancelClick) },
             ) {
@@ -175,7 +175,7 @@ private fun CredentialEditTopBar(
                 enabled = state.canSave,
             ) {
                 if (state.isSaving) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    AdaptiveCircularProgressIndicator(modifier = Modifier.size(18.dp))
                 } else {
                     Text(stringResource(Res.string.action_save))
                 }
@@ -416,7 +416,7 @@ private fun FavoriteToggle(
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(stringResource(Res.string.action_favorite), modifier = Modifier.weight(1f))
-        Switch(checked = isFavorite, onCheckedChange = null)
+        AdaptiveSwitch(checked = isFavorite, onCheckedChange = null)
     }
 }
 
@@ -454,28 +454,35 @@ private fun CredentialEditError(
 private fun DiscardChangesDialog(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
-    AlertDialog(
+    val discardLabel = stringResource(Res.string.ui_discard)
+    val keepEditingLabel = stringResource(Res.string.ui_keep_editing)
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardConfirm) },
+        onDismiss = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardCancel) },
+        confirmText = discardLabel,
+        dismissText = keepEditingLabel,
+        title = stringResource(Res.string.ui_discard_changes),
+        text = stringResource(Res.string.ui_your_unsaved_changes_will_be_removed),
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog.discard"),
-        onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardCancel) },
-        title = { Text(stringResource(Res.string.ui_discard_changes)) },
-        text = { Text(stringResource(Res.string.ui_your_unsaved_changes_will_be_removed)) },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardConfirm) },
             ) {
                 Text(
-                    text = stringResource(Res.string.ui_discard),
+                    text = discardLabel,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDiscardCancel) },
             ) {
-                Text(stringResource(Res.string.ui_keep_editing))
+                Text(keepEditingLabel)
             }
         },
     )
@@ -522,7 +529,7 @@ private fun UrlEditor(
                     ),
                 )
                 if (visibleUrls.size > 1) {
-                    IconButton(
+                    AdaptiveIconButton(
                         modifier = Modifier.testTag("credential.removeUrl"),
                         onClick = { onUrlRemoved(index) },
                     ) {

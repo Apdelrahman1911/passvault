@@ -28,21 +28,20 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import com.passvault.core.designsystem.components.DockAwareSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.slider.AdaptiveSlider
+import io.github.apdelrahman1911.nativecmpkit.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -153,7 +152,7 @@ private fun MasterPasswordCard(onEvent: (SettingsViewModel.SettingsEvent) -> Uni
         title = stringResource(Res.string.ui_master_password),
         description = stringResource(Res.string.ui_change_vault_master_password),
     ) {
-        Button(
+        AdaptiveButton(
             onClick = { onEvent(SettingsViewModel.SettingsEvent.OnChangePasswordClick) },
             modifier = Modifier
                 .testTag("settings.changePassword")
@@ -206,9 +205,9 @@ private fun BiometricCard(
                 BiometricAvailabilityMessage(state.biometricAvailability)
             }
             if (state.isBiometricLoading) {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                AdaptiveCircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
             } else {
-                Switch(
+                AdaptiveSwitch(
                     checked = state.isBiometricEnabled,
                     onCheckedChange = {
                         onEvent(SettingsViewModel.SettingsEvent.OnBiometricUnlockChanged(it))
@@ -268,7 +267,7 @@ private fun AutoLockCard(
         description = stringResource(Res.string.ui_auto_lock_description),
     ) {
         Text(description, style = MaterialTheme.typography.bodyMedium)
-        Slider(
+        AdaptiveSlider(
             value = timeoutMinutes.toFloat(),
             onValueChange = {
                 onEvent(SettingsViewModel.SettingsEvent.OnAutoLockTimeoutChanged(it.roundToInt()))
@@ -324,7 +323,7 @@ private fun ClipboardCard(
         description = stringResource(Res.string.ui_clipboard_security_description),
     ) {
         Text(description, style = MaterialTheme.typography.bodyMedium)
-        Slider(
+        AdaptiveSlider(
             value = clearSeconds.toFloat(),
             onValueChange = {
                 onEvent(SettingsViewModel.SettingsEvent.OnClipboardClearChanged(it.roundToInt()))
@@ -481,16 +480,14 @@ private fun SecurityDialogs(
         )
     }
     state.errorMessage?.let { message ->
-        AlertDialog(
+        AdaptiveAlertDialog(
+            onConfirm = { onEvent(SettingsViewModel.SettingsEvent.OnDismissError) },
+            onDismiss = { onEvent(SettingsViewModel.SettingsEvent.OnDismissError) },
+            confirmText = stringResource(Res.string.ui_ok),
+            dismissText = "",
+            title = stringResource(Res.string.ui_security_setting),
+            text = message.resolve(),
             modifier = Modifier.projectDialogTestTags().testTag("dialog.securityError"),
-            onDismissRequest = { onEvent(SettingsViewModel.SettingsEvent.OnDismissError) },
-            title = { Text(stringResource(Res.string.ui_security_setting)) },
-            text = { Text(message.resolve()) },
-            confirmButton = {
-                TextButton(onClick = { onEvent(SettingsViewModel.SettingsEvent.OnDismissError) }) {
-                    Text(stringResource(Res.string.ui_ok))
-                }
-            },
         )
     }
 }

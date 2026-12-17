@@ -26,9 +26,9 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -64,7 +64,7 @@ fun SecurityExplanationScreen(
                 title = {},
                 navigationIcon = {
                     if (canNavigateBack) {
-                        IconButton(
+                        AdaptiveIconButton(
                             modifier = Modifier.testTag("nav.back"),
                             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnBackClick) },
                         ) {
@@ -126,7 +126,7 @@ private fun SecurityExplanationContent(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
             )
-            Button(
+            AdaptiveButton(
                 onClick = onContinue,
                 modifier = Modifier.testTag("onboard.finish").fillMaxWidth().heightIn(min = 56.dp),
             ) {

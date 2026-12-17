@@ -23,7 +23,8 @@ The companion browser extensions generate their own `THIRD_PARTY_NOTICES.txt` fo
 | --- | --- | ---: | --- | --- |
 | Kotlin | `kotlin-stdlib`; JDK 7/8 compatibility artifacts | 2.4.21 | Apache-2.0 | <https://kotlinlang.org/> |
 | Compose Multiplatform | Compose runtime, UI, Foundation, resources, and Desktop runtime artifacts | 1.12.2 | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform> |
-| Compose Multiplatform Material 3 | `org.jetbrains.compose.material3:material3` | 1.9.0 | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform> |
+| Compose Multiplatform Material 3 | `org.jetbrains.compose.material3:material3` | 1.12.0-alpha03 | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform> |
+| NativeCmpKit | `io.github.nativecmpkit:nativecmpkit-ui`, `nativecmpkit-core` (`nativecmpkit-0.1.0-alpha.1-NOTICE.txt`) | 0.1.0-alpha.1 | Apache-2.0 | <https://github.com/NativeCmpKit/NativeCmpKit> |
 | Compose Material Icons | `org.jetbrains.compose.material:material-icons-extended` | 1.7.3 | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform> |
 | AndroidX Navigation 3 | `androidx.navigation3:navigation3-runtime` | 1.2.2 | Apache-2.0 | <https://developer.android.com/jetpack/androidx/releases/navigation3> |
 | JetBrains Navigation 3 UI | `org.jetbrains.androidx.navigation3:navigation3-ui` | 1.2.0 | Apache-2.0 | <https://github.com/JetBrains/compose-multiplatform> |
@@ -54,14 +55,15 @@ native code is present in a production runtime graph or installed artifact.
 | Skiko | Compose Multiplatform | 0.150.2 | Apache-2.0 | `skiko-0.150.2-NOTICE.txt`; Apache-2.0 in `LICENSE.txt` |
 | JetBrains Runtime API | Compose Foundation Desktop | 1.9.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | AndroidX Compose runtime, UI, Foundation, and Animation | Compose Multiplatform and JetBrains AndroidX adapters | 1.12.1 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
-| AndroidX Compose Material 3 | Compose Material 3 Android runtime | 1.4.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
-| AndroidX Compose Material and icons | Compose Material icons and ripple Android runtime | 1.7.6 and 1.9.3 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
-| Compose Multiplatform adapters | Material ripple and Back-handler adapters | 1.9.1 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
+| AndroidX Compose Material 3 | Compose Material 3 Android runtime | 1.5.0-alpha22 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
+| AndroidX Compose Material and icons | Compose Material icons and ripple Android runtime | 1.7.6 and 1.12.0-beta01 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
+| Compose Multiplatform adapters | Material ripple and Back-handler adapters | 1.12.0-beta01 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
+| Kyant0 Backdrop and Shapes | NativeCmpKit iOS Liquid Glass rendering | 2.0.1 and 1.2.1 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | AndroidX Annotation and Collection | Room, Compose, Lifecycle, and Saved State | 1.5.0, 1.9.1, and 1.10.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | AndroidX Saved State and JetBrains Saved State adapters | Compose and Lifecycle | 1.4.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | AndroidX NavigationEvent and JetBrains NavigationEvent Compose | Compose UI and Navigation 3 | 1.1.1 and 1.1.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | AndroidX Android support artifacts | AppCompat, Arch Core, Autofill, CardView, Concurrent Futures, ConstraintLayout, CoordinatorLayout, Core helpers, CursorAdapter, CustomView, DrawerLayout, DynamicAnimation, Emoji2, ExifInterface, Fragment, Graphics, Interpolator, Loader, ProfileInstaller, RecyclerView, ResourceInspection, Startup, Tracing, Transition, VectorDrawable, VersionedParcelable, ViewPager, and Window | 1.0.0, 1.0.1, 1.1.0, 1.1.1, 1.2.0, 1.2.1, 1.3.0, 1.4.0, 1.4.2, 1.5.0, 1.7.1, 1.8.9, 2.2.0, and 2.2.1 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
-| JetBrains Java Annotations | Kotlin Coroutines | 23.0.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
+| JetBrains Java Annotations | Kotlin Coroutines and Compose Multiplatform | 23.0.0 and 26.1.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | Kotlin AtomicFU | Compose Multiplatform | 0.28.0 and 0.32.1 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | Kotlinx Datetime | Compose Multiplatform Material 3 | 0.7.1 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |
 | JSpecify annotations | AndroidX Lifecycle | 1.0.0 | Apache-2.0 | Apache-2.0 in `LICENSE.txt` |

@@ -31,10 +31,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import io.github.apdelrahman1911.nativecmpkit.ui.slider.AdaptiveSlider
+import io.github.apdelrahman1911.nativecmpkit.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -193,7 +193,7 @@ private fun PassphraseOptions(
             modifier = Modifier.padding(bottom = 8.dp)
         )
 
-        Slider(
+        AdaptiveSlider(
             value = wordCount.toFloat(),
             onValueChange = { onWordCountChange(it.toInt()) },
             valueRange = GeneratorViewModel.MIN_WORD_COUNT.toFloat()..
@@ -323,7 +323,7 @@ private fun OptionSwitch(
             )
         }
 
-        Switch(
+        AdaptiveSwitch(
             checked = checked,
             onCheckedChange = null,
         )
@@ -340,7 +340,7 @@ private fun PasswordLengthSlider(length: Int, onLengthChange: (Int) -> Unit) {
         modifier = Modifier.padding(bottom = 8.dp)
     )
 
-    Slider(
+    AdaptiveSlider(
         value = length.toFloat(),
         onValueChange = { onLengthChange(it.toInt()) },
         valueRange = GeneratorViewModel.MIN_PASSWORD_LENGTH.toFloat()..

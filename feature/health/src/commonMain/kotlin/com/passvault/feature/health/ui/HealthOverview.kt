@@ -21,10 +21,10 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Button
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,7 +60,7 @@ internal fun OverviewContent(
         HealthStats(state)
         LocalChecksCard(state)
         if (state.hasIssues) {
-            Button(
+            AdaptiveButton(
                 onClick = { onEvent(HealthViewModel.HealthEvent.OnReviewIssues) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -176,7 +176,7 @@ private fun ScoreIndicator(state: HealthViewModel.HealthState, color: Color) {
         contentAlignment = Alignment.Center,
     ) {
         if (state.isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(36.dp), color = color)
+            AdaptiveCircularProgressIndicator(modifier = Modifier.size(36.dp), color = color)
         } else if (state.totalAnalyzed > 0) {
             com.passvault.core.designsystem.components.SecurityScoreRing(state.overallScore)
         } else {

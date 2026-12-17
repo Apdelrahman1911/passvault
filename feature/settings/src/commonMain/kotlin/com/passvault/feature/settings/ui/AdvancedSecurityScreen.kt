@@ -3,10 +3,11 @@ package com.passvault.feature.settings.ui
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -185,15 +186,24 @@ private fun AuditViewer(state: AdvancedSecurityState) {
 private fun RotationControl(onRotate: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     Action(Res.string.exp_rotate, onRotate != null) { open = true }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        text = { Text(stringResource(Res.string.exp_reauth)) },
-        confirmButton = {
+    if (open) AdaptiveAlertDialog(
+        onConfirm = {
+            open = false
+            onRotate?.invoke()
+        },
+        onDismiss = { open = false },
+        confirmText = stringResource(Res.string.exp_confirm),
+        dismissText = stringResource(Res.string.exp_cancel),
+        title = stringResource(Res.string.exp_rotate),
+        text = stringResource(Res.string.exp_reauth),
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
+        materialConfirmButton = {
             Action(Res.string.exp_confirm) {
                 open = false
                 onRotate?.invoke()
             }
         },
-        dismissButton = { Action(Res.string.exp_cancel) { open = false } },
+        materialDismissButton = { Action(Res.string.exp_cancel) { open = false } },
     )
 }

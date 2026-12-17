@@ -37,8 +37,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -161,13 +166,24 @@ private fun DeleteFolderDialog(
     isDeleting: Boolean,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
-    AlertDialog(
+    val deleteLabel = stringResource(Res.string.action_delete)
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    AdaptiveAlertDialog(
+        onConfirm = {
+            if (!isDeleting) onEvent(VaultViewModel.VaultEvent.OnConfirmDeleteFolder)
+        },
+        onDismiss = {
+            if (!isDeleting) onEvent(VaultViewModel.VaultEvent.OnDismissDeleteFolder)
+        },
+        confirmText = deleteLabel,
+        dismissText = cancelLabel,
+        title = stringResource(Res.string.ui_delete_folder_title, folderName),
+        text = stringResource(Res.string.ui_delete_folder_message),
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteFolder"),
-        onDismissRequest = { onEvent(VaultViewModel.VaultEvent.OnDismissDeleteFolder) },
-        icon = { Icon(Icons.Default.Delete, contentDescription = null) },
-        title = { Text(stringResource(Res.string.ui_delete_folder_title, folderName)) },
-        text = { Text(stringResource(Res.string.ui_delete_folder_message)) },
-        confirmButton = {
+        materialIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+        materialConfirmButton = {
             FolderDialogButton(
                 text = Res.string.action_delete,
                 isWorking = isDeleting,
@@ -175,13 +191,13 @@ private fun DeleteFolderDialog(
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnConfirmDeleteFolder) },
             )
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnDismissDeleteFolder) },
                 enabled = !isDeleting,
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )
@@ -196,7 +212,7 @@ private fun FolderDialogButton(
 ) {
     TextButton(modifier = Modifier.testTag("dialog.confirm"), onClick = onClick, enabled = enabled) {
         if (isWorking) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            AdaptiveCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         } else {
             Text(stringResource(text))
         }
@@ -454,6 +470,18 @@ private fun CategorySelector(state: VaultViewModel.VaultState, onEvent: (VaultVi
     if (types.isEmpty() && state.category == null) return
     var expanded by remember { mutableStateOf(false) }
     val filtered = state.category != null
+    val categoryChoices = listOf(null to null) + types
+    val categoryIosItems = categoryChoices.map { (type, kind) ->
+        val selected = state.category == type && state.typedItemKind == kind
+        AdaptiveDropDownItem(
+            title = categoryLabel(type, kind),
+            iosIcon = if (selected) UIKitImage.SystemName("checkmark") else null,
+            onClick = {
+                expanded = false
+                onEvent(VaultViewModel.VaultEvent.CategorySelected(type, kind))
+            },
+        )
+    }
     Box {
         AssistChip(
             onClick = { expanded = true },
@@ -469,8 +497,13 @@ private fun CategorySelector(state: VaultViewModel.VaultState, onEvent: (VaultVi
                 AssistChipDefaults.assistChipColors()
             },
         )
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            (listOf(null to null) + types).forEach { (type, kind) ->
+        @OptIn(ExperimentalNativeCmpKitUiApi::class)
+        AdaptiveDropDown(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            iosItems = categoryIosItems,
+        ) {
+            categoryChoices.forEach { (type, kind) ->
                 DropdownMenuItem(
                     text = { Text(categoryLabel(type, kind)) },
                     onClick = {
@@ -593,7 +626,7 @@ private fun AdaptiveCredentialRows(
 @Composable
 private fun CredentialListLoading(modifier: Modifier) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+        AdaptiveCircularProgressIndicator()
     }
 }
 
@@ -702,6 +735,7 @@ private fun EmptyStateAction(
     }
 }
 
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
 @Composable
 private fun SortSelector(
     sortOrder: VaultViewModel.SortOrder,
@@ -709,6 +743,16 @@ private fun SortSelector(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val iosItems = VaultViewModel.SortOrder.entries.map { option ->
+        AdaptiveDropDownItem(
+            title = stringResource(option.label()),
+            iosIcon = if (option == sortOrder) UIKitImage.SystemName("checkmark") else null,
+            onClick = {
+                expanded = false
+                onSortChanged(option)
+            },
+        )
+    }
     Box(modifier = modifier) {
         AssistChip(
             onClick = { expanded = true },
@@ -720,9 +764,10 @@ private fun SortSelector(
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
             },
         )
-        DropdownMenu(
+        AdaptiveDropDown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            iosItems = iosItems,
         ) {
             VaultViewModel.SortOrder.entries.forEach { option ->
                 DropdownMenuItem(

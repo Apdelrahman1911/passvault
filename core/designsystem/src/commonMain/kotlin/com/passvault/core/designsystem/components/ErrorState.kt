@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -73,7 +73,7 @@ fun ErrorState(
             modifier = Modifier.padding(horizontal = ComponentSpacing.lg),
         )
         Spacer(modifier = Modifier.height(ComponentSpacing.xl))
-        Button(
+        AdaptiveButton(
             onClick = onAction,
             modifier = actionModifier
                 .widthIn(max = 360.dp)

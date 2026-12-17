@@ -2,11 +2,15 @@ package com.passvault.shared.expansion
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,14 +24,18 @@ import kotlin.time.Instant
 
 @Composable
 internal fun ConfirmExpansionAction(title: StringResource, dismiss: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(
-        title = { Text(stringResource(title)) },
-        onDismissRequest = dismiss,
-        dismissButton = { PanelButton(Res.string.action_cancel, onClick = dismiss) },
-        confirmButton = { PanelButton(Res.string.exp_confirm, onClick = confirm) },
+    AdaptiveAlertDialog(
+        onConfirm = confirm,
+        onDismiss = dismiss,
+        confirmText = stringResource(Res.string.exp_confirm),
+        dismissText = stringResource(Res.string.action_cancel),
+        title = stringResource(title),
+        text = "",
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
     )
 }
 
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
 @Composable
 internal fun <T> PanelChoice(
     current: String,
@@ -36,9 +44,24 @@ internal fun <T> PanelChoice(
     onSelect: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val iosItems = choices.map { value ->
+        val text = label(value)
+        AdaptiveDropDownItem(
+            title = text,
+            iosIcon = if (text == current) UIKitImage.SystemName("checkmark") else null,
+            onClick = {
+                open = false
+                onSelect(value)
+            },
+        )
+    }
     Box {
         OutlinedButton(onClick = { open = true }, enabled = choices.isNotEmpty()) { Text(current) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AdaptiveDropDown(
+            expanded = open,
+            onDismissRequest = { open = false },
+            iosItems = iosItems,
+        ) {
             choices.forEach { value ->
                 DropdownMenuItem(
                     text = { Text(label(value)) },

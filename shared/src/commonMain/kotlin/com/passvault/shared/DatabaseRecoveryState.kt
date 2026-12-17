@@ -18,10 +18,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -146,7 +147,7 @@ private fun ColumnScope.DatabaseRecoveryActions(
             modifier = Modifier.testTag("bootstrap.preserveReset").fillMaxWidth(),
         ) {
             if (isPreserving) {
-                CircularProgressIndicator(
+                AdaptiveCircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.onError,
@@ -172,12 +173,24 @@ private fun DatabaseRecoveryConfirmation(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    val confirmLabel = stringResource(Res.string.database_recovery_confirm_action)
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    AdaptiveAlertDialog(
+        onConfirm = {
+            if (!isPreserving) {
+                onDismiss()
+                onConfirm()
+            }
+        },
+        onDismiss = { if (!isPreserving) onDismiss() },
+        confirmText = confirmLabel,
+        dismissText = cancelLabel,
+        title = stringResource(Res.string.database_recovery_confirm_title),
+        text = stringResource(Res.string.database_recovery_confirm_message),
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog.recovery"),
-        onDismissRequest = { if (!isPreserving) onDismiss() },
-        title = { Text(stringResource(Res.string.database_recovery_confirm_title)) },
-        text = { Text(stringResource(Res.string.database_recovery_confirm_message)) },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 enabled = !isPreserving,
@@ -186,16 +199,16 @@ private fun DatabaseRecoveryConfirmation(
                     onConfirm()
                 },
             ) {
-                Text(stringResource(Res.string.database_recovery_confirm_action))
+                Text(confirmLabel)
             }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 enabled = !isPreserving,
                 onClick = onDismiss,
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )

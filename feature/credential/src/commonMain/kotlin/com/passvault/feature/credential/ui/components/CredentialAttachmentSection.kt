@@ -22,7 +22,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -161,7 +163,10 @@ private fun AttachmentBusyIndicator(visible: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(modifier = Modifier.testTag("attachment.progress").size(20.dp), strokeWidth = 2.dp)
+        AdaptiveCircularProgressIndicator(
+            modifier = Modifier.testTag("attachment.progress").size(20.dp),
+            strokeWidth = 2.dp,
+        )
         Text(
             text = stringResource(Res.string.ui_attachment_working),
             style = MaterialTheme.typography.bodySmall,
@@ -290,16 +295,27 @@ private fun AttachmentDeleteDialog(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     val attachment = state.attachmentDeleteTarget?.let(state::attachmentFor) ?: return
-    AlertDialog(
+    val deleteLabel = stringResource(Res.string.action_delete)
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    AdaptiveAlertDialog(
+        onConfirm = {
+            if (!state.isBusy) {
+                onEvent(CredentialViewModel.CredentialEvent.OnAttachmentDeleteConfirm)
+            }
+        },
+        onDismiss = {
+            if (!state.isBusy) {
+                onEvent(CredentialViewModel.CredentialEvent.OnAttachmentDeleteCancel)
+            }
+        },
+        confirmText = deleteLabel,
+        dismissText = cancelLabel,
+        title = stringResource(Res.string.ui_attachment_delete_title, attachment.displayName()),
+        text = stringResource(Res.string.ui_attachment_delete_message),
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteAttachment"),
-        onDismissRequest = {
-            onEvent(CredentialViewModel.CredentialEvent.OnAttachmentDeleteCancel)
-        },
-        title = {
-            Text(stringResource(Res.string.ui_attachment_delete_title, attachment.displayName()))
-        },
-        text = { Text(stringResource(Res.string.ui_attachment_delete_message)) },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = {
@@ -308,12 +324,12 @@ private fun AttachmentDeleteDialog(
                 enabled = !state.isBusy,
             ) {
                 Text(
-                    text = stringResource(Res.string.action_delete),
+                    text = deleteLabel,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = {
@@ -321,7 +337,7 @@ private fun AttachmentDeleteDialog(
                 },
                 enabled = !state.isBusy,
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )

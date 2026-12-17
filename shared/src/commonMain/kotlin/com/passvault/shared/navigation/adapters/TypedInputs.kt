@@ -14,8 +14,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import io.github.apdelrahman1911.nativecmpkit.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -144,7 +144,7 @@ private fun FieldInput(type: VaultItemType, field: PayloadField, changes: Mutabl
         if (field.key == "hidden") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(label), Modifier.weight(1f))
-                Switch(value.toBoolean(), { change(it.toString()) })
+                AdaptiveSwitch(value.toBoolean(), { change(it.toString()) })
             }
         } else {
             val range = field.range
