@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.Button
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -218,7 +218,7 @@ private fun WelcomeDetailsContent(
             ),
             compact = compact,
         )
-        Button(
+        AdaptiveButton(
             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnGetStartedClick) },
             modifier = Modifier.testTag("onboard.next")
                 .fillMaxWidth()

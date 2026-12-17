@@ -11,8 +11,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +42,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun DetailActions(edit: () -> Unit, trash: suspend () -> Unit) {
-    IconButton(edit, Modifier.testTag("credential.edit")) {
+    AdaptiveIconButton(edit, Modifier.testTag("credential.edit")) {
         Icon(Icons.Default.Edit, stringResource(Res.string.action_edit))
     }
     ConfirmItemAction(
@@ -162,7 +162,7 @@ private fun DetailValue(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (masked) RevealButton(label, visible) { visible = it }
-            IconButton({ copy(value) }) {
+            AdaptiveIconButton({ copy(value) }) {
                 Icon(Icons.Default.ContentCopy, stringResource(Res.string.ui_copy_value, label), Modifier.size(20.dp))
             }
         }

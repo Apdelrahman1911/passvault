@@ -29,11 +29,11 @@ import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -325,7 +325,7 @@ internal fun VaultSearchHeader(
         placeholder = { Text(searchLabel) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
-            IconButton(modifier = Modifier.testTag("vault.searchClose"), onClick = onDismiss) {
+            AdaptiveIconButton(modifier = Modifier.testTag("vault.searchClose"), onClick = onDismiss) {
                 Icon(
                     Icons.Default.Close,
                     contentDescription = stringResource(Res.string.ui_close_search),
@@ -387,7 +387,7 @@ private fun VaultHeaderActions(
         contentDescription = stringResource(Res.string.action_settings),
         onClick = { onEvent(VaultViewModel.VaultEvent.OnSettingsClick) },
     )
-    Button(
+    AdaptiveButton(
         onClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
         modifier = Modifier.testTag("vault.create").heightIn(min = 48.dp),
     ) {
@@ -417,7 +417,7 @@ private fun HeaderAction(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        IconButton(modifier = modifier, onClick = onClick) {
+        AdaptiveIconButton(modifier = modifier, onClick = onClick) {
             Icon(icon, contentDescription = contentDescription)
         }
     }

@@ -4,7 +4,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,7 +52,7 @@ internal actual fun PlatformTotpQrScanner(
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (isReading) {
-            CircularProgressIndicator()
+            AdaptiveCircularProgressIndicator()
         } else {
             Button(
                 onClick = {

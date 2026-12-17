@@ -33,17 +33,20 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,9 +96,20 @@ internal val VaultItemType.section
         else -> label
     }
 
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
 @Composable
 internal fun ItemTypeSelector(type: VaultItemType, enabled: Boolean, select: (VaultItemType) -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val iosItems = VaultItemType.entries.map { option ->
+        AdaptiveDropDownItem(
+            title = stringResource(option.label),
+            iosIcon = if (type == option) UIKitImage.SystemName("checkmark") else UIKitImage.Vector(option.tile),
+            onClick = {
+                menu = false
+                select(option)
+            },
+        )
+    }
     Box {
         OutlinedButton(
             onClick = { menu = true }, enabled = enabled,
@@ -107,7 +121,12 @@ internal fun ItemTypeSelector(type: VaultItemType, enabled: Boolean, select: (Va
             Text(stringResource(type.label), Modifier.weight(1f))
             Icon(Icons.Default.ArrowDropDown, stringResource(Res.string.typed_type))
         }
-        DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 440.dp)) {
+        AdaptiveDropDown(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            iosItems = iosItems,
+            modifier = Modifier.heightIn(max = 440.dp),
+        ) {
             VaultItemType.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(stringResource(option.label)) },
@@ -138,7 +157,7 @@ internal fun TypedPage(
                 title = {},
                 colors = passVaultTopAppBarColors(),
                 navigationIcon = {
-                    IconButton(back, Modifier.testTag("nav.back")) {
+                    AdaptiveIconButton(back, Modifier.testTag("nav.back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.action_back))
                     }
                 },

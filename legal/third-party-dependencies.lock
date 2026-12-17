@@ -28,10 +28,10 @@ android	androidx.compose.animation:animation-android:1.12.1
 android	androidx.compose.animation:animation-core-android:1.12.1
 android	androidx.compose.foundation:foundation-android:1.12.1
 android	androidx.compose.foundation:foundation-layout-android:1.12.1
-android	androidx.compose.material3:material3-android:1.4.0
+android	androidx.compose.material3:material3-android:1.5.0-alpha22
 android	androidx.compose.material:material-icons-core-android:1.7.6
 android	androidx.compose.material:material-icons-extended-android:1.7.6
-android	androidx.compose.material:material-ripple-android:1.9.3
+android	androidx.compose.material:material-ripple-android:1.12.0-beta01
 android	androidx.compose.runtime:runtime-android:1.12.1
 android	androidx.compose.runtime:runtime-annotation-android:1.12.1
 android	androidx.compose.runtime:runtime-retain-android:1.12.1
@@ -63,7 +63,7 @@ android	androidx.exifinterface:exifinterface:1.4.2
 android	androidx.fragment:fragment-ktx:1.8.9
 android	androidx.fragment:fragment:1.8.9
 android	androidx.graphics:graphics-path:1.0.1
-android	androidx.graphics:graphics-shapes-android:1.0.1
+android	androidx.graphics:graphics-shapes-android:1.1.0
 android	androidx.interpolator:interpolator:1.0.0
 android	androidx.lifecycle:lifecycle-common-java8:2.11.0
 android	androidx.lifecycle:lifecycle-common-jvm:2.11.0
@@ -126,6 +126,8 @@ android	com.google.zxing:core:3.5.4
 android	com.goterl:resource-loader:2.0.2
 android	com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings-android:0.9.6
 android	com.squareup.okio:okio-jvm:3.18.2
+android	io.github.nativecmpkit:nativecmpkit-core-android:0.1.0-alpha.1
+android	io.github.nativecmpkit:nativecmpkit-ui-android:0.1.0-alpha.1
 android	io.insert-koin:koin-android:4.2.2
 android	io.insert-koin:koin-compose-android:4.2.2
 android	io.insert-koin:koin-compose-viewmodel-android:4.2.2
@@ -148,10 +150,11 @@ android	org.jetbrains.compose.animation:animation-core-android:1.12.2
 android	org.jetbrains.compose.components:components-resources-android:1.12.2
 android	org.jetbrains.compose.foundation:foundation-android:1.12.2
 android	org.jetbrains.compose.foundation:foundation-layout-android:1.12.2
+android	org.jetbrains.compose.material3:material3-android:1.12.0-alpha03
+android	org.jetbrains.compose.material:material-ripple-android:1.12.0-beta01
 android	org.jetbrains.compose.runtime:runtime-android:1.12.2
 android	org.jetbrains.compose.runtime:runtime-saveable-android:1.12.2
 android	org.jetbrains.compose.ui:ui-android:1.12.2
-android	org.jetbrains.compose.ui:ui-backhandler-android:1.12.2
 android	org.jetbrains.compose.ui:ui-geometry-android:1.12.2
 android	org.jetbrains.compose.ui:ui-graphics-android:1.12.2
 android	org.jetbrains.compose.ui:ui-text-android:1.12.2
@@ -173,6 +176,7 @@ desktop	androidx.compose.runtime:runtime-annotation-jvm:1.12.1
 desktop	androidx.compose.runtime:runtime-desktop:1.12.1
 desktop	androidx.compose.runtime:runtime-retain-desktop:1.12.1
 desktop	androidx.compose.runtime:runtime-saveable-desktop:1.12.1
+desktop	androidx.graphics:graphics-shapes-desktop:1.1.0
 desktop	androidx.lifecycle:lifecycle-common-jvm:2.11.0
 desktop	androidx.lifecycle:lifecycle-runtime-compose-desktop:2.11.0
 desktop	androidx.lifecycle:lifecycle-runtime-desktop:2.11.0
@@ -196,6 +200,8 @@ desktop	com.google.zxing:core:3.5.4
 desktop	com.goterl:resource-loader:2.0.2
 desktop	com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings-jvm:0.9.6
 desktop	com.squareup.okio:okio-jvm:3.18.2
+desktop	io.github.nativecmpkit:nativecmpkit-core-desktop:0.1.0-alpha.1
+desktop	io.github.nativecmpkit:nativecmpkit-ui-desktop:0.1.0-alpha.1
 desktop	io.insert-koin:koin-compose-jvm:4.2.2
 desktop	io.insert-koin:koin-compose-viewmodel-jvm:4.2.2
 desktop	io.insert-koin:koin-core-jvm:4.2.2
@@ -217,7 +223,7 @@ desktop	org.jetbrains.compose.components:components-resources-desktop:1.12.2
 desktop	org.jetbrains.compose.desktop:desktop-jvm:1.12.2
 desktop	org.jetbrains.compose.foundation:foundation-desktop:1.12.2
 desktop	org.jetbrains.compose.foundation:foundation-layout-desktop:1.12.2
-desktop	org.jetbrains.compose.material3:material3-desktop:1.9.0
+desktop	org.jetbrains.compose.material3:material3-desktop:1.12.0-alpha03
 desktop	org.jetbrains.compose.material:material-desktop:1.12.2
 desktop	org.jetbrains.compose.material:material-icons-core-desktop:1.7.3
 desktop	org.jetbrains.compose.material:material-icons-extended-desktop:1.7.3
@@ -253,6 +259,7 @@ iosArm64	androidx.compose.runtime:runtime-annotation-iosarm64:1.12.1
 iosArm64	androidx.compose.runtime:runtime-iosarm64:1.12.1
 iosArm64	androidx.compose.runtime:runtime-retain-iosarm64:1.12.1
 iosArm64	androidx.compose.runtime:runtime-saveable-iosarm64:1.12.1
+iosArm64	androidx.graphics:graphics-shapes-iosarm64:1.1.0
 iosArm64	androidx.lifecycle:lifecycle-common-iosarm64:2.11.0
 iosArm64	androidx.lifecycle:lifecycle-runtime-compose-iosarm64:2.11.0
 iosArm64	androidx.lifecycle:lifecycle-runtime-iosarm64:2.11.0
@@ -275,6 +282,10 @@ iosArm64	co.touchlab:stately-concurrent-collections-iosarm64:2.1.0
 iosArm64	co.touchlab:stately-strict-iosarm64:2.1.0
 iosArm64	com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings-iosarm64:0.9.6
 iosArm64	com.squareup.okio:okio-iosarm64:3.18.2
+iosArm64	io.github.kyant0:backdrop-iosarm64:2.0.1
+iosArm64	io.github.kyant0:shapes-iosarm64:1.2.1
+iosArm64	io.github.nativecmpkit:nativecmpkit-core-iosarm64:0.1.0-alpha.1
+iosArm64	io.github.nativecmpkit:nativecmpkit-ui-iosarm64:0.1.0-alpha.1
 iosArm64	io.insert-koin:koin-compose-iosarm64:4.2.2
 iosArm64	io.insert-koin:koin-compose-viewmodel-iosarm64:4.2.2
 iosArm64	io.insert-koin:koin-core-iosarm64:4.2.2
@@ -294,10 +305,10 @@ iosArm64	org.jetbrains.compose.animation:animation-iosarm64:1.12.2
 iosArm64	org.jetbrains.compose.components:components-resources-iosArm64:1.12.2
 iosArm64	org.jetbrains.compose.foundation:foundation-iosarm64:1.12.2
 iosArm64	org.jetbrains.compose.foundation:foundation-layout-iosarm64:1.12.2
-iosArm64	org.jetbrains.compose.material3:material3-uikitarm64:1.9.0
+iosArm64	org.jetbrains.compose.material3:material3-iosarm64:1.12.0-alpha03
 iosArm64	org.jetbrains.compose.material:material-icons-core-uikitarm64:1.7.3
 iosArm64	org.jetbrains.compose.material:material-icons-extended-uikitarm64:1.7.3
-iosArm64	org.jetbrains.compose.material:material-ripple-uikitarm64:1.9.1
+iosArm64	org.jetbrains.compose.material:material-ripple-iosarm64:1.12.0-beta01
 iosArm64	org.jetbrains.compose.runtime:runtime-iosarm64:1.12.2
 iosArm64	org.jetbrains.compose.runtime:runtime-saveable-iosarm64:1.12.2
 iosArm64	org.jetbrains.compose.ui:ui-backhandler-iosarm64:1.12.2
@@ -314,3 +325,4 @@ iosArm64	org.jetbrains.kotlinx:kotlinx-datetime-iosarm64:0.7.1
 iosArm64	org.jetbrains.kotlinx:kotlinx-serialization-core-iosarm64:1.13.0
 iosArm64	org.jetbrains.kotlinx:kotlinx-serialization-json-iosarm64:1.13.0
 iosArm64	org.jetbrains.skiko:skiko-iosarm64:0.150.2
+iosArm64	org.jetbrains:annotations-iosArm64:26.1.0

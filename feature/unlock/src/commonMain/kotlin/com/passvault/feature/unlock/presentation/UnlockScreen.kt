@@ -32,11 +32,11 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -101,23 +101,29 @@ fun UnlockScreen(
         )
     }
     if (state.showRecoveryInfo) {
-        AlertDialog(
+        val okLabel = stringResource(Res.string.ui_ok)
+        val recoveryMessage = stringResource(Res.string.ui_unlock_recovery_warning)
+        AdaptiveAlertDialog(
+            onConfirm = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+            onDismiss = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+            confirmText = okLabel,
+            dismissText = "",
+            title = stringResource(Res.string.ui_master_password_recovery),
+            text = recoveryMessage,
             modifier = Modifier.projectDialogTestTags().testTag("dialog.recovery"),
-            onDismissRequest = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
-            icon = { Icon(Icons.Default.Lock, contentDescription = null) },
-            title = { Text(stringResource(Res.string.ui_master_password_recovery)) },
-            text = {
+            materialIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+            materialText = {
                 Text(
-                    stringResource(Res.string.ui_unlock_recovery_warning),
+                    recoveryMessage,
                     modifier = Modifier.testTag("unlock.recoveryInfo"),
                 )
             },
-            confirmButton = {
+            materialConfirmButton = {
                 TextButton(
                     modifier = Modifier.testTag("dialog.close"),
                     onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
                 ) {
-                    Text(stringResource(Res.string.ui_ok))
+                    Text(okLabel)
                 }
             },
         )
@@ -286,7 +292,7 @@ private fun UnlockForm(
         UnlockErrorBanner(state, onEvent)
         UnlockInputRow(state, onEvent, passwordFocusRequester, onSubmit)
 
-        Button(
+        AdaptiveButton(
             onClick = onSubmit,
             modifier = Modifier.testTag("unlock.submit")
                 .fillMaxWidth()
@@ -294,7 +300,7 @@ private fun UnlockForm(
             enabled = state.canUnlock && !state.isLockedOut,
         ) {
             if (state.isLoading && !state.isBiometricLoading) {
-                CircularProgressIndicator(
+                AdaptiveCircularProgressIndicator(
                     modifier = Modifier.size(22.dp),
                     color = MaterialTheme.colorScheme.onPrimary,
                     strokeWidth = 2.dp,
@@ -332,7 +338,7 @@ private fun UnlockErrorBanner(
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
             action = if (state.isLockedOut) null else {
                 {
-                    IconButton(
+                    AdaptiveIconButton(
                         onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissError) },
                     ) {
                         Icon(
@@ -396,7 +402,7 @@ private fun BiometricUnlockButton(
         contentPadding = PaddingValues(0.dp),
     ) {
         if (state.isBiometricLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            AdaptiveCircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
         } else {
             Icon(
                 imageVector = when (state.biometricType) {

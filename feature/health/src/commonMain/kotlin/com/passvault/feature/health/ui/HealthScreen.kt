@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import com.passvault.core.designsystem.components.DockAwareSnackbarHost
@@ -155,7 +155,7 @@ private fun LazyListScope.healthHeaderItems(
                 title = {},
                 windowInsets = passVaultScrollableTopAppBarInsets(),
                 navigationIcon = {
-                    IconButton(
+                    AdaptiveIconButton(
                         modifier = Modifier.testTag("nav.back"),
                         onClick = { onEvent(HealthViewModel.HealthEvent.OnBackClick) },
                     ) {
@@ -374,7 +374,7 @@ private fun HealthActions(
     state: HealthViewModel.HealthState,
     onEvent: (HealthViewModel.HealthEvent) -> Unit,
 ) {
-    IconButton(
+    AdaptiveIconButton(
         onClick = { onEvent(HealthViewModel.HealthEvent.OnCopySummary) },
         enabled = !state.isLoading && state.lastScanAt != null,
     ) {
@@ -383,7 +383,7 @@ private fun HealthActions(
             contentDescription = stringResource(Res.string.ui_copy_health_summary),
         )
     }
-    IconButton(
+    AdaptiveIconButton(
         modifier = Modifier.testTag("health.retry"),
         onClick = { onEvent(HealthViewModel.HealthEvent.OnRefreshScan) },
         enabled = !state.isLoading,

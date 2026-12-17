@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -145,7 +145,7 @@ private fun FormPage(
         }
     }
     TypedPage(tag, back, feedback, actions = {
-        if (form.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        if (form.busy) AdaptiveCircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         TextButton(submit, Modifier.testTag("credential.save"), enabled = enabled) {
             Text(stringResource(Res.string.action_save))
         }

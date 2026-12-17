@@ -2,16 +2,20 @@
 
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -99,16 +103,33 @@ private fun TemplateEditor(
     )
 }
 
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
 @Composable
 private fun TemplateFieldEditor(field: TemplateInput, remove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val iosItems = TemplateFieldKind.entries.map { kind ->
+        AdaptiveDropDownItem(
+            title = stringResource(kind.label),
+            iosIcon = if (field.kind == kind) UIKitImage.SystemName("checkmark") else null,
+            onClick = {
+                field.kind = kind
+                menu = false
+            },
+        )
+    }
     OutlinedTextField(
         field.label, { field.label = it }, label = { Text(stringResource(Res.string.item_template_field_name)) },
     )
-    TextButton({ menu = true }) { Text(stringResource(field.kind.label)) }
-    DropdownMenu(menu, { menu = false }) {
-        TemplateFieldKind.entries.forEach { kind ->
-            DropdownMenuItem({ Text(stringResource(kind.label)) }, { field.kind = kind; menu = false })
+    Box {
+        TextButton({ menu = true }) { Text(stringResource(field.kind.label)) }
+        AdaptiveDropDown(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            iosItems = iosItems,
+        ) {
+            TemplateFieldKind.entries.forEach { kind ->
+                DropdownMenuItem({ Text(stringResource(kind.label)) }, { field.kind = kind; menu = false })
+            }
         }
     }
     Text(stringResource(Res.string.item_template_required))

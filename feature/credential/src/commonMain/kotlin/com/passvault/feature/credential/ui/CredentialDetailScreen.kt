@@ -48,13 +48,14 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -149,7 +150,7 @@ fun CredentialDetailScreen(
 @Composable
 private fun CredentialDetailLoading(modifier: Modifier) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+        AdaptiveCircularProgressIndicator()
     }
 }
 
@@ -219,7 +220,7 @@ private fun CredentialDetailTopBar(
         title = {},
         windowInsets = WindowInsets(0, 0, 0, 0),
         navigationIcon = {
-            IconButton(
+            AdaptiveIconButton(
                 modifier = Modifier.testTag("nav.back"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnBackClick) },
             ) {
@@ -230,7 +231,7 @@ private fun CredentialDetailTopBar(
             }
         },
         actions = {
-            IconButton(
+            AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.edit"),
                 onClick = { onNavigateToEdit(credentialId) },
                 enabled = state.isCredentialLoaded && !state.isBusy,
@@ -240,7 +241,7 @@ private fun CredentialDetailTopBar(
                     contentDescription = stringResource(Res.string.ui_edit_credential),
                 )
             }
-            IconButton(
+            AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.delete"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteClick) },
                 enabled = state.isCredentialLoaded && !state.isBusy,
@@ -515,43 +516,43 @@ private fun DeleteCredentialDialog(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     val tag = if (encryptedTrash) "trashCredential" else "deleteCredential"
-    val action = if (encryptedTrash) Res.string.item_to_trash else Res.string.credential_delete_permanently_action
-    AlertDialog(
+    val actionLabel = stringResource(
+        if (encryptedTrash) Res.string.item_to_trash else Res.string.credential_delete_permanently_action,
+    )
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    val titleText = stringResource(
+        if (encryptedTrash) Res.string.item_to_trash else Res.string.ui_delete_credential_permanently,
+    )
+    val messageText = stringResource(
+        if (encryptedTrash) Res.string.item_trash_notice else Res.string.ui_delete_credential_backup_warning,
+    )
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteConfirm) },
+        onDismiss = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
+        confirmText = actionLabel,
+        dismissText = cancelLabel,
+        title = titleText,
+        text = messageText,
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
-        onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
-        title = {
-            val resource = if (encryptedTrash) {
-                Res.string.item_to_trash
-            } else {
-                Res.string.ui_delete_credential_permanently
-            }
-            Text(stringResource(resource))
-        },
-        text = {
-            val resource = if (encryptedTrash) {
-                Res.string.item_trash_notice
-            } else {
-                Res.string.ui_delete_credential_backup_warning
-            }
-            Text(stringResource(resource))
-        },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteConfirm) },
             ) {
                 Text(
-                    text = stringResource(action),
+                    text = actionLabel,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteCancel) },
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )
@@ -566,31 +567,41 @@ private fun ConfirmCredentialAction(
     onConfirm: (CredentialId) -> Unit,
 ) {
     var open by remember(credentialId) { mutableStateOf(false) }
+    val titleText = stringResource(title)
+    val cancelLabel = stringResource(Res.string.action_cancel)
     EditorialActionRow(
         icon = if (tag == "clearCredentialHistory") Icons.Default.History else Icons.Default.DeleteForever,
-        label = stringResource(title),
+        label = titleText,
         onClick = { open = true },
         modifier = Modifier.testTag("credential." + tag),
         destructive = true,
     )
     if (!open) return
-    AlertDialog(
+    AdaptiveAlertDialog(
+        onConfirm = {
+            open = false
+            onConfirm(credentialId)
+        },
+        onDismiss = { open = false },
+        confirmText = titleText,
+        dismissText = cancelLabel,
+        title = titleText,
+        text = stringResource(message),
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
-        onDismissRequest = { open = false },
-        title = { Text(stringResource(title)) },
-        text = { Text(stringResource(message)) },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = {
                     open = false
                     onConfirm(credentialId)
                 },
-            ) { Text(stringResource(title), color = MaterialTheme.colorScheme.error) }
+            ) { Text(titleText, color = MaterialTheme.colorScheme.error) }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(modifier = Modifier.testTag("dialog.cancel"), onClick = { open = false }) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )
@@ -650,7 +661,7 @@ private fun TotpCodeValue(
                 modifier = Modifier.testTag("totp.code").weight(1f),
             )
         }
-        IconButton(modifier = Modifier.testTag("totp.copy"), onClick = onCopy) {
+        AdaptiveIconButton(modifier = Modifier.testTag("totp.copy"), onClick = onCopy) {
             Icon(
                 imageVector = Icons.Default.ContentCopy,
                 contentDescription = stringResource(
@@ -886,7 +897,7 @@ private fun CredentialFieldValueRow(
             modifier = valueModifier,
         )
         if (isPassword) {
-            IconButton(
+            AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.reveal"),
                 onClick = onVisibilityClick,
                 colors = fieldIconColors(),
@@ -902,7 +913,7 @@ private fun CredentialFieldValueRow(
             }
         }
         if (onCopy != null) {
-            IconButton(onClick = onCopy, modifier = copyModifier, colors = fieldIconColors()) {
+            AdaptiveIconButton(onClick = onCopy, modifier = copyModifier, colors = fieldIconColors()) {
                 Icon(
                     Icons.Default.ContentCopy,
                     contentDescription = stringResource(Res.string.ui_copy_value, label),

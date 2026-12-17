@@ -20,7 +20,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.datepicker.AdaptiveCompactDatePicker
+import io.github.apdelrahman1911.nativecmpkit.ui.datepicker.rememberAdaptiveDatePickerState
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -93,7 +99,7 @@ internal fun ItemAction(
     }
     if (icon != null) {
         EditorialActionRow(icon, stringResource(label), click, modifier, enabled = enabled && !busy) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (busy) AdaptiveCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         }
         if (failed) {
             Text(
@@ -113,22 +119,44 @@ internal fun ItemAction(
     } else {
         TextButton(modifier = modifier, enabled = enabled && !busy, onClick = click) { Text(stringResource(label)) }
     }
-    if (busy) CircularProgressIndicator(Modifier.padding(4.dp))
+    if (busy) AdaptiveCircularProgressIndicator(Modifier.padding(4.dp))
     if (failed) Text(stringResource(Res.string.error_credential_invalid_data))
 }
 
 internal fun dateValue(date: String) = if (date.length == 10)
     runCatching { Instant.parse(date + "T00:00:00Z").toEpochMilliseconds() }.getOrNull() else null
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExpiryField(date: String, change: (String) -> Unit) {
-    OutlinedTextField(date, change, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(stringResource(Res.string.item_expiry)) },
-        isError = date.isNotEmpty() && dateValue(date) == null,
-        supportingText = {
-            if (date.isNotEmpty() && dateValue(date) == null) Text(stringResource(Res.string.item_invalid_date))
-        },
-    )
+    val pickerState = rememberAdaptiveDatePickerState(initialSelectedDateMillis = dateValue(date))
+    LaunchedEffect(pickerState.selectedDateMillis) {
+        val selected = pickerState.selectedDateMillis ?: return@LaunchedEffect
+        val formatted = Instant.fromEpochMilliseconds(selected).toString().take(10)
+        if (formatted != date) change(formatted)
+    }
+    LaunchedEffect(date) {
+        val parsed = dateValue(date)
+        if (parsed != null && pickerState.selectedDateMillis != parsed) {
+            pickerState.selectedDateMillis = parsed
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(date, change, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(stringResource(Res.string.item_expiry)) },
+            isError = date.isNotEmpty() && dateValue(date) == null,
+            supportingText = {
+                if (date.isNotEmpty() && dateValue(date) == null) Text(stringResource(Res.string.item_invalid_date))
+            },
+        )
+        AdaptiveCompactDatePicker(
+            state = pickerState,
+            modifier = Modifier.fillMaxWidth(),
+            materialPlaceholder = stringResource(Res.string.item_expiry),
+            materialConfirmText = stringResource(Res.string.ui_ok),
+            materialDismissText = stringResource(Res.string.action_cancel),
+        )
+    }
 }
 
 @Composable
@@ -175,7 +203,7 @@ internal fun ItemDetails(
             Text(stringResource(Res.string.error_vault_load))
             ItemAction(Res.string.action_retry) { generation++ }
         } else if (item == null) {
-            CircularProgressIndicator()
+            AdaptiveCircularProgressIndicator()
         } else if (active) {
             item?.let { current ->
                 key(id, current.revision) {
@@ -226,7 +254,7 @@ internal fun ConfirmItemAction(
     var confirm by remember { mutableStateOf(false) }
     val triggerModifier = tag?.let { Modifier.testTag(it) } ?: Modifier
     if (compact && icon != null) {
-        androidx.compose.material3.IconButton({ confirm = true }, triggerModifier) {
+        AdaptiveIconButton({ confirm = true }, triggerModifier) {
             androidx.compose.material3.Icon(icon, stringResource(buttonLabel), tint = MaterialTheme.colorScheme.error)
         }
     } else if (icon != null) {
@@ -246,22 +274,62 @@ internal fun ConfirmItemAction(
         }
     }
     if (confirm) {
-        AlertDialog(
-            modifier = Modifier.projectDialogTestTags(),
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(title)) },
-            text = { Text(stringResource(message)) },
-            confirmButton = {
-                ItemAction(confirmLabel, modifier = Modifier.testTag("dialog.confirm")) {
-                    action()
-                    confirm = false
-                }
-            },
-            dismissButton = {
-                TextButton({ confirm = false }) { Text(stringResource(Res.string.action_cancel)) }
+        ConfirmItemDialog(
+            title = title,
+            message = message,
+            confirmLabel = confirmLabel,
+            destructive = destructive,
+            onDismiss = { confirm = false },
+            action = {
+                action()
+                confirm = false
             },
         )
     }
+}
+
+@Composable
+private fun ConfirmItemDialog(
+    title: StringResource,
+    message: StringResource,
+    confirmLabel: StringResource,
+    destructive: Boolean,
+    onDismiss: () -> Unit,
+    action: suspend () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    AdaptiveAlertDialog(
+        onConfirm = {
+            scope.launch {
+                try {
+                    action()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    onDismiss()
+                }
+            }
+        },
+        onDismiss = onDismiss,
+        confirmText = stringResource(confirmLabel),
+        dismissText = cancelLabel,
+        title = stringResource(title),
+        text = stringResource(message),
+        iosConfirmButtonStyle = if (destructive) {
+            AlertDialogIosActionStyle.Destructive
+        } else {
+            AlertDialogIosActionStyle.Default
+        },
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
+        modifier = Modifier.projectDialogTestTags(),
+        materialConfirmButton = {
+            ItemAction(confirmLabel, modifier = Modifier.testTag("dialog.confirm"), onClick = action)
+        },
+        materialDismissButton = {
+            TextButton(onDismiss) { Text(cancelLabel) }
+        },
+    )
 }
 
 @Composable
@@ -409,7 +477,7 @@ internal fun TypedItemEditor(access: VaultItemAccess, id: CredentialId, dismiss:
             Text(stringResource(Res.string.error_vault_load))
             ItemAction(Res.string.action_retry) { retry++ }
         }
-        item == null -> CircularProgressIndicator()
+        item == null -> AdaptiveCircularProgressIndicator()
         else -> {
             val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
             if (lifecycle == Lifecycle.State.RESUMED) item?.let { EditItem(access, it, dismiss, saved) }

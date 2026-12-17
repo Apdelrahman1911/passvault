@@ -17,11 +17,15 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownSection
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -186,6 +190,7 @@ private fun CatalogActionRow(
     }
 }
 
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
 @Composable
 private fun VaultOverflowMenu(
     entries: List<VaultCatalogEntry>,
@@ -195,40 +200,108 @@ private fun VaultOverflowMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var choosingDelete by remember { mutableStateOf(false) }
+    val renameLabel = stringResource(Res.string.item_vault_rename)
+    val wipeLabel = stringResource(Res.string.item_vault_wipe)
+    val iosSections = vaultOverflowIosSections(
+        entries = entries,
+        canRename = canRename,
+        renameLabel = renameLabel,
+        wipeLabel = wipeLabel,
+        onRename = { expanded = false; onRename() },
+        onDelete = { id -> expanded = false; onDelete(id) },
+    )
     Box {
-        IconButton(onClick = { choosingDelete = false; expanded = true }) {
+        AdaptiveIconButton(onClick = { choosingDelete = false; expanded = true }) {
             Icon(Icons.Default.MoreVert, stringResource(Res.string.workspace_vault_actions))
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            if (!choosingDelete) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.item_vault_rename)) },
-                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    enabled = canRename,
-                    onClick = {
-                        expanded = false
-                        onRename()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.item_vault_wipe)) },
-                    leadingIcon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
-                    enabled = entries.size > 1,
-                    colors = MenuDefaults.itemColors(
-                        textColor = MaterialTheme.colorScheme.error,
-                        leadingIconColor = MaterialTheme.colorScheme.error,
-                    ),
-                    onClick = { choosingDelete = true },
-                )
-            } else {
-                entries.forEach { entry ->
-                    DropdownMenuItem(text = { Text(entry.name) }, onClick = {
-                        expanded = false
-                        choosingDelete = false
-                        onDelete(entry.id)
-                    })
-                }
-            }
+        AdaptiveDropDown(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            iosItems = emptyList(),
+            iosSections = iosSections,
+        ) {
+            VaultOverflowMaterialItems(
+                entries = entries,
+                canRename = canRename,
+                choosingDelete = choosingDelete,
+                renameLabel = renameLabel,
+                wipeLabel = wipeLabel,
+                onRename = { expanded = false; onRename() },
+                onChooseDelete = { choosingDelete = true },
+                onDelete = { id -> expanded = false; choosingDelete = false; onDelete(id) },
+            )
+        }
+    }
+}
+
+private fun vaultOverflowIosSections(
+    entries: List<VaultCatalogEntry>,
+    canRename: Boolean,
+    renameLabel: String,
+    wipeLabel: String,
+    onRename: () -> Unit,
+    onDelete: (String) -> Unit,
+): List<AdaptiveDropDownSection> = buildList {
+    add(
+        AdaptiveDropDownSection(
+            items = listOf(
+                AdaptiveDropDownItem(
+                    title = renameLabel,
+                    iosIcon = UIKitImage.SystemName("pencil"),
+                    isDisabled = !canRename,
+                    onClick = onRename,
+                ),
+            ),
+        ),
+    )
+    if (entries.size > 1) {
+        add(
+            AdaptiveDropDownSection(
+                title = wipeLabel,
+                items = entries.map { entry ->
+                    AdaptiveDropDownItem(
+                        title = entry.name,
+                        iosIcon = UIKitImage.SystemName("trash"),
+                        isDestructive = true,
+                        onClick = { onDelete(entry.id) },
+                    )
+                },
+            ),
+        )
+    }
+}
+
+@Composable
+private fun VaultOverflowMaterialItems(
+    entries: List<VaultCatalogEntry>,
+    canRename: Boolean,
+    choosingDelete: Boolean,
+    renameLabel: String,
+    wipeLabel: String,
+    onRename: () -> Unit,
+    onChooseDelete: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    if (!choosingDelete) {
+        DropdownMenuItem(
+            text = { Text(renameLabel) },
+            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+            enabled = canRename,
+            onClick = onRename,
+        )
+        DropdownMenuItem(
+            text = { Text(wipeLabel) },
+            leadingIcon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+            enabled = entries.size > 1,
+            colors = MenuDefaults.itemColors(
+                textColor = MaterialTheme.colorScheme.error,
+                leadingIconColor = MaterialTheme.colorScheme.error,
+            ),
+            onClick = onChooseDelete,
+        )
+    } else {
+        entries.forEach { entry ->
+            DropdownMenuItem(text = { Text(entry.name) }, onClick = { onDelete(entry.id) })
         }
     }
 }
@@ -332,7 +405,12 @@ private fun CatalogCommandDialog(
         text = { CatalogCommandDialogBody(state, target, entries) },
         confirmButton = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
+                if (state.busy) {
+                    AdaptiveCircularProgressIndicator(
+                        Modifier.padding(end = 8.dp).size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
                 TextButton(
                     modifier = action.confirmTag(),
                     enabled = state.formValid && !state.busy,

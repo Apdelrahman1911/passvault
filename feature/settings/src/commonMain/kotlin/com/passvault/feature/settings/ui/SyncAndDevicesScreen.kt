@@ -8,10 +8,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,11 +142,16 @@ private fun DeviceCard(device: SyncDevice, actions: SyncDeviceActions?) {
         Text(stringResource(Res.string.exp_fingerprint, device.fingerprint))
         Action(Res.string.exp_revoke, actions != null) { confirming = true }
     }
-    if (confirming) AlertDialog(
-        onDismissRequest = { confirming = false },
-        title = { Text(stringResource(Res.string.exp_revoke)) },
-        text = { Text(device.name + " · " + device.fingerprint) },
-        confirmButton = { Action(Res.string.exp_revoke) { confirming = false; actions?.revoke(device.id) } },
-        dismissButton = { Action(Res.string.exp_cancel) { confirming = false } },
+    if (confirming) AdaptiveAlertDialog(
+        onConfirm = { confirming = false; actions?.revoke(device.id) },
+        onDismiss = { confirming = false },
+        confirmText = stringResource(Res.string.exp_revoke),
+        dismissText = stringResource(Res.string.exp_cancel),
+        title = stringResource(Res.string.exp_revoke),
+        text = device.name + " · " + device.fingerprint,
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
+        materialConfirmButton = { Action(Res.string.exp_revoke) { confirming = false; actions?.revoke(device.id) } },
+        materialDismissButton = { Action(Res.string.exp_cancel) { confirming = false } },
     )
 }

@@ -13,9 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -251,25 +252,31 @@ private fun TotpEnrollmentDialogs(
 
 @Composable
 private fun TotpReplaceDialog(onEvent: (CredentialViewModel.CredentialEvent) -> Unit) {
-    AlertDialog(
+    val replaceLabel = stringResource(Res.string.ui_totp_replace)
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceConfirm) },
+        onDismiss = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceCancel) },
+        confirmText = replaceLabel,
+        dismissText = cancelLabel,
+        title = stringResource(Res.string.ui_totp_replace_title),
+        text = stringResource(Res.string.ui_totp_replace_message),
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog.replaceTotp"),
-        onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceCancel) },
-        title = { Text(stringResource(Res.string.ui_totp_replace_title)) },
-        text = { Text(stringResource(Res.string.ui_totp_replace_message)) },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceConfirm) },
             ) {
-                Text(stringResource(Res.string.ui_totp_replace))
+                Text(replaceLabel)
             }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpReplaceCancel) },
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )
@@ -277,28 +284,35 @@ private fun TotpReplaceDialog(onEvent: (CredentialViewModel.CredentialEvent) -> 
 
 @Composable
 private fun TotpRemoveDialog(onEvent: (CredentialViewModel.CredentialEvent) -> Unit) {
-    AlertDialog(
+    val removeLabel = stringResource(Res.string.ui_totp_remove)
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveConfirm) },
+        onDismiss = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveCancel) },
+        confirmText = removeLabel,
+        dismissText = cancelLabel,
+        title = stringResource(Res.string.ui_totp_remove_title),
+        text = stringResource(Res.string.ui_totp_remove_message),
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog.removeTotp"),
-        onDismissRequest = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveCancel) },
-        title = { Text(stringResource(Res.string.ui_totp_remove_title)) },
-        text = { Text(stringResource(Res.string.ui_totp_remove_message)) },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveConfirm) },
             ) {
                 Text(
-                    text = stringResource(Res.string.ui_totp_remove),
+                    text = removeLabel,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnTotpRemoveCancel) },
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )

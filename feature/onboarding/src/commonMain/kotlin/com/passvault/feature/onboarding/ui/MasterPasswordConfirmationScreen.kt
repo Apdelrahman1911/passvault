@@ -30,10 +30,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -119,7 +119,7 @@ private fun MasterPasswordConfirmationScaffold(
                 title = {},
                 navigationIcon = {
                     if (!state.vaultCreated) {
-                        IconButton(
+                        AdaptiveIconButton(
                             modifier = Modifier.testTag("nav.back"),
                             onClick = { onEvent(OnboardingViewModel.OnboardingEvent.OnBackClick) },
                         ) {
@@ -293,14 +293,14 @@ private fun ConfirmationSubmitButton(
     state: OnboardingViewModel.OnboardingState,
     onSubmit: () -> Unit,
 ) {
-    Button(
+    AdaptiveButton(
         onClick = onSubmit,
         modifier = Modifier.testTag("onboard.next").fillMaxWidth().heightIn(min = 56.dp),
         enabled = state.canCreateVault,
         shape = MaterialTheme.shapes.large,
     ) {
         if (state.isLoading) {
-            CircularProgressIndicator(
+            AdaptiveCircularProgressIndicator(
                 modifier = Modifier.size(24.dp),
                 color = MaterialTheme.colorScheme.onPrimary,
             )

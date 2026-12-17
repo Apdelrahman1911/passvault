@@ -26,10 +26,10 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -155,7 +155,7 @@ private fun SettingsTopBar(onEvent: (SettingsViewModel.SettingsEvent) -> Unit) {
 
 @Composable
 private fun LockButton(onEvent: (SettingsViewModel.SettingsEvent) -> Unit) {
-    IconButton(
+    AdaptiveIconButton(
         modifier = Modifier.testTag("nav.lock"),
         onClick = { onEvent(SettingsViewModel.SettingsEvent.OnLockVaultClick) },
     ) {
@@ -310,17 +310,21 @@ private fun SettingsInfoDialog(
 ) {
     val title = state.infoDialogTitle ?: return
     val message = state.infoDialogMessage ?: return
-    AlertDialog(
+    val okLabel = stringResource(Res.string.ui_ok)
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(SettingsViewModel.SettingsEvent.OnDismissInfo) },
+        onDismiss = { onEvent(SettingsViewModel.SettingsEvent.OnDismissInfo) },
+        confirmText = okLabel,
+        dismissText = "",
+        title = title.resolve(),
+        text = message.resolve(),
         modifier = Modifier.projectDialogTestTags().testTag("settings.dataInfo"),
-        onDismissRequest = { onEvent(SettingsViewModel.SettingsEvent.OnDismissInfo) },
-        title = { Text(title.resolve()) },
-        text = { Text(message.resolve()) },
-        confirmButton = {
+        materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.close"),
                 onClick = { onEvent(SettingsViewModel.SettingsEvent.OnDismissInfo) },
             ) {
-                Text(stringResource(Res.string.ui_ok))
+                Text(okLabel)
             }
         },
     )

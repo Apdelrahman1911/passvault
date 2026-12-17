@@ -14,10 +14,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.tokens.Spacing
+import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -44,6 +47,7 @@ import org.jetbrains.compose.resources.stringResource
  * description doubles as the stable automation target) and, when more than one vault exists, a dropdown
  * affordance. The lock-all action is a separate outlined icon button so it never reads as a second status icon.
  */
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
 @Composable
 fun VaultSwitcherBar(
     vaults: List<VaultChoice>,
@@ -68,32 +72,62 @@ fun VaultSwitcherBar(
             ) {
                 VaultSwitcherPillContent(active, vaults.size, canSwitch)
             }
-            DropdownMenu(expanded, { expanded = false }) {
-                vaults.forEach { vault ->
-                    DropdownMenuItem(
-                        text = { Text(vault.name) },
-                        leadingIcon = { Box(Modifier.size(8.dp).background(vault.color, CircleShape)) },
-                        trailingIcon = if (vault.id == active.id) {
-                            { Icon(Icons.Default.Check, contentDescription = null) }
-                        } else {
-                            null
-                        },
-                        onClick = {
-                            expanded = false
-                            onSelect(vault)
-                        },
-                    )
-                }
-            }
+            VaultSwitcherDropdown(
+                expanded = expanded,
+                vaults = vaults,
+                active = active,
+                onDismiss = { expanded = false },
+                onSelect = { vault ->
+                    expanded = false
+                    onSelect(vault)
+                },
+            )
         }
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            IconButton(onClick = onLockAll) {
+            AdaptiveIconButton(onClick = onLockAll) {
                 Icon(Icons.Default.Lock, stringResource(Res.string.workspace_lock_all), Modifier.size(20.dp))
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.VaultSwitcherDropdown(
+    expanded: Boolean,
+    vaults: List<VaultChoice>,
+    active: VaultChoice,
+    onDismiss: () -> Unit,
+    onSelect: (VaultChoice) -> Unit,
+) {
+    AdaptiveDropDown(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        iosItems = vaults.map { vault ->
+            AdaptiveDropDownItem(
+                title = vault.name,
+                iosIcon = UIKitImage.SystemName(
+                    if (vault.id == active.id) "checkmark" else if (vault.locked) "lock" else "lock.open",
+                ),
+                onClick = { onSelect(vault) },
+            )
+        },
+    ) {
+        vaults.forEach { vault ->
+            DropdownMenuItem(
+                text = { Text(vault.name) },
+                leadingIcon = { Box(Modifier.size(8.dp).background(vault.color, CircleShape)) },
+                trailingIcon = if (vault.id == active.id) {
+                    { Icon(Icons.Default.Check, contentDescription = null) }
+                } else {
+                    null
+                },
+                onClick = { onSelect(vault) },
+            )
         }
     }
 }

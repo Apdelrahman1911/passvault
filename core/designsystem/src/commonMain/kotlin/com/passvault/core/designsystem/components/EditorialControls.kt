@@ -11,7 +11,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +31,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
+import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
+import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
 
 @Composable
 fun EditorialTabs(
@@ -86,6 +89,7 @@ fun EditorialBadge(text: String, highlighted: Boolean = true) {
     }
 }
 
+@OptIn(ExperimentalNativeCmpKitUiApi::class)
 @Composable
 fun <T> EditorialChoice(
     selected: T,
@@ -95,6 +99,7 @@ fun <T> EditorialChoice(
     change: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val optionLabels = values.map { option -> option to label(option) }
     Box {
         Surface(
             onClick = { expanded = true },
@@ -111,10 +116,23 @@ fun <T> EditorialChoice(
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
             }
         }
-        DropdownMenu(expanded, { expanded = false }) {
-            values.forEach { option ->
+        AdaptiveDropDown(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            iosItems = optionLabels.map { (option, title) ->
+                AdaptiveDropDownItem(
+                    title = title,
+                    iosIcon = if (option == selected) UIKitImage.SystemName("checkmark") else null,
+                    onClick = {
+                        expanded = false
+                        change(option)
+                    },
+                )
+            },
+        ) {
+            optionLabels.forEach { (option, title) ->
                 DropdownMenuItem(
-                    text = { Text(label(option)) },
+                    text = { Text(title) },
                     onClick = {
                         expanded = false
                         change(option)

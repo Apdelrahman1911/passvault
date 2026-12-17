@@ -19,10 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HealthAndSafety
-import androidx.compose.material3.Button
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -211,7 +211,7 @@ private fun GeneratorBackBar(onNavigateBack: () -> Unit) {
         title = {},
         windowInsets = passVaultScrollableTopAppBarInsets(),
         navigationIcon = {
-            IconButton(modifier = Modifier.testTag("nav.back"), onClick = onNavigateBack) {
+            AdaptiveIconButton(modifier = Modifier.testTag("nav.back"), onClick = onNavigateBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(Res.string.ui_go_back),
@@ -252,7 +252,7 @@ private fun UseGeneratedPasswordButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Button(
+    AdaptiveButton(
         onClick = onClick,
         modifier = Modifier.testTag("generator.use")
             .fillMaxWidth()
