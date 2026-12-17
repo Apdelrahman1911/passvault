@@ -115,7 +115,7 @@ private fun SettingsContent(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = if (showBackButton) ComponentSpacing.screenVertical else 0.dp,
+                top = if (showBackButton) ComponentSpacing.screenVertical else Spacing.sm,
                 bottom = dockAwareBottomPadding(),
             ),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),

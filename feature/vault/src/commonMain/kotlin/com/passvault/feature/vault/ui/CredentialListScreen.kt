@@ -656,10 +656,10 @@ private fun EmptyState(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = Spacing.sm,
-                bottom = dockAwareBottomPadding(Spacing.md),
+                top = Spacing.lg,
+                bottom = dockAwareBottomPadding(Spacing.lg),
             ),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopCenter,
     ) {
         EditorialPanel(
             modifier = Modifier.widthIn(max = 520.dp),
