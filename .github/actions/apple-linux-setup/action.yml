@@ -32,13 +32,13 @@ runs:
   using: composite
   steps:
     # Strictly public, SHA-256/commit-pinned tool caches only (NEVER Apple SDKs or secrets).
-    - name: Restore cached static actool binary
+    - name: Restore cached bundled actool binary
       if: inputs.app == 'true' || inputs.simulator == 'true'
       id: actool-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/apple-actool
-        key: passvault-apple-actool-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/apple-linux/tools.lock') }}
+        key: passvault-apple-actool-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/apple-linux/tools.lock') }}
 
     - name: Restore cached public Apple-on-Linux tools and Konan archives
       id: public-cache
@@ -64,16 +64,16 @@ runs:
         source ci/apple-linux/tools.lock
         actool_ready=false
         if [[ $APP == true || $SIMULATOR == true ]]; then
-          if [[ -x "$RUNNER_TEMP/apple-actool/bin/actool" && -f "$RUNNER_TEMP/apple-actool/.static-swift-stdlib" ]] &&
-             [[ "$(cat "$RUNNER_TEMP/apple-actool/.static-swift-stdlib")" == "$DARWINKIT_COMMIT:$SWIFT_VERSION" ]] &&
-             ! ldd "$RUNNER_TEMP/apple-actool/bin/actool" 2>/dev/null | grep -q 'not found'; then
+          if [[ -x "$RUNNER_TEMP/apple-actool/bin/actool" && -x "$RUNNER_TEMP/apple-actool/libexec/actool" && -f "$RUNNER_TEMP/apple-actool/.actool-bundle-stamp" ]] &&
+             [[ "$(cat "$RUNNER_TEMP/apple-actool/.actool-bundle-stamp")" == "$DARWINKIT_COMMIT:$SWIFT_VERSION" ]] &&
+             ! LD_LIBRARY_PATH="$RUNNER_TEMP/apple-actool/lib" ldd "$RUNNER_TEMP/apple-actool/libexec/actool" 2>/dev/null | grep -q 'not found'; then
             actool_ready=true
             echo "$RUNNER_TEMP/apple-actool/bin" >> "$GITHUB_PATH"
-            echo "Using cached self-contained actool ($DARWINKIT_COMMIT:$SWIFT_VERSION); skipping Swift 6.4.3 and actool compile."
+            echo "Using cached self-contained actool bundle ($DARWINKIT_COMMIT:$SWIFT_VERSION); skipping Swift 6.4.3 and actool compile."
           fi
         fi
         steps=(free-disk "swap=$SWAP_GIB" llvm)
-        # The pinned Swift only builds actool. When a verified static actool is cached, skip downloading Swift 6.4.3.
+        # The pinned Swift only builds actool. When a verified actool bundle is cached, skip downloading Swift 6.4.3.
         if [[ ( $APP == true || $SIMULATOR == true ) && $actool_ready != true ]]; then
           steps+=(swift)
         fi

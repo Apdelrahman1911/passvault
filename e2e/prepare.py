@@ -94,43 +94,12 @@ def main():
                 probe_repositories()
             time.sleep((60 if refused else 10) * (attempt + 1))
 
-    def wait_for_android_emulator():
-        if os.environ.get("PV_ANDROID_WAIT_BOOT") != "1":
-            return
-        device = os.environ.get("PV_DEVICE", "emulator-5554")
-        pid_text = os.environ.get("PV_ANDROID_EMULATOR_PID", "").strip()
-        emu_pid = int(pid_text) if pid_text.isdigit() else None
-        deadline = time.monotonic() + 360
-        while time.monotonic() < deadline:
-            res = subprocess.run(
-                ["adb", "-s", device, "shell", "getprop", "sys.boot_completed"],
-                capture_output=True, text=True, check=False,
-            )
-            if res.returncode == 0 and res.stdout.strip() == "1":
-                run("adb", "-s", device, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
-                run("adb", "-s", device, "shell", "wm", "dismiss-keyguard")
-                return
-            if emu_pid is not None:
-                try:
-                    os.kill(emu_pid, 0)
-                except ProcessLookupError:
-                    log = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "emulator.log"
-                    if log.is_file():
-                        print(log.read_text(errors="replace")[-4000:], flush=True)
-                    raise RuntimeError("Android emulator exited before finishing boot")
-            time.sleep(2)
-        log = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "emulator.log"
-        if log.is_file():
-            print(log.read_text(errors="replace")[-4000:], flush=True)
-        raise RuntimeError("Timed out waiting for Android emulator boot")
-
     gradle = str(Path("gradlew.bat" if row == "windows" else "gradlew").resolve())
     if row == "android":
         app = "com.passvault.android.debug"
         # Full runs use the existing screenshot-only APK on the disposable emulator.
         variant = android_variant(os.environ["PV_MODE"])
         run_gradle(f":app-android:assemble{variant[0].upper()}{variant[1:]}")
-        wait_for_android_emulator()
         apk, = Path("app-android/build/outputs/apk", variant).glob("*.apk")
         run("adb", "install", "-r", str(apk))
         run("adb", "shell", "pm", "clear", app)

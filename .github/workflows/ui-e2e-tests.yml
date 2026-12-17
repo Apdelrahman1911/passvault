@@ -158,12 +158,16 @@ jobs:
           adb version
           adb start-server
           echo no | "$tools/avdmanager" create avd --force --name passvault --package "$image" --path "$ANDROID_AVD_HOME/passvault.avd"
-          # Start emulator asynchronously so boot overlaps with Gradle APK compilation in e2e.prepare.
+          # Wait for emulator boot before Gradle so SwiftShader/KVM does not starve Kotlin compilation CPUs.
           "$ANDROID_HOME/emulator/emulator" -avd passvault -port 5554 -no-window -no-audio \
             -no-snapshot -no-boot-anim -gpu swiftshader_indirect </dev/null > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
-          echo "PV_ANDROID_EMULATOR_PID=$emulator_pid" >> "$GITHUB_ENV"
-          echo "PV_ANDROID_WAIT_BOOT=1" >> "$GITHUB_ENV"
+          if ! timeout 360 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do kill -0 "$1" || exit 1; sleep 2; done' bash "$emulator_pid"; then
+            tail -n 120 "$RUNNER_TEMP/emulator.log" || true
+            exit 1
+          fi
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
       - name: Enable Java Access Bridge
         if: matrix.row == 'windows'
         shell: pwsh
