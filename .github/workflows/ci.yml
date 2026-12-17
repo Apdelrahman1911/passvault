@@ -88,7 +88,6 @@ jobs:
     env:
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
-      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -125,6 +124,8 @@ jobs:
 
       # Sentinel versionCode1 is validation-only: never rebuild occupied Store1017001.
       - name: Build Android Debug and Release with ephemeral validation signing
+        env:
+          PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         run: |
           set -euo pipefail
           keystore_path="${TMPDIR:?}/passvault-ci-validation-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.p12"
@@ -188,7 +189,6 @@ jobs:
     env:
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
-      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -231,6 +231,8 @@ jobs:
           cache-disabled: true
 
       - name: Build Desktop
+        env:
+          PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
             ./gradlew.bat :core:security:desktopTest :core:devtools:desktopTest :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest --stacktrace
@@ -270,7 +272,6 @@ jobs:
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
-      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -328,6 +329,7 @@ jobs:
       - name: Build, sign and verify the macOS app image
         env:
           APPLE_TOOLS: ${{ runner.temp }}/apple-tools
+          PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         run: >
           scripts/apple-linux/package-macos-desktop.sh
           macos-${{ matrix.architecture }}
@@ -382,7 +384,6 @@ jobs:
     env:
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
-      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -428,6 +429,8 @@ jobs:
         run: ./scripts/run-security-analysis.sh
 
       - name: Run Unit Tests
+        env:
+          PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         run: ./gradlew test detekt verifyDependencies --continue --stacktrace
 
       - name: Test release automation scripts
@@ -453,7 +456,6 @@ jobs:
     env:
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
-      PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
     defaults:
       run:
         shell: bash --noprofile --norc scripts/ci-python.sh scripts/ci-run.py {0}
@@ -489,6 +491,8 @@ jobs:
           cache-disabled: true
 
       - name: Compile the shared Desktop graph
+        env:
+          PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         run: ./gradlew compileKotlinDesktop :core:navigation:compileKotlinJvm :app-cli:compileKotlin --stacktrace
 
       - name: Upload compact verification evidence
