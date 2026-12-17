@@ -1,7 +1,7 @@
 # Pinned public offline Maven dependency archive for PassVault CI runners.
 # Contains strictly public Maven/Gradle artifacts verified against gradle/verification-metadata.xml
 # (zero secrets, zero Apple SDKs). Refresh via .github/workflows/publish-gradle-deps.yml.
-GRADLE_DEPS_REF=ghcr.io/apdelrahman1911/passvault-gradle-deps@sha256:cf6e45fdc2bcaf8ec4dab6656dd91661f40d01180569cb805e8571a84ca534f2
-GRADLE_DEPS_TAG=20261217-7a97be2b
-GRADLE_DEPS_ARCHIVE_SHA256=5aca3f4ccdc5c4ed82ad949dea0628f70bb44239cc5973822a7af91a7aaefcb9
+GRADLE_DEPS_REF=ghcr.io/apdelrahman1911/passvault-gradle-deps@sha256:cbed13d54670412c2bc870df07c083c437e6bc8c605e3e90ff4020a9df1f0e77
+GRADLE_DEPS_TAG=20261217-38179a8e
+GRADLE_DEPS_ARCHIVE_SHA256=38987d2f3cf01a2f6ac1f9c95668d740ac690157d4d10e77aff345c078c10447
 GRADLE_DEPS_VERIFICATION_SHA256=beb90b1db7fa9518c4d2742eaa2c913963e5d43ef45585ec98e06d074e2d6ea9
