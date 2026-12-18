@@ -141,9 +141,9 @@ private fun CredentialEditContent(
                 verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
             ) {
                 CredentialEditHeader(state)
+                CredentialEditError(state, onEvent)
                 typeSelector()
                 CredentialFormPanel(state, onEvent)
-                CredentialEditError(state, onEvent)
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }

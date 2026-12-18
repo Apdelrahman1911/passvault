@@ -622,6 +622,20 @@ class UI:
             if not resolve(self.nodes(), value, self.language, literal=literal, unique=False):
                 return
             time.sleep(0.25)
+        reverse_labels = {v: k for k, v in labels(self.language).items() if v}
+        seen_keys = sorted({
+            reverse_labels[part.strip()]
+            for n in self.last_nodes
+            for raw in (n.get("name"), n.get("label"), n.get("text"))
+            if isinstance(raw, str)
+            for line in raw.splitlines()
+            for part in line.split(",")
+            if part.strip() in reverse_labels
+        })
+        self.diag.append(
+            f"wait_absent_timeout={value if not literal else '<literal>'} "
+            f"nodes={len(self.last_nodes)} keys={seen_keys[:16]}"
+        )
         raise AssertionError("Unexpected visible record after refresh")
 
     def optional(self, key, **options):
@@ -1110,6 +1124,12 @@ def exercise(client, evidence, screenshots, diag=None):
     # RFC 6238 public synthetic Base32 test vector ("Hello!\xde\xad\xbe\xef"), never a real secret.
     ui.fill("ui_totp_setup_key_or_uri", "JBSWY3DPEHPK3PXP")
     ui.click("action_save")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        time.sleep(0.5)
+        pending_save = resolve(ui.nodes(), "action_save", ui.language, "button", unique=False)
+        if pending_save and pending_save.get("enabled") is True:
+            ui.click("action_save")
+    ui.wait_absent("action_save", literal=False)
     ui.wait("ui_edit_credential", "button")
     ui.wait("ui_totp_code", unique=False)
     ui.cmd("clipboard.set", text="")

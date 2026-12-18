@@ -240,4 +240,22 @@ class RoomBackendTest : RepositorySecurityIntegrationFixture() {
         folderRepository.delete(folder.id).getOrThrow()
         assertNull(repo.get(saved.id)?.folder)
     }
+
+    @Test
+    fun addingTotpToFavoritedEditedCredentialPersistsCleanly() = runTest {
+        createAndUnlockVault()
+        val initial = sampleCredential().copy(folderId = null, tagIds = emptySet(), totp = null)
+        val id = credentialRepository.save(initial).getOrThrow()
+        val loadedAfterCreate = requireNotNull(credentialRepository.getById(id).getOrThrow())
+        credentialRepository.save(loadedAfterCreate.copy(title = "${loadedAfterCreate.title} edited")).getOrThrow()
+        credentialRepository.updateFavorite(id, true).getOrThrow()
+        val loadedBeforeTotp = requireNotNull(credentialRepository.getById(id).getOrThrow())
+        val updatedWithTotp = loadedBeforeTotp.copy(
+            totp = TotpConfiguration(SensitiveText.from("JBSWY3DPEHPK3PXP")),
+        )
+        credentialRepository.save(updatedWithTotp).getOrThrow()
+        val reloaded = requireNotNull(credentialRepository.getById(id).getOrThrow())
+        assertEquals("JBSWY3DPEHPK3PXP", reloaded.totp?.secret?.toStringUnsafe())
+        assertEquals(true, reloaded.isFavorite)
+    }
 }
