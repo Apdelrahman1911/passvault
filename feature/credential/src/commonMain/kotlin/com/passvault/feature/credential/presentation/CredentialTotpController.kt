@@ -24,8 +24,13 @@ internal class CredentialTotpController(
 ) {
     private var tickerJob: Job? = null
 
-    fun parseManualEnrollment(input: String) {
+    fun parseManualEnrollment(input: String, startTicker: Boolean = true) {
         val current = state.value
+        val trimmed = input.trim()
+        if (trimmed.startsWith("otpauth://", ignoreCase = true)) {
+            parseEnrollment(input = trimmed, manualOptions = TotpManualOptions(), startTicker = startTicker)
+            return
+        }
         val periodSeconds = current.totpPeriodInput.toIntOrNull()
         if (periodSeconds == null) {
             showSetupError()
@@ -38,19 +43,24 @@ internal class CredentialTotpController(
                 digits = current.totpDigits,
                 periodSeconds = periodSeconds,
             ),
+            startTicker = startTicker,
         )
     }
 
     fun parseScannedEnrollment(payload: String) {
         // URI parameters are authoritative for a scanned otpauth payload. Defaults
         // only apply if a scanner deliberately supplies a manual secret instead.
-        parseEnrollment(payload, TotpManualOptions())
+        parseEnrollment(payload, TotpManualOptions(), startTicker = true)
     }
 
-    private fun parseEnrollment(input: String, manualOptions: TotpManualOptions) {
+    private fun parseEnrollment(
+        input: String,
+        manualOptions: TotpManualOptions,
+        startTicker: Boolean,
+    ) {
         val result = runCatching { service.parse(input, manualOptions) }.getOrNull()
         when (result) {
-            is TotpParseResult.Success -> stage(result.configuration)
+            is TotpParseResult.Success -> stage(result.configuration, startTicker)
             is TotpParseResult.Error,
             null, -> showSetupError()
         }
@@ -122,10 +132,10 @@ internal class CredentialTotpController(
         tickerJob = null
     }
 
-    private fun stage(configuration: TotpConfiguration) {
+    private fun stage(configuration: TotpConfiguration, startTicker: Boolean) {
         val current = state.value
         if (current.totpConfiguration == null) {
-            apply(configuration)
+            apply(configuration, startTicker)
             return
         }
         current.pendingTotpConfiguration?.clear()
@@ -139,7 +149,7 @@ internal class CredentialTotpController(
         }
     }
 
-    private fun apply(configuration: TotpConfiguration) {
+    private fun apply(configuration: TotpConfiguration, startTicker: Boolean = true) {
         state.update {
             it.copy(
                 totpConfiguration = configuration,
@@ -154,7 +164,7 @@ internal class CredentialTotpController(
                 isDirty = true,
             )
         }
-        start()
+        if (startTicker) start()
     }
 
     private fun refresh() {

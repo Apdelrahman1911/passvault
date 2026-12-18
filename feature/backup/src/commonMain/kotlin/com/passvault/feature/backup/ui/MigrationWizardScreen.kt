@@ -236,7 +236,12 @@ fun MigrationWizardScreen(
 private fun ImportOptions(wizard: MigrationWizard, variant: @Composable (MigrationFormat) -> Unit) {
     val state = wizard.state
     Text(stringResource(Res.string.exp_format))
-    EditorialChoice(state.format, MigrationFormat.entries, { it.title }, enabled = !state.isWorking) {
+    EditorialChoice(
+        state.format,
+        MigrationFormat.entries.filterNot { it == MigrationFormat.PassVault },
+        { it.title },
+        enabled = !state.isWorking,
+    ) {
         wizard.select(format = it)
     }
     if (state.format != state.exportFormat) variant(state.format)

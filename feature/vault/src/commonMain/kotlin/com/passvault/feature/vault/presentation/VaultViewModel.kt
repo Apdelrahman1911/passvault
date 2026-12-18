@@ -74,6 +74,15 @@ class VaultViewModel(
         loadData()
     }
 
+    private data class LoadedVaultData(
+        val credentials: List<CredentialSummary.Decrypted>,
+        val searchKeys: Map<CredentialId, List<String>>,
+        val metadata: Map<CredentialId, VaultTypedSummary>,
+        val folders: List<Folder>,
+        val tags: List<Tag>,
+        val favoriteRevisionAtStart: Long,
+    )
+
     private fun loadData() {
         loadJob?.cancel()
         filterJob?.cancel()
@@ -82,42 +91,22 @@ class VaultViewModel(
             loadMutex.withLock {
                 _state.update { it.copy(isLoading = true, errorMessage = null, canRetryLoad = false) }
                 try {
-                    val legacy = credentialRepository.getAllSummaries().getOrThrow()
-                    val typed = typedItems?.invoke() ?: typedSummaries().map { VaultTypedSummary(it) }
-                    val credentials = legacy + typed.map(VaultTypedSummary::summary)
-                    val searchKeys = withContext(filterDispatcher) { credentials.searchKeys() }
-                    val metadata = typed.associateBy { it.summary.id }
-                    currentCoroutineContext().ensureActive()
-                    val folders = folderRepository.getAll().getOrThrow()
-                    currentCoroutineContext().ensureActive()
-                    val tags = tagRepository.getAll().getOrThrow()
+                    val loaded = fetchVaultData(favoriteRevisionAtStart)
+                    val previewState = mergeLoadedVaultData(_state.value, loaded)
+                    val filtered = withContext(filterDispatcher) {
+                        filterCredentials(previewState, clock.now())
+                    }
                     currentCoroutineContext().ensureActive()
                     _state.update { current ->
-                        current.copy(
-                            isLoading = false,
-                            credentials = reconcileLoadedCredentials(
-                                loaded = credentials,
-                                current = current.credentials,
-                                favoriteRevisionAtStart = favoriteRevisionAtStart,
-                            ),
-                            searchKeys = searchKeys,
-                            typedItemMetadata = metadata,
-                            folders = folders,
-                            tags = tags,
-                            selectedFolderId = current.selectedFolderId?.takeIf { selectedId ->
-                                folders.any { it.id == selectedId }
+                        val updated = mergeLoadedVaultData(current, loaded)
+                        updated.copy(
+                            filteredCredentials = if (updated.hasSameFilterInput(previewState)) {
+                                filtered
+                            } else {
+                                filterCredentials(updated, clock.now())
                             },
-                            selectedTagId = current.selectedTagId?.takeIf { selectedId ->
-                                tags.any { it.id == selectedId }
-                            },
-                            folderPendingDeletion = current.folderPendingDeletion?.takeIf { pending ->
-                                folders.any { it.id == pending.id }
-                            },
-                            errorMessage = null,
-                            canRetryLoad = false,
                         )
                     }
-                    refreshFilteredCredentials()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -133,6 +122,67 @@ class VaultViewModel(
             }
         }
     }
+
+    private suspend fun fetchVaultData(favoriteRevisionAtStart: Long): LoadedVaultData {
+        val legacy = credentialRepository.getAllSummaries().getOrThrow()
+        val typed = typedItems?.invoke() ?: typedSummaries().map { VaultTypedSummary(it) }
+        val credentials = legacy + typed.map(VaultTypedSummary::summary)
+        val searchKeys = withContext(filterDispatcher) { credentials.searchKeys() }
+        val metadata = typed.associateBy { it.summary.id }
+        currentCoroutineContext().ensureActive()
+        val folders = folderRepository.getAll().getOrThrow()
+        currentCoroutineContext().ensureActive()
+        val tags = tagRepository.getAll().getOrThrow()
+        currentCoroutineContext().ensureActive()
+        return LoadedVaultData(
+            credentials = credentials,
+            searchKeys = searchKeys,
+            metadata = metadata,
+            folders = folders,
+            tags = tags,
+            favoriteRevisionAtStart = favoriteRevisionAtStart,
+        )
+    }
+
+    private fun mergeLoadedVaultData(current: VaultState, loaded: LoadedVaultData): VaultState {
+        val reconciled = reconcileLoadedCredentials(
+            loaded = loaded.credentials,
+            current = current.credentials,
+            favoriteRevisionAtStart = loaded.favoriteRevisionAtStart,
+        )
+        return current.copy(
+            isLoading = false,
+            credentials = reconciled,
+            searchKeys = loaded.searchKeys,
+            typedItemMetadata = loaded.metadata,
+            folders = loaded.folders,
+            tags = loaded.tags,
+            selectedFolderId = current.selectedFolderId?.takeIf { selectedId ->
+                loaded.folders.any { it.id == selectedId }
+            },
+            selectedTagId = current.selectedTagId?.takeIf { selectedId ->
+                loaded.tags.any { it.id == selectedId }
+            },
+            folderPendingDeletion = current.folderPendingDeletion?.takeIf { pending ->
+                loaded.folders.any { it.id == pending.id }
+            },
+            errorMessage = null,
+            canRetryLoad = false,
+        )
+    }
+
+    private fun VaultState.hasSameFilterInput(other: VaultState): Boolean =
+        filterKey() == other.filterKey() && credentials == other.credentials
+
+    private fun VaultState.filterKey(): List<Any?> = listOf(
+        searchQuery,
+        selectedFolderId,
+        selectedTagId,
+        activeFilter,
+        category,
+        typedItemKind,
+        sortOrder,
+    )
 
     /* This exhaustive router keeps every public UI event visible at one boundary. */
     @Suppress("CyclomaticComplexMethod", "LongMethod")

@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 SMOKE = ("onboarding", "credential-create", "restart-persistence")
 FULL = SMOKE + (
-    "detail-edit", "favorites-search", "folders", "generator-health", "settings-rtl",
+    "detail-edit", "favorites-search", "folders", "totp-2fa", "generator-health", "settings-rtl",
     "backup", "migration", "lock-cooldown", "delete", "trash-restore", "trash-purge", "multi-vault",
 )
 GALLERY_CASES = (

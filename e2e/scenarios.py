@@ -290,7 +290,10 @@ class UI:
                         if cur_bounds and cur_bounds == prev_bounds:
                             break
                         prev_bounds = cur_bounds
-                dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "action_settings"}
+                dock_keys = {
+                    "ui_home", "ui_password_generator", "ui_add_credential",
+                    "ui_two_factor_codes", "action_settings",
+                }
                 top_bar_keys = {
                     "action_back", "ui_go_back", "ui_close_search", "ui_search_credentials",
                     "ui_lock_vault", "ui_edit_credential", "ui_delete_credential", "action_save",
@@ -339,7 +342,10 @@ class UI:
                             node = self.wait(key, **opts)
                         except ClientError:
                             break
-            dock_keys = {"ui_home", "ui_password_generator", "ui_add_credential", "action_settings"}
+            dock_keys = {
+                "ui_home", "ui_password_generator", "ui_add_credential",
+                "ui_two_factor_codes", "action_settings",
+            }
             if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
                 bounds = node.get("bounds") or {}
                 dock_top = desktop_dock_top(self)
@@ -398,6 +404,13 @@ class UI:
                         return
                     if attempt < 2:
                         continue
+                if error.code in {"element_not_found", "stale_snapshot", "element_not_actionable"}:
+                    if key == "ui_continue" and resolve(self.nodes(), "ui_confirm_master_password", self.language, unique=False):
+                        return
+                    if key == "ui_get_started" and resolve(self.nodes(), "ui_master_password", self.language, "textbox", unique=False):
+                        return
+                    if key == "action_save" and not resolve(self.nodes(), "action_save", self.language, "button", unique=False):
+                        return
                 if error.code == "element_not_found" and attempt < 2:
                     # The node was replaced between the snapshot and the tap (for example while a
                     # save navigates back); the next attempt resolves it from a fresh snapshot.
@@ -616,6 +629,20 @@ class UI:
             if not resolve(self.nodes(), value, self.language, literal=literal, unique=False):
                 return
             time.sleep(0.25)
+        reverse_labels = {v: k for k, v in labels(self.language).items() if v}
+        seen_keys = sorted({
+            reverse_labels[part.strip()]
+            for n in self.last_nodes
+            for raw in (n.get("name"), n.get("label"), n.get("text"))
+            if isinstance(raw, str)
+            for line in raw.splitlines()
+            for part in line.split(",")
+            if part.strip() in reverse_labels
+        })
+        self.diag.append(
+            f"wait_absent_timeout={value if not literal else '<literal>'} "
+            f"nodes={len(self.last_nodes)} keys={seen_keys[:16]}"
+        )
         raise AssertionError("Unexpected visible record after refresh")
 
     def optional(self, key, **options):
@@ -1077,13 +1104,66 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click(folder, role=None, literal=True)
     ui.wait("ui_delete_folder")
     ui.absent(title)
+    ui.click("ui_delete_folder")
+    ui.click("action_delete")
+    ui.wait_absent(folder)
     if os.environ["PV_ROW"] in ("android", "ios"):
-        if ui.optional("ui_all_folders", role=None):
+        if ui.optional("ui_all_folders", role=None, timeout=4):
             ui.click("ui_all_folders", role=None)
-        else:
-            ui.click("ui_clear_filters")
     else:
-        ui.click("ui_all_items", role=None)
+        if ui.optional("ui_all_items", role=None, timeout=4):
+            ui.click("ui_all_items", role=None)
+    ui.wait(title, literal=True, unique=False)
+    evidence.finish()
+
+    evidence.begin("totp-2fa")
+    open_credential_detail(ui, title, username)
+    ui.click("ui_edit_credential")
+    ui.wait("ui_title", "textbox")
+    for _ in range(3):
+        if resolve(ui.nodes(), "ui_totp_setup_key_or_uri", ui.language, "textbox", unique=False):
+            break
+        try:
+            ui.cmd("element.scroll", direction="down", distance=0.45)
+        except Exception:
+            break
+        time.sleep(0.3)
+    # RFC 6238 public synthetic Base32 test vector ("Hello!\xde\xad\xbe\xef"), never a real secret.
+    ui.fill("ui_totp_setup_key_or_uri", "JBSWY3DPEHPK3PXP")
+    ui.click("action_save")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        time.sleep(1.5)
+        nodes = ui.nodes()
+        pending_save = resolve(nodes, "action_save", ui.language, "button", unique=False)
+        if pending_save and pending_save.get("enabled") is True and not resolve(nodes, "ui_totp_code", ui.language, unique=False):
+            try:
+                ui.click("action_save")
+            except TimeoutError:
+                pass
+    ui.wait_absent("action_save", literal=False)
+    ui.wait("ui_edit_credential", "button")
+    ui.wait("ui_totp_code", unique=False)
+    ui.cmd("clipboard.set", text="")
+    ui.click("ui_copy_value", substitution="ui_totp_code")
+    totp_code = wait_clipboard(ui, lambda text: len(text) == 6 and text.isdigit())
+    if len(totp_code) != 6 or not totp_code.isdigit():
+        raise AssertionError("Unexpected copied detail TOTP code")
+    ui.cmd("clipboard.set", text="")
+    ui.click("action_back")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        if not ui.optional("ui_search_credentials", role="button", timeout=4):
+            if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
+                ui.click("action_back")
+        ui.wait("ui_search_credentials", "button")
+    ui.click("ui_two_factor_codes")
+    ui.wait(title, literal=True, unique=False)
+    ui.cmd("clipboard.set", text="")
+    ui.click("ui_copy_verification_code")
+    hub_code = wait_clipboard(ui, lambda text: len(text) == 6 and text.isdigit())
+    if len(hub_code) != 6 or not hub_code.isdigit():
+        raise AssertionError("Unexpected copied 2FA hub code")
+    ui.cmd("clipboard.set", text="")
+    return_to_vault_home(ui)
     ui.wait(title, literal=True, unique=False)
     evidence.finish()
 
@@ -1134,6 +1214,15 @@ def exercise(client, evidence, screenshots, diag=None):
     if len(words) != 8 or not all(words):
         raise AssertionError("Unexpected generated passphrase format")
     ui.cmd("clipboard.set", text="")
+    ui.click("ui_username", role="tab")
+    ui.click("exp_generate")
+    ui.cmd("clipboard.set", text="")
+    ui.click("action_copy")
+    alias = wait_clipboard(ui, lambda text: len(text.strip()) >= 4)
+    if len(alias.strip()) < 4:
+        raise AssertionError("Unexpected generated username alias")
+    ui.cmd("clipboard.set", text="")
+    ui.click("ui_password", role="tab")
     # The control sits below the generator options; a tap that lands while the scroll into view
     # is still settling leaves the generator open, so confirm the navigation and tap again.
     for _ in range(3):

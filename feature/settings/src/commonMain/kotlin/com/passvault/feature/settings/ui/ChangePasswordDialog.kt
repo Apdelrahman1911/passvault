@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,6 +35,8 @@ import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.UiText
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.Spacing
+import com.passvault.core.domain.model.MasterPasswordPolicy
+import com.passvault.core.domain.model.codePointLength
 import com.passvault.feature.settings.presentation.SettingsViewModel
 import org.jetbrains.compose.resources.stringResource
 
@@ -61,7 +64,7 @@ internal fun ChangePasswordDialog(
         title = { Text(stringResource(Res.string.ui_change_master_password)) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 440.dp).imePadding().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 Text(
@@ -141,7 +144,7 @@ private fun CurrentPasswordField(
     onNext: () -> Unit,
 ) {
     SecureTextField(
-        revealModifier = Modifier.testTag("settings.reveal"),
+        revealModifier = Modifier.testTag("settings.current.reveal"),
         value = value,
         onValueChange = onValueChange,
         label = stringResource(Res.string.ui_current_password),
@@ -161,13 +164,22 @@ private fun NewPasswordField(
     focusRequester: FocusRequester,
     onNext: () -> Unit,
 ) {
+    val policyHint = when {
+        value.isEmpty() -> null
+        value.codePointLength() < MasterPasswordPolicy.MIN_LENGTH ->
+            stringResource(Res.string.ui_use_at_least_12_characters)
+        !MasterPasswordPolicy.accepts(value) ->
+            stringResource(Res.string.error_master_password_predictable)
+        else -> null
+    }
     SecureTextField(
-        revealModifier = Modifier.testTag("settings.reveal"),
+        revealModifier = Modifier.testTag("settings.new.reveal"),
         value = value,
         onValueChange = onValueChange,
         label = stringResource(Res.string.ui_new_password),
         modifier = Modifier.testTag("settings.new").fillMaxWidth().focusRequester(focusRequester),
         enabled = enabled,
+        supportingText = policyHint,
         imeAction = ImeAction.Next,
         keyboardActions = KeyboardActions(onNext = { onNext() }),
     )
@@ -202,7 +214,7 @@ private fun ConfirmPasswordField(
     onDone: () -> Unit,
 ) {
     SecureTextField(
-        revealModifier = Modifier.testTag("settings.reveal"),
+        revealModifier = Modifier.testTag("settings.confirm.reveal"),
         value = value,
         onValueChange = onValueChange,
         label = stringResource(Res.string.ui_confirm_new_password),

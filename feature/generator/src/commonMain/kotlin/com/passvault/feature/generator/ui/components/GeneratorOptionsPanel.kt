@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.passvault.feature.generator.presentation.GeneratorViewModel
+import kotlin.math.roundToInt
 
 @Composable
 fun GeneratorOptionsPanel(
@@ -195,7 +196,7 @@ private fun PassphraseOptions(
 
         AdaptiveSlider(
             value = wordCount.toFloat(),
-            onValueChange = { onWordCountChange(it.toInt()) },
+            onValueChange = { onWordCountChange(it.roundToInt()) },
             valueRange = GeneratorViewModel.MIN_WORD_COUNT.toFloat()..
                 GeneratorViewModel.MAX_WORD_COUNT.toFloat(),
             steps = GeneratorViewModel.MAX_WORD_COUNT - GeneratorViewModel.MIN_WORD_COUNT - 1,
@@ -342,12 +343,9 @@ private fun PasswordLengthSlider(length: Int, onLengthChange: (Int) -> Unit) {
 
     AdaptiveSlider(
         value = length.toFloat(),
-        onValueChange = { onLengthChange(it.toInt()) },
+        onValueChange = { onLengthChange(it.roundToInt()) },
         valueRange = GeneratorViewModel.MIN_PASSWORD_LENGTH.toFloat()..
             GeneratorViewModel.MAX_PASSWORD_LENGTH.toFloat(),
-        steps = GeneratorViewModel.MAX_PASSWORD_LENGTH -
-            GeneratorViewModel.MIN_PASSWORD_LENGTH -
-            1,
         modifier = Modifier.testTag("generator.length").semantics {
             contentDescription = lengthDescription
         },

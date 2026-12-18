@@ -89,7 +89,7 @@ fun GeneratorScreen(
         snackbarHost = { DockAwareSnackbarHost(snackbarHostState) },
     ) { paddingValues ->
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             GeneratorContent(
@@ -120,7 +120,6 @@ private fun GeneratorContent(
             .fillMaxWidth()
             .fillMaxHeight()
             .scaffoldVerticalScroll(rememberScrollState(), paddingValues)
-            .imePadding()
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
@@ -142,7 +141,10 @@ private fun GeneratorContent(
         val aliasMode = remember { androidx.compose.runtime.mutableStateOf(false) }
         GeneratorModeSelector(state.isPassphraseMode, onEvent, aliasMode.value) { aliasMode.value = it }
         if (aliasMode.value) {
-            UsernameAndRulesSection(aliases)
+            UsernameAndRulesSection(
+                holder = aliases,
+                onCopyAlias = { onEvent(GeneratorViewModel.GeneratorEvent.OnCopyValue(it)) },
+            )
             return@Column
         }
         PasswordModeContent(state, onEvent)

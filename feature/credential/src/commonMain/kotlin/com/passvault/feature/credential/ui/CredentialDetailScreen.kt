@@ -188,7 +188,7 @@ private fun CredentialDetailContent(
                     eyebrow = stringResource(Res.string.ui_encrypted_vault),
                     title = state.displayTitle.resolve(),
                 )
-                CredentialErrorBanner(state)
+                CredentialErrorBanner(state, onEvent)
                 CredentialLoginFields(state, onEvent)
                 if (state.totpConfiguration != null) {
                     TotpCodeCard(
@@ -199,7 +199,9 @@ private fun CredentialDetailContent(
                 CredentialUrlsAndNotes(state, onEvent)
                 CredentialCustomFields(state, onEvent)
                 CredentialSensitiveLists(state, onEvent)
-                PasswordHistoryCard(state, onEvent)
+                if (state.passwordHistory.isNotEmpty()) {
+                    PasswordHistoryCard(state, onEvent)
+                }
                 CredentialHealthCard(state)
                 itemActions?.let { actions -> CredentialActionsGroup(actions) }
                 CredentialAttachmentSection(state = state, onEvent = onEvent)
@@ -257,7 +259,10 @@ private fun CredentialDetailTopBar(
 }
 
 @Composable
-private fun CredentialErrorBanner(state: CredentialViewModel.CredentialState) {
+private fun CredentialErrorBanner(
+    state: CredentialViewModel.CredentialState,
+    onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
+) {
     state.errorMessage?.let { message ->
         EditorialStatusBanner(
             modifier = Modifier.testTag("credential.error"),
@@ -266,6 +271,16 @@ private fun CredentialErrorBanner(state: CredentialViewModel.CredentialState) {
             message = message.resolve(),
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            action = {
+                TextButton(
+                    onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDismissError) },
+                ) {
+                    Text(
+                        stringResource(Res.string.ui_dismiss),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            },
         )
     }
 }
@@ -281,23 +296,25 @@ private fun CredentialLoginFields(
         onCopy = null,
         isPassword = false,
     )
-    if (state.username.isNotBlank()) {
-        CredentialField(
-            stringResource(Res.string.ui_username),
-            state.username,
-            onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyUsernameClick) },
-            copyModifier = Modifier.testTag("credential.copyUser"),
-            isPassword = false,
-        )
-    }
-    if (state.email.isNotBlank()) {
-        CredentialField(
-            stringResource(Res.string.ui_email),
-            state.email,
-            onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyEmailClick) },
-            isPassword = false,
-        )
-    }
+        if (state.username.isNotBlank()) {
+            CredentialField(
+                stringResource(Res.string.ui_username),
+                state.username,
+                onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyUsernameClick) },
+                copyModifier = Modifier.testTag("credential.copyUser"),
+                isPassword = false,
+                forceLtr = true,
+            )
+        }
+        if (state.email.isNotBlank()) {
+            CredentialField(
+                stringResource(Res.string.ui_email),
+                state.email,
+                onCopy = { onEvent(CredentialViewModel.CredentialEvent.OnCopyEmailClick) },
+                isPassword = false,
+                forceLtr = true,
+            )
+        }
     if (state.password.isNotBlank()) {
         CredentialField(
             stringResource(Res.string.ui_password),
@@ -320,6 +337,7 @@ private fun CredentialUrlsAndNotes(
             value = url,
             onCopy = null,
             isPassword = false,
+            forceLtr = true,
             action = {
                 TextButton(
                     modifier = Modifier.testTag("credential.openUrl"),
@@ -719,6 +737,7 @@ private fun CredentialField(
     copyModifier: Modifier = Modifier,
     isPassword: Boolean,
     modifier: Modifier = Modifier,
+    forceLtr: Boolean = isPassword,
     action: @Composable (() -> Unit)? = null,
 ) {
     var visible by remember(value, isPassword) { mutableStateOf(!isPassword) }
@@ -736,6 +755,7 @@ private fun CredentialField(
         visible = visible,
         hiddenDescription = hiddenDescription,
         isPassword = isPassword,
+        forceLtr = forceLtr,
         onVisibilityClick = { visible = !visible },
         onCopy = onCopy,
         copyModifier = copyModifier,
@@ -811,6 +831,7 @@ private fun SensitiveCredentialField(
         visible = visible,
         hiddenDescription = hiddenDescription,
         isPassword = true,
+        forceLtr = true,
         onVisibilityClick = { visible = !visible },
         onCopy = onCopy,
         copyModifier = copyModifier,
@@ -826,6 +847,7 @@ private fun CredentialFieldCard(
     visible: Boolean,
     hiddenDescription: String,
     isPassword: Boolean,
+    forceLtr: Boolean,
     onVisibilityClick: () -> Unit,
     onCopy: (() -> Unit)?,
     copyModifier: Modifier = Modifier,
@@ -853,6 +875,7 @@ private fun CredentialFieldCard(
                 visible = visible,
                 hiddenDescription = hiddenDescription,
                 isPassword = isPassword,
+                forceLtr = forceLtr,
                 onVisibilityClick = onVisibilityClick,
                 onCopy = onCopy,
                 copyModifier = copyModifier,
@@ -869,6 +892,7 @@ private fun CredentialFieldValueRow(
     visible: Boolean,
     hiddenDescription: String,
     isPassword: Boolean,
+    forceLtr: Boolean,
     onVisibilityClick: () -> Unit,
     onCopy: (() -> Unit)?,
     copyModifier: Modifier = Modifier,
@@ -886,16 +910,25 @@ private fun CredentialFieldValueRow(
                 Modifier
             },
         )
-        Text(
-            text = if (visible) value else "•".repeat(HIDDEN_VALUE_BULLET_COUNT),
-            // Revealed secrets use tabular monospace so similar glyphs stay distinguishable; masks keep wide dots.
-            style = when {
-                !isPassword -> MaterialTheme.typography.bodyLarge
-                visible -> MaterialTheme.typography.bodyLarge.merge(PassVaultTextStyles.SecureText)
-                else -> MaterialTheme.typography.bodyLarge.copy(letterSpacing = 2.sp)
-            },
-            modifier = valueModifier,
-        )
+        val displayValue: @Composable () -> Unit = {
+            Text(
+                text = if (visible) value else "•".repeat(HIDDEN_VALUE_BULLET_COUNT),
+                // Revealed secrets use tabular monospace so similar glyphs stay distinguishable; masks keep wide dots.
+                style = when {
+                    !isPassword -> MaterialTheme.typography.bodyLarge
+                    visible -> MaterialTheme.typography.bodyLarge.merge(PassVaultTextStyles.SecureText)
+                    else -> MaterialTheme.typography.bodyLarge.copy(letterSpacing = 2.sp)
+                },
+                modifier = valueModifier,
+            )
+        }
+        if (forceLtr) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                displayValue()
+            }
+        } else {
+            displayValue()
+        }
         if (isPassword) {
             AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.reveal"),

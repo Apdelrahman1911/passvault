@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,7 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.generated.resources.Res
@@ -102,17 +106,25 @@ private fun PasswordValue(
         if (isGenerating) {
             AdaptiveCircularProgressIndicator(
                 modifier = Modifier.size(28.dp),
-                color = MaterialTheme.colorScheme.inversePrimary,
+                color = MaterialTheme.colorScheme.onEditorialSurface,
                 strokeWidth = 2.dp,
             )
         } else {
+            val baseStyle = if (visible && password.length > 32) {
+                MaterialTheme.typography.titleMedium
+            } else {
+                MaterialTheme.typography.headlineSmall
+            }
             Text(
                 text = when {
                     visible -> password
                     password.isEmpty() -> ""
                     else -> "\u2022".repeat(12)
                 },
-                style = MaterialTheme.typography.headlineSmall,
+                style = baseStyle.copy(
+                    fontFamily = FontFamily.Monospace,
+                    textDirection = TextDirection.Ltr,
+                ),
                 color = MaterialTheme.colorScheme.onEditorialSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("generator.output")
@@ -145,37 +157,20 @@ private fun PasswordActions(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         maxItemsInEachRow = 2,
     ) {
-        FilledTonalButton(
+        PasswordActionButton(
             onClick = onCopy,
             enabled = passwordAvailable,
+            icon = Icons.Default.ContentCopy,
+            label = stringResource(Res.string.action_copy),
             modifier = Modifier.testTag("generator.copy").weight(1f),
-        ) {
-            Icon(
-                imageVector = Icons.Default.ContentCopy,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(Res.string.action_copy))
-        }
-        FilledTonalButton(
+        )
+        PasswordActionButton(
             onClick = onVisibilityChange,
             enabled = passwordAvailable,
+            icon = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            label = stringResource(if (passwordVisible) Res.string.action_hide else Res.string.action_show),
             modifier = Modifier.testTag("generator.reveal").weight(1f),
-        ) {
-            val action = if (passwordVisible) Res.string.action_hide else Res.string.action_show
-            Icon(
-                imageVector = if (passwordVisible) {
-                    Icons.Default.VisibilityOff
-                } else {
-                    Icons.Default.Visibility
-                },
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(action))
-        }
+        )
         FilledTonalButton(
             onClick = onRefresh,
             enabled = !isGenerating,
@@ -189,5 +184,33 @@ private fun PasswordActions(
             Spacer(modifier = Modifier.width(8.dp))
             Text(stringResource(Res.string.ui_new))
         }
+    }
+}
+
+@Composable
+private fun PasswordActionButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        modifier = modifier,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -17,6 +17,8 @@ else:
         "ui_confirm_password": ("onboard.confirmPassword",), "ui_unlock_vault": ("unlock.submit",),
         "ui_add_credential": ("vault.create",), "ui_title": ("credential.title",),
         "ui_username": ("credential.username",), "ui_password_optional": ("credential.password",),
+        "ui_totp_setup_key_or_uri": ("totp.secret",), "ui_totp_add": ("totp.save",),
+        "ui_totp_code": ("totp.code",), "ui_copy_verification_code": ("totp.copy",),
         "action_save": ("credential.save",), "ui_edit_credential": ("credential.edit",),
         "action_delete": ("dialog.confirm",),
         "ui_delete_credential": ("credential.delete",), "ui_copy_value": ("credential.copyPassword",),
@@ -24,9 +26,10 @@ else:
         "action_favorite": ("vault.rowFavorite",), "nav_favorites": ("vault.filter.favorites",),
         "ui_all": ("vault.filter.all",), "ui_two_factor_codes": ("nav.twoFactor",),
         "ui_close_search": ("vault.searchClose",), "ui_new_folder": ("vault.folder.add",),
-        "ui_all_folders": ("vault.folder.all",),
+        "ui_all_folders": ("vault.folder.all",), "ui_delete_folder": ("vault.folder.delete",),
         "ui_folder_name": ("vault.folder.name",), "ui_password_generator": ("nav.generator",),
         "ui_new": ("generator.regenerate",), "ui_open_password_health": ("generator.health",),
+        "exp_generate": ("generator.alias.generate",),
         "ui_auto_lock": ("settings.autoLock",), "ui_lock_vault": ("nav.lock",),
         "ui_light": ("settings.theme.light",), "ui_dark": ("settings.theme.dark",),
         "ui_system_default": ("settings.theme.system",),
@@ -38,6 +41,7 @@ else:
         "ui_confirm_password",
         "ui_password_optional",
         "ui_password",
+        "ui_totp_setup_key_or_uri",
     })
 
     ROLE_ALIASES = {
@@ -80,6 +84,10 @@ else:
         tags = {key, *TAGS.get(key, ())}
         if key == "ui_search_credentials":
             tags.add("vault.query" if role == "textbox" else "vault.searchOpen")
+        elif key == "ui_copy_value" and substitution == "ui_totp_code":
+            tags = {"totp.copy"}
+        elif key == "ui_username" and role == "tab":
+            tags = {"generator.mode.username"}
         tagged = [n for n in visible if not literal and
                   tags.intersection(((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id")))]
         def value_matches(value):
@@ -147,6 +155,12 @@ else:
                 matches = [min(matches, key=lambda n: (
                     (n.get("bounds") or {}).get("y", 10**9),
                     (n.get("bounds") or {}).get("x", 10**9),
+                ))]
+            elif len(matches) > 1 and key == "ui_totp_setup_key_or_uri":
+                # CredentialEditScreen renders the TOTP setup secret below Password (optional).
+                matches = [max(matches, key=lambda n: (
+                    (n.get("bounds") or {}).get("y", -1),
+                    (n.get("bounds") or {}).get("x", -1),
                 ))]
         if len(matches) > 1 and key == "ui_system_default" and role == "radio":
             # AppearanceSettingsScreen renders "System default" in both Theme (top) and Language (bottom).

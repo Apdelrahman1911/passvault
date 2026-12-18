@@ -177,6 +177,13 @@ jobs:
           fi
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
           adb -s emulator-5554 shell wm dismiss-keyguard
+          adb -s emulator-5554 shell settings put secure autofill_service null || true
+          adb -s emulator-5554 shell settings put global device_provisioned 1 || true
+          adb -s emulator-5554 shell settings put secure user_setup_complete 1 || true
+          adb -s emulator-5554 shell settings put global heads_up_notifications_enabled 0 || true
+          adb -s emulator-5554 shell cmd notification set_dnd on >/dev/null 2>&1 || true
+          adb -s emulator-5554 shell pm disable-user --user 0 com.google.android.gms >/dev/null 2>&1 || true
+          adb -s emulator-5554 shell pm disable-user --user 0 com.google.android.apps.wellbeing >/dev/null 2>&1 || true
       - name: Enable Java Access Bridge
         if: matrix.row == 'windows'
         shell: pwsh

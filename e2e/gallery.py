@@ -88,8 +88,18 @@ def _viewport(ui):
         return None, None
 
 
+DOCK_TAGS = frozenset({
+    "nav.vault",
+    "nav.generator",
+    "vault.create",
+    "nav.twoFactor",
+    "nav.settings",
+})
+
+
 def _dock_ids(ui, nodes, dock_top):
     ids = set()
+    by_id = {node["id"]: node for node in nodes if node.get("id") is not None}
     language = getattr(ui, "language", "en")
     dock_labels = {
         labels(language).get(key) for key in DOCK_KEYS
@@ -100,18 +110,53 @@ def _dock_ids(ui, nodes, dock_top):
         return bool(bounds and bounds[1] > 200 and dock_top
                     and abs(bounds[1] - dock_top) <= 96)
 
+    children_by_parent = {}
+    for node in nodes:
+        pid = node.get("parent_id")
+        if pid is not None:
+            children_by_parent.setdefault(pid, []).append(node)
+
+    def mark_with_family(node):
+        cur = node
+        seen = set()
+        while cur and cur.get("id") is not None and cur["id"] not in seen:
+            seen.add(cur["id"])
+            bounds = _bounds(cur)
+            if bounds and not in_dock(bounds):
+                break
+            ids.add(cur["id"])
+            cur = by_id.get(cur.get("parent_id"))
+        stack = [node]
+        while stack:
+            item = stack.pop()
+            item_id = item.get("id")
+            if item_id is None:
+                continue
+            for child in children_by_parent.get(item_id, ()):
+                cid = child.get("id")
+                if cid is None or cid in ids:
+                    continue
+                cbounds = _bounds(child)
+                if cbounds and not in_dock(cbounds):
+                    continue
+                ids.add(cid)
+                stack.append(child)
+
     for node in nodes:
         bounds = _bounds(node)
         if not in_dock(bounds):
             continue
+        rid = (node.get("resource_id") or "").split(":id/")[-1]
+        aid = node.get("accessibility_id") or ""
         values = (node.get("name"), node.get("label"), node.get("text"), node.get("value"))
-        if any(value == label for value in values for label in dock_labels):
-            if node.get("id") is not None:
-                ids.add(node["id"])
+        if rid in DOCK_TAGS or aid in DOCK_TAGS or any(
+            value == label for value in values for label in dock_labels
+        ):
+            mark_with_family(node)
     for key in DOCK_KEYS:
         node = resolve(nodes, key, language, "button", unique=False)
         if node and node.get("id") is not None and in_dock(_bounds(node)):
-            ids.add(node["id"])
+            mark_with_family(node)
     return ids
 
 
@@ -582,7 +627,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.fill("ui_master_password", "x")
         ui.wait("ui_continue", "button", enabled=False)
         ui.fill("ui_master_password", master)
-        ui.click("ui_continue")
+        if not resolve(ui.nodes(), "ui_confirm_master_password", ui.language):
+            ui.click("ui_continue")
         if not ui.optional("ui_confirm_master_password"):
             pending = resolve(ui.nodes(), "ui_continue", ui.language, "button")
             if pending and pending.get("enabled") is True:

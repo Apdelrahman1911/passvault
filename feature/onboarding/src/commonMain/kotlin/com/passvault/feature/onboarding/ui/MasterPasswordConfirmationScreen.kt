@@ -280,11 +280,6 @@ private fun ConfirmationPasswordInput(
             }
         },
         isError = state.confirmPassword.isNotEmpty() && !state.passwordsMatch,
-        supportingText = {
-            if (state.confirmPassword.isNotEmpty() && !state.passwordsMatch) {
-                Text(stringResource(Res.string.ui_passwords_do_not_match))
-            }
-        },
     )
 }
 

@@ -136,10 +136,15 @@ class GalleryAuditTests(unittest.TestCase):
             "id": "dock-2fa", "role": "button", "name": labels("en")["ui_two_factor_codes"],
             "bounds": {"x": 130, "y": 740, "width": 50, "height": 40},
         }
+        dock_fab = {
+            "id": "dock-fab", "role": "button", "resource_id": "com.passvault:id/vault.create",
+            "bounds": {"x": 180, "y": 740, "width": 48, "height": 48},
+        }
         nodes = [
             dock,
             dock_settings,
             dock_two_factor,
+            dock_fab,
             {"id": "zero", "role": "button", "name": "Zero", "enabled": True,
              "bounds": {"x": 10, "y": 100, "width": 0, "height": 40}},
             {"id": "wide", "role": "textbox", "name": "Wide", "enabled": True,
@@ -155,7 +160,7 @@ class GalleryAuditTests(unittest.TestCase):
         self.assertIn("dock_occluded", kinds)
         self.assertEqual(result["width"], 400)
         self.assertEqual(result["height"], 800)
-        self.assertEqual(result["node_count"], 6)
+        self.assertEqual(result["node_count"], 7)
         self.assertFalse(any(
             issue.get("kind") == "dock_occluded" and issue.get("role") == "button"
             and issue.get("bounds", {}).get("y") == 740

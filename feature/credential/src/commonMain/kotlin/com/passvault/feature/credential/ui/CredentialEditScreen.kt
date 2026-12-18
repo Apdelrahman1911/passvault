@@ -141,9 +141,9 @@ private fun CredentialEditContent(
                 verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
             ) {
                 CredentialEditHeader(state)
+                CredentialEditError(state, onEvent)
                 typeSelector()
                 CredentialFormPanel(state, onEvent)
-                CredentialEditError(state, onEvent)
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
@@ -315,10 +315,7 @@ private fun CredentialPasswordEditor(
         supportingText = stringResource(
             Res.string.ui_keep_this_value_private_it_stays_encrypted_in_the_vaul,
         ),
-        imeAction = ImeAction.Done,
-        keyboardActions = KeyboardActions(
-            onDone = { onEvent(CredentialViewModel.CredentialEvent.OnSaveClick) },
-        ),
+        imeAction = ImeAction.Next,
     )
     if (state.password.isNotEmpty()) {
         PasswordStrengthBar(state.passwordStrength)

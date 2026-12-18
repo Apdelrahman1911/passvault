@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
@@ -285,9 +286,8 @@ class SettingsViewModel(
     }
 
     private fun persistPreferences(transform: (SettingsState) -> SettingsState) {
-        val updated = transform(_state.value).copy(errorMessage = null)
+        val updated = _state.updateAndGet { transform(it).copy(errorMessage = null) }
         val revision = ++settingsRevision
-        _state.value = updated
 
         preferencesSaveJob?.cancel()
         preferencesSaveJob = viewModelScope.launch {
@@ -409,7 +409,13 @@ class SettingsViewModel(
                 )
                 BiometricOperationResult.Cancelled -> current.copy(isBiometricLoading = false)
                 is BiometricOperationResult.Failure -> current.copy(
-                    isBiometricEnabled = !enabled,
+                    isBiometricEnabled = when (result.reason) {
+                        BiometricFailureReason.NOT_ENABLED,
+                        BiometricFailureReason.INVALIDATED,
+                        BiometricFailureReason.NOT_ENROLLED,
+                        BiometricFailureReason.NOT_AVAILABLE, -> false
+                        else -> !enabled
+                    },
                     isBiometricLoading = false,
                     biometricAvailability = when (result.reason) {
                         BiometricFailureReason.NOT_ENROLLED -> BiometricAvailability.NOT_ENROLLED

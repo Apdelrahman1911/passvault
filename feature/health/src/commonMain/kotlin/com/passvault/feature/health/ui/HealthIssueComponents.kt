@@ -3,6 +3,7 @@ package com.passvault.feature.health.ui
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
+import com.passvault.core.domain.model.CredentialId
 import com.passvault.feature.health.presentation.HealthViewModel.DuplicateGroup
 import com.passvault.feature.health.presentation.HealthViewModel.OldPasswordItem
 import com.passvault.feature.health.presentation.HealthViewModel.WeakPasswordItem
@@ -156,6 +158,7 @@ internal fun DuplicateGroupCard(group: DuplicateGroup, onViewClick: () -> Unit) 
 @Composable
 internal fun OldPasswordCard(item: OldPasswordItem, onUpdateClick: () -> Unit) {
     Card(
+        onClick = onUpdateClick,
         modifier = Modifier.testTag("health.issueRow.${item.credentialId.value}"),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -191,6 +194,8 @@ internal fun OldPasswordCard(item: OldPasswordItem, onUpdateClick: () -> Unit) {
                         item.ageDays,
                         item.ageDays,
                     ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TextButton(onClick = onUpdateClick) { Text(stringResource(Res.string.ui_review)) }
@@ -202,6 +207,7 @@ internal fun OldPasswordCard(item: OldPasswordItem, onUpdateClick: () -> Unit) {
 internal fun DuplicateGroupDialog(
     group: DuplicateGroup,
     onDismiss: () -> Unit,
+    onSelectCredential: (CredentialId) -> Unit,
     onReviewFirst: () -> Unit,
 ) {
     AlertDialog(
@@ -218,6 +224,7 @@ internal fun DuplicateGroupDialog(
                 LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                     items(group.credentials, key = { it.credentialId.value }) { credential ->
                         ListItem(
+                            modifier = Modifier.clickable { onSelectCredential(credential.credentialId) },
                             headlineContent = {
                                 Text(
                                     credential.title,

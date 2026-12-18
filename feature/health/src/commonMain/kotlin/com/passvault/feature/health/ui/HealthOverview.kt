@@ -2,6 +2,7 @@ package com.passvault.feature.health.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +45,7 @@ import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.Breakpoints
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.feature.health.presentation.HealthViewModel
+import com.passvault.feature.health.presentation.HealthViewModel.HealthTab
 import com.passvault.feature.health.presentation.HealthViewModel.ScoreRating
 import org.jetbrains.compose.resources.stringResource
 
@@ -58,7 +60,7 @@ internal fun OverviewContent(
     ) {
         HealthScoreCard(state)
         HealthStats(state)
-        LocalChecksCard(state)
+        LocalChecksCard(state, onEvent)
         if (state.hasIssues) {
             AdaptiveButton(
                 onClick = { onEvent(HealthViewModel.HealthEvent.OnReviewIssues) },
@@ -80,7 +82,10 @@ internal fun OverviewContent(
 }
 
 @Composable
-private fun LocalChecksCard(state: HealthViewModel.HealthState) {
+private fun LocalChecksCard(
+    state: HealthViewModel.HealthState,
+    onEvent: (HealthViewModel.HealthEvent) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(ComponentSpacing.cardPadding),
@@ -92,22 +97,25 @@ private fun LocalChecksCard(state: HealthViewModel.HealthState) {
                 modifier = Modifier.semantics { heading() },
             )
             IssueRow(
-                stringResource(Res.string.ui_weak_passwords),
-                state.weakPasswords.size,
-                Icons.Default.Warning,
-                MaterialTheme.colorScheme.error,
+                title = stringResource(Res.string.ui_weak_passwords),
+                count = state.weakPasswords.size,
+                icon = Icons.Default.Warning,
+                color = MaterialTheme.colorScheme.error,
+                onClick = { onEvent(HealthViewModel.HealthEvent.OnTabChanged(HealthTab.WEAK_PASSWORDS)) },
             )
             IssueRow(
-                stringResource(Res.string.ui_duplicate_password_groups),
-                state.duplicatePasswords.size,
-                Icons.Default.ContentCopy,
-                MaterialTheme.colorScheme.tertiary,
+                title = stringResource(Res.string.ui_duplicate_password_groups),
+                count = state.duplicatePasswords.size,
+                icon = Icons.Default.ContentCopy,
+                color = MaterialTheme.colorScheme.tertiary,
+                onClick = { onEvent(HealthViewModel.HealthEvent.OnTabChanged(HealthTab.DUPLICATES)) },
             )
             IssueRow(
-                stringResource(Res.string.ui_passwords_at_least_365_days_old),
-                state.oldPasswords.size,
-                Icons.Default.Schedule,
-                MaterialTheme.colorScheme.secondary,
+                title = stringResource(Res.string.ui_passwords_at_least_365_days_old),
+                count = state.oldPasswords.size,
+                icon = Icons.Default.Schedule,
+                color = MaterialTheme.colorScheme.secondary,
+                onClick = { onEvent(HealthViewModel.HealthEvent.OnTabChanged(HealthTab.OLD_PASSWORDS)) },
             )
         }
     }
@@ -152,7 +160,7 @@ private fun HealthScoreCard(state: HealthViewModel.HealthState) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -313,9 +321,20 @@ private fun StatCard(
 }
 
 @Composable
-private fun IssueRow(title: String, count: Int, icon: ImageVector, color: Color) {
+private fun IssueRow(
+    title: String,
+    count: Int,
+    icon: ImageVector,
+    color: Color,
+    onClick: () -> Unit,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = ComponentSpacing.touchTargetMin),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .heightIn(min = ComponentSpacing.touchTargetMin)
+            .padding(horizontal = ComponentSpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(ComponentSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {

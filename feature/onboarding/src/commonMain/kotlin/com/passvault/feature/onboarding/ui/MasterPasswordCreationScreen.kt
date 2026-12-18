@@ -275,8 +275,13 @@ private fun MasterPasswordInput(
         ),
         keyboardActions = KeyboardActions(onDone = { onSubmit() }),
         singleLine = true,
+        enabled = !state.isLoading,
         trailingIcon = {
-            TextButton(modifier = Modifier.testTag("onboard.reveal"), onClick = onToggleVisibility) {
+            TextButton(
+                modifier = Modifier.testTag("onboard.reveal"),
+                onClick = onToggleVisibility,
+                enabled = !state.isLoading,
+            ) {
                 Text(
                     if (passwordVisible) {
                         stringResource(Res.string.action_hide)
@@ -289,11 +294,15 @@ private fun MasterPasswordInput(
         isError = state.masterPassword.isNotEmpty() &&
             !MasterPasswordPolicy.accepts(state.masterPassword),
         supportingText = {
-            if (
+            when {
                 state.masterPassword.isNotEmpty() &&
-                state.masterPassword.codePointLength() < MasterPasswordPolicy.MIN_LENGTH
-            ) {
-                Text(stringResource(Res.string.ui_use_at_least_12_characters))
+                    state.masterPassword.codePointLength() < MasterPasswordPolicy.MIN_LENGTH -> {
+                    Text(stringResource(Res.string.ui_use_at_least_12_characters))
+                }
+                state.masterPassword.isNotEmpty() &&
+                    !MasterPasswordPolicy.accepts(state.masterPassword) -> {
+                    Text(stringResource(Res.string.error_master_password_predictable))
+                }
             }
         },
     )

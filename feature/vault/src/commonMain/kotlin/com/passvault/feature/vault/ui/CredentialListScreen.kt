@@ -242,7 +242,8 @@ private fun CompactCredentialList(
                     hasCredentials = state.hasCredentials,
                     onAddClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
                     onClearFilters = { clearCredentialFilters(onEvent) },
-                    modifier = Modifier.fillParentMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
                 )
             }
             else -> items(items = state.filteredCredentials, key = { it.id.value }) { credential ->
@@ -648,35 +649,41 @@ private fun EmptyState(
     onAddClick: () -> Unit,
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
+    val containerModifier = modifier
+        .testTag(if (hasCredentials) "vault.noResults" else "vault.empty")
+        .then(if (compact) Modifier else Modifier.verticalScroll(rememberScrollState()))
+        .padding(
+            start = ComponentSpacing.screenHorizontal,
+            end = ComponentSpacing.screenHorizontal,
+            top = if (compact) Spacing.xs else Spacing.lg,
+            bottom = if (compact) Spacing.md else dockAwareBottomPadding(Spacing.lg),
+        )
     Box(
-        modifier = modifier
-            .testTag(if (hasCredentials) "vault.noResults" else "vault.empty")
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = ComponentSpacing.screenHorizontal,
-                end = ComponentSpacing.screenHorizontal,
-                top = Spacing.lg,
-                bottom = dockAwareBottomPadding(Spacing.lg),
-            ),
+        modifier = containerModifier,
         contentAlignment = Alignment.TopCenter,
     ) {
         EditorialPanel(
             modifier = Modifier.widthIn(max = 520.dp),
-            contentPadding = PaddingValues(Spacing.xl),
+            contentPadding = if (compact) {
+                PaddingValues(horizontal = Spacing.md, vertical = Spacing.smMd)
+            } else {
+                PaddingValues(Spacing.xl)
+            },
         ) {
-            EmptyStateIcon()
-            EmptyStateCopy(hasCredentials)
+            EmptyStateIcon(compact = compact)
+            EmptyStateCopy(hasCredentials, compact = compact)
             EmptyStateAction(hasCredentials, onAddClick, onClearFilters)
         }
     }
 }
 
 @Composable
-private fun EmptyStateIcon() {
+private fun EmptyStateIcon(compact: Boolean = false) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.size(72.dp),
+            modifier = Modifier.size(if (compact) 40.dp else 72.dp),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -685,7 +692,7 @@ private fun EmptyStateIcon() {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(if (compact) 20.dp else 32.dp),
                 )
             }
         }
@@ -693,14 +700,14 @@ private fun EmptyStateIcon() {
 }
 
 @Composable
-private fun EmptyStateCopy(hasCredentials: Boolean) {
+private fun EmptyStateCopy(hasCredentials: Boolean, compact: Boolean = false) {
     Text(
         text = if (hasCredentials) {
             stringResource(Res.string.ui_no_matching_credentials)
         } else {
             stringResource(Res.string.empty_state_vault_title)
         },
-        style = MaterialTheme.typography.headlineSmall,
+        style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
         color = MaterialTheme.colorScheme.onBackground,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
@@ -711,7 +718,7 @@ private fun EmptyStateCopy(hasCredentials: Boolean) {
         } else {
             stringResource(Res.string.ui_add_your_first_credential_to_get_started)
         },
-        style = MaterialTheme.typography.bodyLarge,
+        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),

@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,7 +22,7 @@ import androidx.compose.material.icons.filled.MoveDown
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -98,6 +100,8 @@ fun interface PlatformExpansionProvider {
 interface CatalogSession {
     suspend fun access(operation: suspend (com.passvault.core.database.multivault.VaultCatalogRepository) -> Unit)
     suspend fun transition(operation: suspend (com.passvault.core.database.multivault.VaultCatalogRepository) -> Unit)
+    suspend fun delete(id: String, password: com.passvault.core.domain.model.SensitiveText) =
+        transition { it.deleteWithWipe(id, password) }
 }
 
 internal val LocalExpansionSession = compositionLocalOf<com.passvault.core.domain.model.SessionId?> { null }
@@ -142,57 +146,74 @@ internal fun ExpansionEntry(context: RouteAdapterContext, route: SettingsRoute.E
     var panel by remember(route, LocalExpansionSession.current) { mutableStateOf<ExpansionPanel?>(null) }
     fun opener(destination: ExpansionPanel): (() -> Unit)? =
         if (destination in bindings.panels) ({ panel = destination }) else null
-    RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
+    RegisterBackDisposition(
+        coordinator = context.backCoordinator,
+        token = token,
+        disposition = if (panel != null) BackDisposition.HandleInPlace else BackDisposition.PopNow,
+        blocksForwardNavigation = panel != null,
+        handleInPlace = { panel = null },
+    )
     ExpansionPageScaffold(route.page, onBack = { context.backCoordinator.requestBack() }) {
-        when (route.page) {
-            ExpansionPage.Migration -> MigrationControls(bindings.migration)
-            ExpansionPage.Sync -> {
-                val openSharing = opener(ExpansionPanel.EncryptedSharing)
-                SyncAndDevicesScreen(
-                    bindings.devices,
-                    bindings.deviceActions,
-                    onOpenEncryptedSharing = openSharing,
-                    providerControls = bindings.syncControls,
-                    shareControls = {
-                        if (openSharing == null && bindings.createEncryptedShare != null) {
-                            ItemAction(Res.string.exp_envelope) { bindings.createEncryptedShare.invoke() }
-                        }
+        ExpansionPageContent(context, route, token, bindings, ::opener)
+    }
+    panel?.let { selected -> bindings.panels[selected]?.invoke { panel = null } }
+}
+
+@Composable
+private fun ExpansionPageContent(
+    context: RouteAdapterContext,
+    route: SettingsRoute.Expansion,
+    token: com.passvault.core.navigation.NavigationToken,
+    bindings: ExpansionBindings,
+    opener: (ExpansionPanel) -> (() -> Unit)?,
+) {
+    when (route.page) {
+        ExpansionPage.Migration -> MigrationControls(bindings.migration)
+        ExpansionPage.Sync -> {
+            val openSharing = opener(ExpansionPanel.EncryptedSharing)
+            SyncAndDevicesScreen(
+                bindings.devices,
+                bindings.deviceActions,
+                onOpenEncryptedSharing = openSharing,
+                providerControls = bindings.syncControls,
+                shareControls = {
+                    if (openSharing == null && bindings.createEncryptedShare != null) {
+                        ItemAction(Res.string.exp_envelope) { bindings.createEncryptedShare.invoke() }
+                    }
+                },
+            )
+        }
+        ExpansionPage.AdvancedSecurity -> {
+            val items = koinInject<com.passvault.shared.di.VaultItemAccess>()
+            EditorialNavigationGroup(title = stringResource(Res.string.security_hygiene)) {
+                TrashControls(items) {
+                    context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                }
+                EditorialRowDivider()
+                EditorialNavigationRow(
+                    icon = Icons.Default.HealthAndSafety,
+                    title = stringResource(Res.string.ui_open_password_health),
+                    onClick = {
+                        context.openInTab(
+                            destination = com.passvault.core.navigation.TopLevelDestination.GENERATOR,
+                            route = com.passvault.core.navigation.HealthRoute.Health,
+                            resetStack = false,
+                            token = token,
+                        )
                     },
                 )
             }
-            ExpansionPage.AdvancedSecurity -> {
-                val items = koinInject<com.passvault.shared.di.VaultItemAccess>()
-                EditorialNavigationGroup(title = stringResource(Res.string.security_hygiene)) {
-                    TrashControls(items) {
-                        context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
-                    }
-                    EditorialRowDivider()
-                    EditorialNavigationRow(
-                        icon = Icons.Default.HealthAndSafety,
-                        title = stringResource(Res.string.ui_open_password_health),
-                        onClick = {
-                            context.openInTab(
-                                destination = com.passvault.core.navigation.TopLevelDestination.GENERATOR,
-                                route = com.passvault.core.navigation.HealthRoute.Health,
-                                resetStack = false,
-                                token = token,
-                            )
-                        },
-                    )
-                }
-                val showSchedule = ExpansionPanel.ScheduledBackups !in bindings.panels
-                if (showSchedule && bindings.configureScheduledBackup != null) {
-                    ItemAction(Res.string.item_schedule) { bindings.configureScheduledBackup.invoke() }
-                }
-                SharedAdvancedSecurity(bindings, ::opener)
+            val showSchedule = ExpansionPanel.ScheduledBackups !in bindings.panels
+            if (showSchedule && bindings.configureScheduledBackup != null) {
+                ItemAction(Res.string.item_schedule) { bindings.configureScheduledBackup.invoke() }
             }
-            ExpansionPage.DeveloperTools -> DeveloperToolsScreen(
-                bindings.developer, bindings.developerActions,
-                onOpenDevVaultProfiles = opener(ExpansionPanel.DeveloperVaultProfiles),
-            )
+            SharedAdvancedSecurity(bindings, opener)
         }
+        ExpansionPage.DeveloperTools -> DeveloperToolsScreen(
+            bindings.developer, bindings.developerActions,
+            onOpenDevVaultProfiles = opener(ExpansionPanel.DeveloperVaultProfiles),
+        )
     }
-    panel?.let { selected -> bindings.panels[selected]?.invoke { panel = null } }
 }
 
 /** Same chrome as other Settings pages: a mirrored back icon button, an editorial title and a readable column. */
@@ -205,9 +226,10 @@ private fun ExpansionPageScaffold(
     // Scroll the full window but keep the readable content column at the same width as other Settings pages.
     Box(
         Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState()),
     ) {
         Column(
@@ -218,7 +240,7 @@ private fun ExpansionPageScaffold(
                 .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = dockAwareBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            IconButton(modifier = Modifier.testTag("nav.back"), onClick = onBack) {
+            AdaptiveIconButton(modifier = Modifier.testTag("nav.back"), onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.ui_go_back))
             }
             EditorialPageHeader(

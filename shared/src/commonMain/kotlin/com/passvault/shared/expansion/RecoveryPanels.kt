@@ -1,7 +1,10 @@
 package com.passvault.shared.expansion
 
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +33,7 @@ internal fun RecoveryPanel(controller: RecoveryKitController, services: LiveExpa
         }
     }
     LoadPanel(task) { fingerprint = controller.fingerprint() }
-    ExpansionDialog(Res.string.settings_recovery_kit, dismiss, task) {
+    ExpansionDialog(Res.string.settings_recovery_kit, dismiss, task, dismissible = code == null && !task.busy) {
         Text(stringResource(if (fingerprint == null) Res.string.exp_inactive else Res.string.exp_active))
         fingerprint?.let { Text(stringResource(Res.string.exp_fingerprint, it)) }
         val visible = code
@@ -65,9 +68,18 @@ private fun RecoveryCode(
     acknowledge: () -> Unit,
 ) {
     Text(stringResource(Res.string.live_recovery_warning))
-    Text(code.toStringUnsafe())
+    Text(
+        text = code.toStringUnsafe(),
+        style = MaterialTheme.typography.bodyMedium.copy(
+            fontFamily = FontFamily.Monospace,
+            textDirection = TextDirection.Ltr,
+        ),
+    )
     PanelButton(Res.string.action_copy, !task.busy) {
-        task.run { services.copySensitive(code.toStringUnsafe()) }
+        task.run {
+            services.copySensitive(code.toStringUnsafe())
+            task.notify(Res.string.action_copy_success)
+        }
     }
     PanelButton(Res.string.live_recovery_ack, !task.busy, acknowledge)
 }

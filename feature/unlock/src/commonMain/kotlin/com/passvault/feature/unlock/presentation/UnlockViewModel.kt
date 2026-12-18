@@ -63,7 +63,13 @@ class UnlockViewModel(
                     is VaultSessionState.Unlocked -> {
                         lockoutResetJob?.cancel()
                         _state.update {
-                            it.copy(password = "", isLoading = false, isBiometricLoading = false, failedAttempts = 0)
+                            it.copy(
+                                password = "",
+                                isLoading = false,
+                                isBiometricLoading = false,
+                                failedAttempts = 0,
+                                errorMessage = null,
+                            )
                         }
                         val sessionId = sessionState.sessionId.value
                         if (lastNavigatedSession != sessionId) {
@@ -112,7 +118,7 @@ class UnlockViewModel(
     fun onEvent(event: UnlockEvent) {
         when (event) {
             is UnlockEvent.OnPasswordChanged -> {
-                if (_state.value.isLoading || unlockMutex.isLocked) return
+                if (_state.value.isLoading || unlockMutex.isLocked || _state.value.isLockedOut) return
                 val password = event.password.takeCodePoints(MasterPasswordPolicy.MAX_LENGTH + 1)
                 _state.update {
                     it.copy(
@@ -125,7 +131,9 @@ class UnlockViewModel(
             UnlockEvent.OnBiometricUnlockClick -> unlockWithBiometrics()
             UnlockEvent.OnUnlockScreenReady -> loadBiometricStatus()
             UnlockEvent.OnDismissError -> {
-                _state.update { it.copy(errorMessage = null) }
+                if (!_state.value.isLockedOut) {
+                    _state.update { it.copy(errorMessage = null) }
+                }
             }
             UnlockEvent.OnForgotPasswordClick -> {
                 _state.update { it.copy(showRecoveryInfo = true) }
@@ -307,7 +315,12 @@ class UnlockViewModel(
         unlockJob = null
         biometricStatusJob?.cancel()
         biometricStatusJob = null
-        _state.update { UnlockState(failedAttempts = it.failedAttempts) }
+        _state.update {
+            UnlockState(
+                failedAttempts = it.failedAttempts,
+                errorMessage = if (it.isLockedOut) uiText(Res.string.error_unlock_cooldown) else null,
+            )
+        }
         loadBiometricStatus()
     }
 
