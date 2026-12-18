@@ -110,7 +110,13 @@ def _dock_ids(ui, nodes, dock_top):
         return bool(bounds and bounds[1] > 200 and dock_top
                     and abs(bounds[1] - dock_top) <= 96)
 
-    def mark_with_ancestors(node):
+    children_by_parent = {}
+    for node in nodes:
+        pid = node.get("parent_id")
+        if pid is not None:
+            children_by_parent.setdefault(pid, []).append(node)
+
+    def mark_with_family(node):
         cur = node
         seen = set()
         while cur and cur.get("id") is not None and cur["id"] not in seen:
@@ -120,6 +126,21 @@ def _dock_ids(ui, nodes, dock_top):
                 break
             ids.add(cur["id"])
             cur = by_id.get(cur.get("parent_id"))
+        stack = [node]
+        while stack:
+            item = stack.pop()
+            item_id = item.get("id")
+            if item_id is None:
+                continue
+            for child in children_by_parent.get(item_id, ()):
+                cid = child.get("id")
+                if cid is None or cid in ids:
+                    continue
+                cbounds = _bounds(child)
+                if cbounds and not in_dock(cbounds):
+                    continue
+                ids.add(cid)
+                stack.append(child)
 
     for node in nodes:
         bounds = _bounds(node)
@@ -131,11 +152,11 @@ def _dock_ids(ui, nodes, dock_top):
         if rid in DOCK_TAGS or aid in DOCK_TAGS or any(
             value == label for value in values for label in dock_labels
         ):
-            mark_with_ancestors(node)
+            mark_with_family(node)
     for key in DOCK_KEYS:
         node = resolve(nodes, key, language, "button", unique=False)
         if node and node.get("id") is not None and in_dock(_bounds(node)):
-            mark_with_ancestors(node)
+            mark_with_family(node)
     return ids
 
 

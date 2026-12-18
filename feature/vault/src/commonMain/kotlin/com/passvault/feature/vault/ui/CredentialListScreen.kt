@@ -667,13 +667,13 @@ private fun EmptyState(
         EditorialPanel(
             modifier = Modifier.widthIn(max = 520.dp),
             contentPadding = if (compact) {
-                PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
+                PaddingValues(horizontal = Spacing.md, vertical = Spacing.smMd)
             } else {
                 PaddingValues(Spacing.xl)
             },
         ) {
             EmptyStateIcon(compact = compact)
-            EmptyStateCopy(hasCredentials)
+            EmptyStateCopy(hasCredentials, compact = compact)
             EmptyStateAction(hasCredentials, onAddClick, onClearFilters)
         }
     }
@@ -683,7 +683,7 @@ private fun EmptyState(
 private fun EmptyStateIcon(compact: Boolean = false) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.size(if (compact) 56.dp else 72.dp),
+            modifier = Modifier.size(if (compact) 40.dp else 72.dp),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -692,7 +692,7 @@ private fun EmptyStateIcon(compact: Boolean = false) {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    modifier = Modifier.size(if (compact) 26.dp else 32.dp),
+                    modifier = Modifier.size(if (compact) 20.dp else 32.dp),
                 )
             }
         }
@@ -700,14 +700,14 @@ private fun EmptyStateIcon(compact: Boolean = false) {
 }
 
 @Composable
-private fun EmptyStateCopy(hasCredentials: Boolean) {
+private fun EmptyStateCopy(hasCredentials: Boolean, compact: Boolean = false) {
     Text(
         text = if (hasCredentials) {
             stringResource(Res.string.ui_no_matching_credentials)
         } else {
             stringResource(Res.string.empty_state_vault_title)
         },
-        style = MaterialTheme.typography.headlineSmall,
+        style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
         color = MaterialTheme.colorScheme.onBackground,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
@@ -718,7 +718,7 @@ private fun EmptyStateCopy(hasCredentials: Boolean) {
         } else {
             stringResource(Res.string.ui_add_your_first_credential_to_get_started)
         },
-        style = MaterialTheme.typography.bodyLarge,
+        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),

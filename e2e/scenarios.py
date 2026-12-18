@@ -404,6 +404,11 @@ class UI:
                         return
                     if attempt < 2:
                         continue
+                if error.code in {"element_not_found", "stale_snapshot", "element_not_actionable"}:
+                    if key == "ui_continue" and resolve(self.nodes(), "ui_confirm_master_password", self.language, unique=False):
+                        return
+                    if key == "ui_get_started" and resolve(self.nodes(), "ui_master_password", self.language, "textbox", unique=False):
+                        return
                 if error.code == "element_not_found" and attempt < 2:
                     # The node was replaced between the snapshot and the tap (for example while a
                     # save navigates back); the next attempt resolves it from a fresh snapshot.
@@ -702,6 +707,11 @@ def create_login(ui, title, username, password):
     ui.fill("ui_username", username)
     ui.fill("ui_password_optional", password)
     ui.click("action_save")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        time.sleep(0.4)
+        pending_save = resolve(ui.nodes(), "action_save", ui.language, "button", unique=False)
+        if pending_save and pending_save.get("enabled") is True:
+            ui.click("action_save")
     ui.wait("ui_edit_credential", "button")
     ui.wait(username, literal=True, unique=False)
 
