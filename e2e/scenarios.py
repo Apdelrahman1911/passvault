@@ -409,6 +409,8 @@ class UI:
                         return
                     if key == "ui_get_started" and resolve(self.nodes(), "ui_master_password", self.language, "textbox", unique=False):
                         return
+                    if key == "action_save" and not resolve(self.nodes(), "action_save", self.language, "button", unique=False):
+                        return
                 if error.code == "element_not_found" and attempt < 2:
                     # The node was replaced between the snapshot and the tap (for example while a
                     # save navigates back); the next attempt resolves it from a fresh snapshot.
@@ -707,11 +709,6 @@ def create_login(ui, title, username, password):
     ui.fill("ui_username", username)
     ui.fill("ui_password_optional", password)
     ui.click("action_save")
-    if os.environ["PV_ROW"] in ("android", "ios"):
-        time.sleep(0.4)
-        pending_save = resolve(ui.nodes(), "action_save", ui.language, "button", unique=False)
-        if pending_save and pending_save.get("enabled") is True:
-            ui.click("action_save")
     ui.wait("ui_edit_credential", "button")
     ui.wait(username, literal=True, unique=False)
 
@@ -1135,10 +1132,14 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.fill("ui_totp_setup_key_or_uri", "JBSWY3DPEHPK3PXP")
     ui.click("action_save")
     if os.environ["PV_ROW"] in ("android", "ios"):
-        time.sleep(0.5)
-        pending_save = resolve(ui.nodes(), "action_save", ui.language, "button", unique=False)
-        if pending_save and pending_save.get("enabled") is True:
-            ui.click("action_save")
+        time.sleep(1.5)
+        nodes = ui.nodes()
+        pending_save = resolve(nodes, "action_save", ui.language, "button", unique=False)
+        if pending_save and pending_save.get("enabled") is True and not resolve(nodes, "ui_totp_code", ui.language, unique=False):
+            try:
+                ui.click("action_save")
+            except TimeoutError:
+                pass
     ui.wait_absent("action_save", literal=False)
     ui.wait("ui_edit_credential", "button")
     ui.wait("ui_totp_code", unique=False)
