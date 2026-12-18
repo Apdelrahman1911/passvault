@@ -2,6 +2,7 @@ package com.passvault.feature.vault.ui
 
 import com.passvault.core.designsystem.theme.onEditorialSurface
 import com.passvault.core.designsystem.theme.editorialSurface
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +73,8 @@ fun VaultScreen(
 ) {
     if (state.quickAccessOpen) VaultPalette(state, onEvent)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val compact = maxWidth < Breakpoints.mediumMin
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val compact = maxWidth < Breakpoints.mediumMin * scale
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {

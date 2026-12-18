@@ -177,6 +177,14 @@ class VaultCatalogRepository(
         }
     }
 
+    suspend fun verifyPassword(id: String, password: SensitiveText) = mutex.withLock {
+        val catalog = load()
+        val entry = catalog.entries.single { it.id == id }
+        val identity = sessions.identify(slot(id), password)
+        check(entry.vaultIdentity == null || entry.vaultIdentity == identity.id.value)
+        check(entry.identityBinding == null || entry.identityBinding == identity.binding)
+    }
+
     suspend fun deleteWithWipe(id: String, password: SensitiveText) = mutex.withLock {
         val catalog = load()
         val removed = catalog.entries.single { it.id == id }

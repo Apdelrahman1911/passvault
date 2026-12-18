@@ -242,7 +242,8 @@ private fun CompactCredentialList(
                     hasCredentials = state.hasCredentials,
                     onAddClick = { onEvent(VaultViewModel.VaultEvent.OnAddCredentialClick) },
                     onClearFilters = { clearCredentialFilters(onEvent) },
-                    modifier = Modifier.fillParentMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
                 )
             }
             else -> items(items = state.filteredCredentials, key = { it.id.value }) { credential ->
@@ -648,24 +649,30 @@ private fun EmptyState(
     onAddClick: () -> Unit,
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
+    val containerModifier = modifier
+        .testTag(if (hasCredentials) "vault.noResults" else "vault.empty")
+        .then(if (compact) Modifier else Modifier.verticalScroll(rememberScrollState()))
+        .padding(
+            start = ComponentSpacing.screenHorizontal,
+            end = ComponentSpacing.screenHorizontal,
+            top = if (compact) Spacing.xs else Spacing.lg,
+            bottom = if (compact) Spacing.md else dockAwareBottomPadding(Spacing.lg),
+        )
     Box(
-        modifier = modifier
-            .testTag(if (hasCredentials) "vault.noResults" else "vault.empty")
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = ComponentSpacing.screenHorizontal,
-                end = ComponentSpacing.screenHorizontal,
-                top = Spacing.lg,
-                bottom = dockAwareBottomPadding(Spacing.lg),
-            ),
+        modifier = containerModifier,
         contentAlignment = Alignment.TopCenter,
     ) {
         EditorialPanel(
             modifier = Modifier.widthIn(max = 520.dp),
-            contentPadding = PaddingValues(Spacing.xl),
+            contentPadding = if (compact) {
+                PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
+            } else {
+                PaddingValues(Spacing.xl)
+            },
         ) {
-            EmptyStateIcon()
+            EmptyStateIcon(compact = compact)
             EmptyStateCopy(hasCredentials)
             EmptyStateAction(hasCredentials, onAddClick, onClearFilters)
         }
@@ -673,10 +680,10 @@ private fun EmptyState(
 }
 
 @Composable
-private fun EmptyStateIcon() {
+private fun EmptyStateIcon(compact: Boolean = false) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.size(72.dp),
+            modifier = Modifier.size(if (compact) 56.dp else 72.dp),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -685,7 +692,7 @@ private fun EmptyStateIcon() {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(if (compact) 26.dp else 32.dp),
                 )
             }
         }

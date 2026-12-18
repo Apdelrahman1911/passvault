@@ -267,6 +267,8 @@ private fun AutoLockCard(
         description = stringResource(Res.string.ui_auto_lock_description),
     ) {
         Text(description, style = MaterialTheme.typography.bodyMedium)
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+            androidx.compose.ui.unit.LayoutDirection.Rtl
         AdaptiveSlider(
             value = timeoutMinutes.toFloat(),
             onValueChange = {
@@ -282,6 +284,7 @@ private fun AutoLockCard(
                     current = timeoutMinutes,
                     min = AppSettings.MIN_AUTO_LOCK_TIMEOUT_MINUTES,
                     max = AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES,
+                    isRtl = isRtl,
                 ) { next ->
                     onEvent(SettingsViewModel.SettingsEvent.OnAutoLockTimeoutChanged(next))
                 }
@@ -323,6 +326,8 @@ private fun ClipboardCard(
         description = stringResource(Res.string.ui_clipboard_security_description),
     ) {
         Text(description, style = MaterialTheme.typography.bodyMedium)
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+            androidx.compose.ui.unit.LayoutDirection.Rtl
         AdaptiveSlider(
             value = clearSeconds.toFloat(),
             onValueChange = {
@@ -330,15 +335,13 @@ private fun ClipboardCard(
             },
             valueRange = AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS.toFloat()..
                 AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS.toFloat(),
-            steps = AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS -
-                AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS -
-                1,
             modifier = Modifier
                 .testTag("settings.clipboard")
                 .stepSliderKeys(
                     current = clearSeconds,
                     min = AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS,
                     max = AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS,
+                    isRtl = isRtl,
                 ) { next ->
                     onEvent(SettingsViewModel.SettingsEvent.OnClipboardClearChanged(next))
                 }
@@ -496,14 +499,18 @@ private fun Modifier.stepSliderKeys(
     current: Int,
     min: Int,
     max: Int,
+    isRtl: Boolean = false,
     onChange: (Int) -> Unit,
 ): Modifier = onPreviewKeyEvent { event ->
     if (event.type != KeyEventType.KeyDown) {
         false
     } else {
+        val horizontalSign = if (isRtl) -1 else 1
         val delta = when (event.key) {
-            Key.DirectionRight, Key.DirectionUp -> 1
-            Key.DirectionLeft, Key.DirectionDown -> -1
+            Key.DirectionRight -> horizontalSign
+            Key.DirectionLeft -> -horizontalSign
+            Key.DirectionUp -> 1
+            Key.DirectionDown -> -1
             else -> 0
         }
         val next = (current + delta).coerceIn(min, max)

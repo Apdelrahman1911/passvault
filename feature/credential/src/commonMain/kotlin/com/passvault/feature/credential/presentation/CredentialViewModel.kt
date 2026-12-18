@@ -114,7 +114,11 @@ class CredentialViewModel(
         ),
     )
 
-    fun loadCredential(credentialId: CredentialId, includeHistory: Boolean = true) {
+    fun loadCredential(
+        credentialId: CredentialId,
+        includeHistory: Boolean = true,
+        startTotpTicker: Boolean = true,
+    ) {
         cancelPendingOperations()
         clearStateSensitiveValues()
         editingRevision++
@@ -125,10 +129,14 @@ class CredentialViewModel(
         )
         loadFolders()
         loadTags()
-        loadJob = viewModelScope.launch { performCredentialLoad(credentialId, includeHistory) }
+        loadJob = viewModelScope.launch { performCredentialLoad(credentialId, includeHistory, startTotpTicker) }
     }
 
-    private suspend fun performCredentialLoad(credentialId: CredentialId, includeHistory: Boolean) {
+    private suspend fun performCredentialLoad(
+        credentialId: CredentialId,
+        includeHistory: Boolean,
+        startTotpTicker: Boolean,
+    ) {
         var credential: Credential? = null
         try {
             val result = credentialRepository.getById(credentialId)
@@ -149,7 +157,7 @@ class CredentialViewModel(
             }
             currentCoroutineContext().ensureActive()
             _state.value = loadedCredential.toEditableState(_state.value, includeHistory)
-            totpController.start()
+            if (startTotpTicker) totpController.start()
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -220,8 +228,10 @@ class CredentialViewModel(
     fun onEvent(event: CredentialEvent) = eventRouter.handle(event)
 
     private fun saveCredential() {
+        val initial = _state.value
+        val canAttemptSave = !initial.isBusy && (initial.isNewCredential || initial.isCredentialLoaded)
+        if (!canAttemptSave || !commitPendingTotpInput(initial)) return
         val beforeSave = _state.value
-        if (beforeSave.isBusy || (!beforeSave.isNewCredential && !beforeSave.isCredentialLoaded)) return
         val validation = evaluateCredentialValidation(beforeSave)
         if (!validation.isValid) {
             _state.update {
@@ -240,6 +250,13 @@ class CredentialViewModel(
                 if (_state.value.isSaving) performSave(beforeSave)
             }
         }
+    }
+
+    private fun commitPendingTotpInput(state: CredentialState): Boolean {
+        if (state.credentialType != CredentialType.Login || state.totpSetupInput.isBlank()) return true
+        totpController.parseManualEnrollment(state.totpSetupInput, startTicker = false)
+        val updated = _state.value
+        return updated.totpSetupError == null && !updated.showTotpReplaceConfirmation
     }
 
     private suspend fun performSave(beforeSave: CredentialState) {

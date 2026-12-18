@@ -140,6 +140,36 @@ internal class VaultSlotManager(
         }
     }
 
+    suspend fun deleteVault(
+        slot: ActiveVaultSlot,
+        session: SessionId,
+        id: String,
+        password: SensitiveText,
+    ) = transitions.withLock {
+        val previous = requireCurrent(slot, session)
+        if (id != slot.handle) {
+            withContext(Dispatchers.IO) {
+                catalog.verifyPassword(id, password)
+                catalog.deleteWithWipe(id, password)
+            }
+            requireCurrent(slot, session)
+            return@withLock
+        }
+        check(previous.matchesMasterPassword(password)) { "Invalid vault password" }
+        withContext(NonCancellable) {
+            previous.lockAndRun(LockReason.Manual) {
+                val retired = retire(slot)
+                if (retired.isFailure) failed.value = true
+                retired.getOrThrow()
+            }
+            val catalogResult = runCatching { withContext(Dispatchers.IO) { catalog.deleteWithWipe(id, password) } }
+            val reopenResult = runCatching { bindSelection() }
+            if (reopenResult.isFailure) failed.value = true
+            reopenResult.getOrThrow()
+            catalogResult.getOrThrow()
+        }
+    }
+
     suspend fun recordHealth(slot: ActiveVaultSlot, session: SessionId, score: Int, count: Int) = transitions.withLock {
         requireCurrent(slot, session)
         health[slot.handle] = HealthSnapshot(score, count)

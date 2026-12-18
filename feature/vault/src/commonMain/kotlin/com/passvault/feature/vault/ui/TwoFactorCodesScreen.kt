@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -128,16 +130,17 @@ private fun TwoFactorCodesContent(
     onEvent: (TwoFactorCodesViewModel.TwoFactorCodesEvent) -> Unit,
     paddingValues: PaddingValues,
 ) {
+    val layoutDirection = LocalLayoutDirection.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.testTag("totp.row")
                 .widthIn(max = ComponentSpacing.contentMaxWidth)
                 .fillMaxSize(),
             contentPadding = PaddingValues(
-                start = ComponentSpacing.screenHorizontal,
+                start = paddingValues.calculateStartPadding(layoutDirection) + ComponentSpacing.screenHorizontal,
                 top = paddingValues.calculateTopPadding(),
-                end = ComponentSpacing.screenHorizontal,
-                bottom = dockAwareBottomPadding(),
+                end = paddingValues.calculateEndPadding(layoutDirection) + ComponentSpacing.screenHorizontal,
+                bottom = paddingValues.calculateBottomPadding() + dockAwareBottomPadding(),
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {

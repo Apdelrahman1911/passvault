@@ -136,9 +136,15 @@ internal fun ExpiryField(date: String, change: (String) -> Unit) {
         if (formatted != date) change(formatted)
     }
     LaunchedEffect(date) {
-        val parsed = dateValue(date)
-        if (parsed != null && pickerState.selectedDateMillis != parsed) {
-            pickerState.selectedDateMillis = parsed
+        if (date.isEmpty()) {
+            if (pickerState.selectedDateMillis != null) {
+                pickerState.selectedDateMillis = null
+            }
+        } else {
+            val parsed = dateValue(date)
+            if (parsed != null && pickerState.selectedDateMillis != parsed) {
+                pickerState.selectedDateMillis = parsed
+            }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,27 +257,18 @@ internal fun ConfirmItemAction(
     action: suspend () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(false) }
+    val actionScope = rememberCoroutineScope()
     val triggerModifier = tag?.let { Modifier.testTag(it) } ?: Modifier
-    if (compact && icon != null) {
-        AdaptiveIconButton({ confirm = true }, triggerModifier) {
-            androidx.compose.material3.Icon(icon, stringResource(buttonLabel), tint = MaterialTheme.colorScheme.error)
-        }
-    } else if (icon != null) {
-        EditorialActionRow(icon, stringResource(buttonLabel), { confirm = true }, triggerModifier,
-            destructive = destructive)
-    } else if (destructive) {
-        OutlinedButton(
-            onClick = { confirm = true },
-            modifier = triggerModifier,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        ) { Text(stringResource(buttonLabel)) }
-    } else {
-        TextButton({ confirm = true }, triggerModifier) {
-            Text(stringResource(buttonLabel))
-        }
-    }
+    ConfirmItemTrigger(
+        buttonLabel = buttonLabel,
+        icon = icon,
+        destructive = destructive,
+        compact = compact,
+        enabled = !running,
+        modifier = triggerModifier,
+        onClick = { if (!running) confirm = true },
+    )
     if (confirm) {
         ConfirmItemDialog(
             title = title,
@@ -279,11 +276,62 @@ internal fun ConfirmItemAction(
             confirmLabel = confirmLabel,
             destructive = destructive,
             onDismiss = { confirm = false },
+            onIosConfirm = {
+                if (running) return@ConfirmItemDialog
+                confirm = false
+                running = true
+                actionScope.launch {
+                    try {
+                        action()
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        // Managed by the caller's state/refresh flow.
+                    } finally {
+                        running = false
+                    }
+                }
+            },
             action = {
                 action()
                 confirm = false
             },
         )
+    }
+}
+
+@Composable
+private fun ConfirmItemTrigger(
+    buttonLabel: StringResource,
+    icon: ImageVector?,
+    destructive: Boolean,
+    compact: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    when {
+        compact && icon != null -> AdaptiveIconButton(onClick, modifier) {
+            androidx.compose.material3.Icon(icon, stringResource(buttonLabel), tint = MaterialTheme.colorScheme.error)
+        }
+        icon != null -> EditorialActionRow(
+            icon,
+            stringResource(buttonLabel),
+            onClick,
+            modifier,
+            destructive = destructive,
+        )
+        destructive -> OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) { Text(stringResource(buttonLabel)) }
+        else -> TextButton(onClick, modifier, enabled = enabled) {
+            Text(stringResource(buttonLabel))
+        }
     }
 }
 
@@ -294,22 +342,12 @@ private fun ConfirmItemDialog(
     confirmLabel: StringResource,
     destructive: Boolean,
     onDismiss: () -> Unit,
+    onIosConfirm: () -> Unit,
     action: suspend () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val cancelLabel = stringResource(Res.string.action_cancel)
     AdaptiveAlertDialog(
-        onConfirm = {
-            scope.launch {
-                try {
-                    action()
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    onDismiss()
-                }
-            }
-        },
+        onConfirm = onIosConfirm,
         onDismiss = onDismiss,
         confirmText = stringResource(confirmLabel),
         dismissText = cancelLabel,

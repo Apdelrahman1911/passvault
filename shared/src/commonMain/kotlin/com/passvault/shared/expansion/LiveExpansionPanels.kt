@@ -86,10 +86,11 @@ internal fun ExpansionDialog(
     title: StringResource,
     dismiss: () -> Unit,
     task: PanelTask,
+    dismissible: Boolean = !task.busy,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = dismiss,
+        onDismissRequest = { if (dismissible) dismiss() },
         title = { Text(stringResource(title)) },
         text = {
             Column(
@@ -101,7 +102,7 @@ internal fun ExpansionDialog(
                 content()
             }
         },
-        confirmButton = { PanelButton(Res.string.action_close, onClick = dismiss) },
+        confirmButton = { PanelButton(Res.string.action_close, enabled = dismissible, onClick = dismiss) },
     )
 }
 

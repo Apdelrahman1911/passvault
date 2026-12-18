@@ -51,7 +51,7 @@ internal class DefaultExpansionProvider(
                     coroutineScope {
                         val bindings = base.copy(
                             panels = buildLiveExpansionPanels(panels),
-                            syncControls = { LiveSyncControls(sync) },
+                            syncControls = { LiveSyncControls(sync, panels.copySensitive) },
                         )
                         launch { monitorScheduledBackups(panels) }
                         val (devices, actions) = buildLiveSyncBindings(sync)

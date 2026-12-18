@@ -1,20 +1,31 @@
 package com.passvault.feature.generator.ui
 
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
 import com.passvault.core.crypto.LibsodiumCryptoEngine
 import com.passvault.core.designsystem.components.EditorialChoice
 import com.passvault.core.designsystem.components.EditorialPanel
@@ -44,11 +55,14 @@ data class AliasState(
 ) {
     override fun toString() = "AliasState([REDACTED])"
 
-    val valid: Boolean get() = when (mode) {
-        AliasMode.Plus -> address.substringBefore('@').matches(mailboxPattern) &&
-            address.contains('@') && address.substringAfter('@').matches(domainPattern)
-        AliasMode.CatchAll -> address.matches(domainPattern)
-        else -> true
+    val valid: Boolean get() {
+        val trimmed = address.trim()
+        return when (mode) {
+            AliasMode.Plus -> trimmed.substringBefore('@').matches(mailboxPattern) &&
+                trimmed.contains('@') && trimmed.substringAfter('@').matches(domainPattern)
+            AliasMode.CatchAll -> trimmed.matches(domainPattern)
+            else -> true
+        }
     }
 }
 
@@ -99,12 +113,13 @@ class UsernameAndRules(
         generating = true
         generationFailed = false
         try {
+            val trimmedAddress = input.address.trim()
             val result = when (input.mode) {
                 AliasMode.Pronounceable -> generator.pronounceable()
                 AliasMode.Random -> generator.alphanumeric(12)
-                AliasMode.Plus -> input.address.substringBefore('@') + "+" +
-                    generator.alphanumeric(12) + "@" + input.address.substringAfter('@')
-                AliasMode.CatchAll -> generator.alphanumeric(12) + "@" + input.address
+                AliasMode.Plus -> trimmedAddress.substringBefore('@') + "+" +
+                    generator.alphanumeric(12) + "@" + trimmedAddress.substringAfter('@')
+                AliasMode.CatchAll -> generator.alphanumeric(12) + "@" + trimmedAddress
             }
             currentCoroutineContext().ensureActive()
             if (alias === input) alias = input.copy(result = result)
@@ -119,7 +134,10 @@ class UsernameAndRules(
 }
 
 @Composable
-fun UsernameAndRulesSection(holder: UsernameAndRules) {
+fun UsernameAndRulesSection(
+    holder: UsernameAndRules,
+    onCopyAlias: ((String) -> Unit)? = null,
+) {
     val alias = holder.alias
     val scope = rememberCoroutineScope()
     EditorialSectionLabel(stringResource(Res.string.exp_username), Modifier.padding(vertical = 8.dp))
@@ -134,14 +152,39 @@ fun UsernameAndRulesSection(holder: UsernameAndRules) {
         Button(
             onClick = { scope.launch { holder.generate() } },
             enabled = alias.valid && !holder.generating,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.testTag("generator.alias.generate").fillMaxWidth(),
         ) { Text(stringResource(Res.string.exp_generate)) }
         if (holder.generationFailed) {
             Text(stringResource(Res.string.alias_generation_failed), color = MaterialTheme.colorScheme.error)
         }
         if (alias.result.isNotEmpty()) {
             EditorialPanel(Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                SelectionContainer { Text(alias.result, fontFamily = FontFamily.Monospace) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        SelectionContainer(Modifier.weight(1f)) {
+                            Text(
+                                alias.result,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.testTag("generator.alias.output"),
+                            )
+                        }
+                    }
+                    if (onCopyAlias != null) {
+                        AdaptiveIconButton(
+                            modifier = Modifier.testTag("generator.alias.copy"),
+                            onClick = { onCopyAlias(alias.result) },
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = stringResource(Res.string.action_copy),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

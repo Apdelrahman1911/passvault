@@ -100,6 +100,11 @@ class SelectorTests(unittest.TestCase):
                 "properties": {"password": True, "editable": True}}
         pwd1 = {**pwd, "bounds": {"x": 0, "y": 200, "width": 200, "height": 50}}
         self.assertIs(resolve([pwd2, pwd1], "ui_password_optional", "en", "textbox"), pwd1)
+        self.assertIs(resolve([pwd2, pwd1], "ui_totp_setup_key_or_uri", "en", "textbox"), pwd2)
+        totp_copy = {"id": "tc", "role": "button", "accessibility_id": "totp.copy"}
+        pw_copy = {"id": "pc", "role": "button", "accessibility_id": "credential.copyPassword"}
+        self.assertIs(resolve([pw_copy, totp_copy], "ui_copy_value", "en", "button", substitution="ui_totp_code"), totp_copy)
+        self.assertIs(resolve([pw_copy, totp_copy], "ui_copy_value", "en", "button", substitution="ui_password"), pw_copy)
         with self.assertRaises(ValueError):
             resolve([pwd2, pwd1], "ui_master_password", "en", "textbox")
 

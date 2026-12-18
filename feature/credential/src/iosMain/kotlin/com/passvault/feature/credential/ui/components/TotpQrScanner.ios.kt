@@ -22,6 +22,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -214,9 +216,12 @@ private fun CameraPermissionRecovery(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        Text(stringResource(Res.string.ui_totp_camera_permission))
+        Text(
+            text = stringResource(Res.string.ui_totp_camera_permission),
+            textAlign = TextAlign.Center,
+        )
         Button(modifier = Modifier.testTag("totp.openSettings"), onClick = { openAppSettings(onError) }) {
             Text(stringResource(Res.string.action_open_settings))
         }
@@ -304,36 +309,42 @@ private class IosQrScannerController(
                 reportErrorOnMain()
                 return@dispatch_async
             }
-            val input = AVCaptureDeviceInput(device, null)
-            val output = AVCaptureMetadataOutput()
-            val captureSession = AVCaptureSession()
-            if (!captureSession.canAddInput(input) || !captureSession.canAddOutput(output)) {
-                reportErrorOnMain()
-                return@dispatch_async
-            }
+            try {
+                val input = AVCaptureDeviceInput(device, null)
+                val output = AVCaptureMetadataOutput()
+                val captureSession = AVCaptureSession()
+                if (!captureSession.canAddInput(input) || !captureSession.canAddOutput(output)) {
+                    reportErrorOnMain()
+                    return@dispatch_async
+                }
 
-            captureSession.addInput(input)
-            captureSession.addOutput(output)
-            val metadataDelegate = QrMetadataDelegate { payload -> deliverOnMain(payload) }
-            delegate = metadataDelegate
-            output.setMetadataObjectsDelegate(metadataDelegate, dispatch_get_main_queue())
-            output.metadataObjectTypes = listOfNotNull(AVMetadataObjectTypeQRCode)
-            session = captureSession
-            if (disposed.load()) {
+                captureSession.addInput(input)
+                captureSession.addOutput(output)
+                val metadataDelegate = QrMetadataDelegate { payload -> deliverOnMain(payload) }
+                delegate = metadataDelegate
+                output.setMetadataObjectsDelegate(metadataDelegate, dispatch_get_main_queue())
+                output.metadataObjectTypes = listOfNotNull(AVMetadataObjectTypeQRCode)
+                session = captureSession
+                if (disposed.load()) {
+                    session = null
+                    delegate = null
+                    return@dispatch_async
+                }
+                captureSession.startRunning()
+
+                dispatch_async(dispatch_get_main_queue()) {
+                    if (disposed.load()) return@dispatch_async
+                    val layer = AVCaptureVideoPreviewLayer(session = captureSession).apply {
+                        videoGravity = AVLayerVideoGravityResizeAspectFill
+                        frame = previewView.bounds
+                    }
+                    previewView.previewLayer = layer
+                    previewView.layer.addSublayer(layer)
+                }
+            } catch (_: Throwable) {
                 session = null
                 delegate = null
-                return@dispatch_async
-            }
-            captureSession.startRunning()
-
-            dispatch_async(dispatch_get_main_queue()) {
-                if (disposed.load()) return@dispatch_async
-                val layer = AVCaptureVideoPreviewLayer(session = captureSession).apply {
-                    videoGravity = AVLayerVideoGravityResizeAspectFill
-                    frame = previewView.bounds
-                }
-                previewView.previewLayer = layer
-                previewView.layer.addSublayer(layer)
+                reportErrorOnMain()
             }
         }
     }

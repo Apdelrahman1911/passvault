@@ -51,59 +51,74 @@ class GeneratorViewModel(
 
     fun onEvent(event: GeneratorEvent) {
         when (event) {
-            is GeneratorEvent.ApplyWebsiteRule -> {
-                if (event.rule == null || event.rule.valid) {
-                    _state.update { it.copy(websiteRule = event.rule, isPassphraseMode = false) }
-                    generatePassword()
-                }
-            }
+            is GeneratorEvent.ApplyWebsiteRule -> applyWebsiteRule(event.rule)
             is PasswordOptionEvent -> updatePasswordOptions(event)
             is PassphraseOptionEvent -> updatePassphraseOptions(event)
             GeneratorEvent.OnGenerateClick -> generateCurrentMode()
             GeneratorEvent.OnCopyClick -> emitGeneratedPassword(GeneratorEffect::CopyToClipboard)
+            is GeneratorEvent.OnCopyValue -> copyRawValue(event.value)
             GeneratorEvent.OnUseClick -> emitGeneratedPassword(GeneratorEffect::UsePassword)
             GeneratorEvent.OnDismissMessage ->
                 _state.update { it.copy(errorMessage = null, statusMessage = null) }
-            is GeneratorEvent.OnCopyResult -> _state.update {
-                it.copy(
-                    statusMessage = if (event.succeeded) uiText(Res.string.action_copy_success) else null,
-                    errorMessage = if (event.succeeded) null else uiText(Res.string.error_generator_copy),
-                )
-            }
-            GeneratorEvent.OnPassphraseModeChanged -> {
-                _state.update { it.copy(isPassphraseMode = !it.isPassphraseMode) }
-                generateCurrentMode()
-            }
+            is GeneratorEvent.OnCopyResult -> handleCopyResult(event.succeeded)
+            GeneratorEvent.OnPassphraseModeChanged -> togglePassphraseMode()
         }
     }
 
-    private fun updatePasswordOptions(event: PasswordOptionEvent) {
-        _state.update { state ->
-            when (event) {
-                is GeneratorEvent.OnLengthChanged -> state.copy(
-                    length = event.length.coerceIn(MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH),
-                )
-                is GeneratorEvent.OnIncludeUppercaseChanged -> state.copy(includeUppercase = event.include)
-                is GeneratorEvent.OnIncludeLowercaseChanged -> state.copy(includeLowercase = event.include)
-                is GeneratorEvent.OnIncludeNumbersChanged -> state.copy(includeNumbers = event.include)
-                is GeneratorEvent.OnIncludeSymbolsChanged -> state.copy(includeSymbols = event.include)
-                is GeneratorEvent.OnExcludeAmbiguousChanged -> state.copy(excludeAmbiguous = event.exclude)
-            }
+    private fun applyWebsiteRule(rule: WebsiteRule?) {
+        if (rule == null || rule.valid) {
+            _state.update { it.copy(websiteRule = rule, isPassphraseMode = false) }
+            generatePassword()
         }
+    }
+
+    private fun copyRawValue(value: String) {
+        value.takeIf(String::isNotBlank)?.let { _effect.tryEmit(GeneratorEffect.CopyToClipboard(it)) }
+    }
+
+    private fun handleCopyResult(succeeded: Boolean) {
+        _state.update {
+            it.copy(
+                statusMessage = if (succeeded) uiText(Res.string.action_copy_success) else null,
+                errorMessage = if (succeeded) null else uiText(Res.string.error_generator_copy),
+            )
+        }
+    }
+
+    private fun togglePassphraseMode() {
+        _state.update { it.copy(isPassphraseMode = !it.isPassphraseMode) }
+        generateCurrentMode()
+    }
+
+    private fun updatePasswordOptions(event: PasswordOptionEvent) {
+        val previous = _state.value
+        val updated = when (event) {
+            is GeneratorEvent.OnLengthChanged -> previous.copy(
+                length = event.length.coerceIn(MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH),
+            )
+            is GeneratorEvent.OnIncludeUppercaseChanged -> previous.copy(includeUppercase = event.include)
+            is GeneratorEvent.OnIncludeLowercaseChanged -> previous.copy(includeLowercase = event.include)
+            is GeneratorEvent.OnIncludeNumbersChanged -> previous.copy(includeNumbers = event.include)
+            is GeneratorEvent.OnIncludeSymbolsChanged -> previous.copy(includeSymbols = event.include)
+            is GeneratorEvent.OnExcludeAmbiguousChanged -> previous.copy(excludeAmbiguous = event.exclude)
+        }
+        if (updated == previous) return
+        _state.value = updated
         generatePassword()
     }
 
     private fun updatePassphraseOptions(event: PassphraseOptionEvent) {
-        _state.update { state ->
-            when (event) {
-                is GeneratorEvent.OnWordCountChanged -> state.copy(
-                    wordCount = event.count.coerceIn(MIN_WORD_COUNT, MAX_WORD_COUNT),
-                )
-                is GeneratorEvent.OnWordSeparatorChanged -> state.copy(
-                    wordSeparator = event.separator.takeCodePoints(MAX_SEPARATOR_LENGTH),
-                )
-            }
+        val previous = _state.value
+        val updated = when (event) {
+            is GeneratorEvent.OnWordCountChanged -> previous.copy(
+                wordCount = event.count.coerceIn(MIN_WORD_COUNT, MAX_WORD_COUNT),
+            )
+            is GeneratorEvent.OnWordSeparatorChanged -> previous.copy(
+                wordSeparator = event.separator.takeCodePoints(MAX_SEPARATOR_LENGTH),
+            )
         }
+        if (updated == previous) return
+        _state.value = updated
         generatePassphrase()
     }
 
@@ -283,6 +298,9 @@ class GeneratorViewModel(
         }
         data object OnGenerateClick : GeneratorEvent
         data object OnCopyClick : GeneratorEvent
+        data class OnCopyValue(val value: String) : GeneratorEvent {
+            override fun toString(): String = "OnCopyValue([REDACTED])"
+        }
         data object OnUseClick : GeneratorEvent
         data object OnDismissMessage : GeneratorEvent
         data class OnCopyResult(val succeeded: Boolean) : GeneratorEvent
@@ -314,7 +332,7 @@ class GeneratorViewModel(
         internal const val DEFAULT_WORD_COUNT = 8
         private const val MAX_SEPARATOR_LENGTH = 4
         private val PASSPHRASE_ADJECTIVES = listOf(
-            "amber", "autumn", "brave", "breezy", "bright", "calm", "clever", "coral",
+            "amber", "azure", "brave", "breezy", "bright", "calm", "clever", "coral",
             "crisp", "eager", "emerald", "gentle", "golden", "happy", "honest", "ivory",
             "jolly", "kind", "lively", "lunar", "mellow", "misty", "noble", "quiet",
             "rapid", "rosy", "silver", "steady", "sunny", "swift", "vivid", "warm",

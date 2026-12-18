@@ -86,6 +86,10 @@ fun HealthScreen(
         DuplicateGroupDialog(
             group = group,
             onDismiss = { onEvent(HealthViewModel.HealthEvent.OnDismissDuplicateGroup) },
+            onSelectCredential = { credentialId ->
+                onEvent(HealthViewModel.HealthEvent.OnFixWeakPasswordClick(credentialId))
+                onEvent(HealthViewModel.HealthEvent.OnDismissDuplicateGroup)
+            },
             onReviewFirst = {
                 group.credentials.firstOrNull()?.let { first ->
                     onEvent(HealthViewModel.HealthEvent.OnFixWeakPasswordClick(first.credentialId))
@@ -214,14 +218,20 @@ private fun LazyListScope.overviewItems(
     healthProvenanceItems(state)
     if (state.canCheckBreaches) {
         item(key = "health-breach-action") {
-            TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCheckBreaches) }) {
+            TextButton(
+                onClick = { onEvent(HealthViewModel.HealthEvent.OnCheckBreaches) },
+                enabled = !state.isLoading,
+            ) {
                 Text(stringResource(Res.string.health_check_breaches))
             }
         }
     }
     if (state.canCheckOffline) {
         item(key = "health-offline-action") {
-            TextButton(onClick = { onEvent(HealthViewModel.HealthEvent.OnCheckOffline) }) {
+            TextButton(
+                onClick = { onEvent(HealthViewModel.HealthEvent.OnCheckOffline) },
+                enabled = !state.isLoading,
+            ) {
                 Text(stringResource(Res.string.health_offline_file))
             }
         }

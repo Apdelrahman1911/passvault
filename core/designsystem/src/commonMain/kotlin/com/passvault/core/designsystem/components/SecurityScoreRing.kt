@@ -29,7 +29,7 @@ fun SecurityScoreRing(score: Int, modifier: Modifier = Modifier) {
     val colors = LocalPassVaultExtendedColors.current
     val ink = when (value) {
         in 80..100 -> colors.strong
-        in 50..79 -> colors.moderate
+        in 40..79 -> colors.moderate
         else -> colors.weak
     }
     val track = MaterialTheme.colorScheme.outlineVariant

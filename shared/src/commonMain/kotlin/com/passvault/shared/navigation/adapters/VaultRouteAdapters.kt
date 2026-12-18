@@ -1,5 +1,9 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import com.passvault.core.designsystem.generated.resources.error_vault_load
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -77,6 +81,8 @@ private fun VaultRootEntry(context: RouteAdapterContext, route: VaultRoute.Vault
         disposition = disposition,
         handleInPlace = {
             when {
+                state.quickAccessOpen ->
+                    context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.QuickAccess(false))
                 state.showNewFolderDialog ->
                     context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnDismissNewFolder)
                 state.folderPendingDeletion != null ->
@@ -85,7 +91,7 @@ private fun VaultRootEntry(context: RouteAdapterContext, route: VaultRoute.Vault
                     context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnSearchDismiss)
             }
         },
-        blocksForwardNavigation = state.showNewFolderDialog || state.folderPendingDeletion != null,
+        blocksForwardNavigation = state.hasBlockingOverlay(),
     )
     ObserveVaultEffects(context, token)
     VaultScreen(
@@ -276,8 +282,14 @@ private fun CredentialEditEntry(context: RouteAdapterContext, route: VaultRoute.
     }
     when {
         failed -> {
-            Text(stringResource(Res.string.error_vault_load))
-            ItemAction(Res.string.action_retry) { retry++ }
+            RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(Res.string.error_vault_load))
+                ItemAction(Res.string.action_retry) { retry++ }
+            }
         }
         typed == true -> {
             RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
@@ -287,7 +299,10 @@ private fun CredentialEditEntry(context: RouteAdapterContext, route: VaultRoute.
             }
         }
         typed == false -> LegacyCredentialEditEntry(context, route)
-        else -> AdaptiveCircularProgressIndicator()
+        else -> {
+            RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
+            AdaptiveCircularProgressIndicator()
+        }
     }
 }
 
@@ -307,7 +322,7 @@ private fun LegacyCredentialEditEntry(context: RouteAdapterContext, route: Vault
         },
     )
     LaunchedEffect(viewModel, route.credentialId) {
-        viewModel.loadCredential(CredentialId(route.credentialId), includeHistory = false)
+        viewModel.loadCredential(CredentialId(route.credentialId), includeHistory = false, startTotpTicker = false)
     }
     CredentialEditScreen(
         modifier = Modifier.testTag("screen.vault.credential-edit"),
@@ -408,12 +423,13 @@ internal fun credentialBackDisposition(state: CredentialViewModel.CredentialStat
     else -> BackDisposition.PopNow
 }
 
+private fun VaultViewModel.VaultState.hasBlockingOverlay(): Boolean =
+    quickAccessOpen || showNewFolderDialog || folderPendingDeletion != null
+
 internal fun vaultBackDisposition(
     state: VaultViewModel.VaultState,
     defaultDisposition: BackDisposition,
-): BackDisposition = if (
-    state.showNewFolderDialog || state.folderPendingDeletion != null || state.isSearchActive
-) {
+): BackDisposition = if (state.hasBlockingOverlay() || state.isSearchActive) {
     BackDisposition.HandleInPlace
 } else {
     defaultDisposition

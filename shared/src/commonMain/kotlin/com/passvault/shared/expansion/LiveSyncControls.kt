@@ -17,17 +17,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.feature.settings.ui.SyncProvider
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
 
 /** Place alongside SyncAndDevicesScreen; the screen owns device and conflict actions. */
 @Composable
-internal fun LiveSyncControls(controller: LiveSyncDevicesController) {
+internal fun LiveSyncControls(
+    controller: LiveSyncDevicesController,
+    copySensitive: suspend (String) -> Unit,
+) {
     val details by controller.status.collectAsState()
     val devices by controller.state.collectAsState()
     val issuedGrant by controller.lastIssuedGrant.collectAsState()
@@ -48,47 +51,65 @@ internal fun LiveSyncControls(controller: LiveSyncDevicesController) {
             token.Field(Res.string.live_sync_token)
         }
     }
-    val valid = canSaveSync(provider, endpoint, namespace, controller.requiresServerToken)
+    val trimmedEndpoint = endpoint.trim()
+    val trimmedNamespace = namespace.trim()
+    val valid = canSaveSync(
+        provider, trimmedEndpoint, trimmedNamespace,
+        controller.requiresServerToken, token.text.isNotBlank(),
+    )
+    LiveSyncActionRow(
+        working = working,
+        valid = valid,
+        canSyncNow = details.provider != SyncProvider.Off,
+        onSave = {
+            controller.configure(provider, trimmedEndpoint, trimmedNamespace, token.text.trim())
+            token.clear()
+        },
+        onSyncNow = { controller.syncNow() },
+    )
+    if (controller.canManageMembership) {
+        LiveSyncPairingDisclosure(
+            controller = controller,
+            copySensitive = copySensitive,
+            details = details,
+            working = working,
+            peerCard = peerCard,
+            onPeerCard = { peerCard = it },
+            incomingGrant = incomingGrant,
+            onIncomingGrant = { incomingGrant = it },
+            issuedGrant = issuedGrant,
+        )
+    }
+}
+
+@Composable
+private fun LiveSyncActionRow(
+    working: Boolean,
+    valid: Boolean,
+    canSyncNow: Boolean,
+    onSave: () -> Unit,
+    onSyncNow: () -> Unit,
+) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             enabled = !working && valid,
-            onClick = {
-                controller.configure(provider, endpoint, namespace, token.text)
-                token.clear()
-            },
+            onClick = onSave,
         ) { Text(stringResource(Res.string.action_save)) }
         OutlinedButton(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            enabled = !working && details.provider != SyncProvider.Off,
-            onClick = { controller.syncNow() },
+            enabled = !working && canSyncNow,
+            onClick = onSyncNow,
         ) { Text(stringResource(Res.string.live_sync_now)) }
-    }
-    if (controller.canManageMembership) {
-        var expanded by remember { mutableStateOf(false) }
-        OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(Res.string.sync_pairing_options))
-        }
-        if (expanded) {
-            LiveSyncPairingControls(
-                controller = controller,
-                details = details,
-                working = working,
-                peerCard = peerCard,
-                onPeerCard = { peerCard = it },
-                incomingGrant = incomingGrant,
-                onIncomingGrant = { incomingGrant = it },
-                issuedGrant = issuedGrant,
-            )
-        }
     }
 }
 
 @Composable
-private fun LiveSyncPairingControls(
+private fun LiveSyncPairingDisclosure(
     controller: LiveSyncDevicesController,
+    copySensitive: suspend (String) -> Unit,
     details: SyncDetails,
     working: Boolean,
     peerCard: String,
@@ -97,27 +118,58 @@ private fun LiveSyncPairingControls(
     onIncomingGrant: (String) -> Unit,
     issuedGrant: String?,
 ) {
-    val clipboard = LocalClipboardManager.current
+    var expanded by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(Res.string.sync_pairing_options))
+    }
+    if (expanded) {
+        LiveSyncPairingControls(
+            controller = controller,
+            copySensitive = copySensitive,
+            details = details,
+            working = working,
+            peerCard = peerCard,
+            onPeerCard = onPeerCard,
+            incomingGrant = incomingGrant,
+            onIncomingGrant = onIncomingGrant,
+            issuedGrant = issuedGrant,
+        )
+    }
+}
+
+@Composable
+private fun LiveSyncPairingControls(
+    controller: LiveSyncDevicesController,
+    copySensitive: suspend (String) -> Unit,
+    details: SyncDetails,
+    working: Boolean,
+    peerCard: String,
+    onPeerCard: (String) -> Unit,
+    incomingGrant: String,
+    onIncomingGrant: (String) -> Unit,
+    issuedGrant: String?,
+) {
+    val scope = rememberCoroutineScope()
     if (controller.localPairingCard.isNotEmpty()) {
         PanelButton(Res.string.live_share_copy_identity, !working) {
-            clipboard.setText(AnnotatedString(controller.localPairingCard))
+            scope.launch { runCatching { copySensitive(controller.localPairingCard) } }
         }
     }
     if (details.provider in setOf(SyncProvider.Server, SyncProvider.WebDav)) {
         PanelInput(peerCard, { onPeerCard(it.take(512)) }, Res.string.live_share_identity)
         PanelButton(Res.string.live_sync_register, !working && peerCard.isNotBlank()) {
-            controller.pairWithCard(peerCard)
+            controller.pairWithCard(peerCard.trim())
             onPeerCard("")
         }
     }
     issuedGrant?.let { grant ->
         PanelButton(Res.string.action_copy, !working) {
-            clipboard.setText(AnnotatedString(grant))
+            scope.launch { runCatching { copySensitive(grant) } }
         }
     }
     PanelInput(incomingGrant, { onIncomingGrant(it.take(65_536)) }, Res.string.live_share_import)
     PanelButton(Res.string.live_share_import, !working && incomingGrant.isNotBlank()) {
-        controller.joinWithGrant(incomingGrant)
+        controller.joinWithGrant(incomingGrant.trim())
         onIncomingGrant("")
     }
 }
@@ -137,6 +189,12 @@ private fun ShowSyncStatus(details: SyncDetails) {
     }
 }
 
-private fun canSaveSync(provider: SyncProvider, endpoint: String, namespace: String, serverToken: Boolean): Boolean =
+private fun canSaveSync(
+    provider: SyncProvider,
+    endpoint: String,
+    namespace: String,
+    serverToken: Boolean,
+    tokenProvided: Boolean,
+): Boolean =
     validSyncEndpoint(provider, endpoint) && (provider == SyncProvider.Off || validSyncNamespace(namespace)) &&
-        (!serverToken || provider != SyncProvider.Server || namespace.length in 16..128)
+        (!serverToken || provider != SyncProvider.Server || (namespace.length in 16..128 && tokenProvided))

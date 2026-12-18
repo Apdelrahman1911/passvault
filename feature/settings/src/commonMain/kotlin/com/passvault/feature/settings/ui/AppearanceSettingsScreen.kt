@@ -1,5 +1,6 @@
 package com.passvault.feature.settings.ui
 
+import com.passvault.core.designsystem.components.DockAwareSnackbarHost
 import com.passvault.core.designsystem.components.dockAwareBottomPadding
 import androidx.compose.ui.platform.testTag
 import com.passvault.core.designsystem.generated.resources.Res
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,9 +44,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialPageHeader
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
+import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
 import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.core.designsystem.theme.PassVaultAccent
@@ -73,9 +80,23 @@ fun AppearanceSettingsScreen(
         SettingsViewModel.AppTheme.SYSTEM -> systemDark
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val errorMessage = state.errorMessage?.resolve()
+    LaunchedEffect(errorMessage) {
+        if (errorMessage != null) {
+            snackbarHostState.showSnackbar(
+                message = errorMessage,
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            onEvent(SettingsViewModel.SettingsEvent.OnDismissError)
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { DockAwareSnackbarHost(snackbarHostState) },
     ) { paddingValues ->
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -316,7 +337,7 @@ private fun AccentColorOption(
         ),
     ) {
         Row(
-            modifier = Modifier.padding(Spacing.sm),
+            modifier = Modifier.heightIn(min = 48.dp).padding(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
@@ -469,28 +490,52 @@ private fun SampleUiPreview() {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth < 320.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(Res.string.ui_button))
-                        }
-                        OutlinedButton(
-                            onClick = {},
-                            enabled = false,
+                        PreviewButtonSample(
+                            label = stringResource(Res.string.ui_button),
+                            filled = true,
                             modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(Res.string.ui_outline))
-                        }
+                        )
+                        PreviewButtonSample(
+                            label = stringResource(Res.string.ui_outline),
+                            filled = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {}, enabled = false) {
-                            Text(stringResource(Res.string.ui_button))
-                        }
-                        OutlinedButton(onClick = {}, enabled = false) {
-                            Text(stringResource(Res.string.ui_outline))
-                        }
+                        PreviewButtonSample(
+                            label = stringResource(Res.string.ui_button),
+                            filled = true,
+                        )
+                        PreviewButtonSample(
+                            label = stringResource(Res.string.ui_outline),
+                            filled = false,
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PreviewButtonSample(
+    label: String,
+    filled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.heightIn(min = 40.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+        border = if (filled) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

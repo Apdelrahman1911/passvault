@@ -367,7 +367,7 @@ private suspend fun submitCatalogDialog(
     state.submitError = null
     val secret = SensitiveText.from(state.password)
     try {
-        session.execute(state.action, state.name, target, secret)
+        session.execute(state.action, state.name.trim(), target, secret)
         state.password = ""
         onSuccess()
     } catch (cancel: CancellationException) {
@@ -394,14 +394,20 @@ private fun CatalogCommandDialog(
     updated: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val state = remember(action, target) { CatalogDialogState(action) }
+    val state = remember(action, target) {
+        CatalogDialogState(action).apply {
+            if (action == CatalogCommand.Rename) {
+                name = entries.firstOrNull { it.id == target }?.name.orEmpty()
+            }
+        }
+    }
     val closeDialog: () -> Unit = {
         state.password = ""
         dismiss()
     }
     AlertDialog(
         modifier = Modifier.projectDialogTestTags(),
-        onDismissRequest = closeDialog,
+        onDismissRequest = { if (!state.busy) closeDialog() },
         title = { Text(stringResource(action.title)) },
         text = { CatalogCommandDialogBody(state, target, entries) },
         confirmButton = {
@@ -500,6 +506,6 @@ internal suspend fun CatalogSession.execute(action: CatalogCommand, name: String
         CatalogCommand.Rename -> access { it.rename(requireNotNull(id), name) }
         CatalogCommand.Switch -> transition { it.switch(requireNotNull(id)) }
         CatalogCommand.Lock -> transition { it.lockAll() }
-        CatalogCommand.Delete -> transition { it.deleteWithWipe(requireNotNull(id), secret) }
+        CatalogCommand.Delete -> delete(requireNotNull(id), secret)
     }
 }

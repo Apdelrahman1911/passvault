@@ -64,6 +64,7 @@ class BackupViewModel(
     val effect: SharedFlow<BackupEffect> = _effect.asSharedFlow()
 
     private val operationMutex = Mutex()
+    private val previewMutex = Mutex()
     private var exportJob: Job? = null
     private var importJob: Job? = null
     private var previewJob: Job? = null
@@ -319,17 +320,20 @@ class BackupViewModel(
             var password: SensitiveText? = null
             try {
                 delay(IMPORT_PREVIEW_DEBOUNCE_MS)
-                val sensitivePassword = SensitiveText.from(passwordValue)
-                password = sensitivePassword
-                val source = fileStore.source(file).getOrThrow()
-                val inspection = backupService.inspectBackup(source, sensitivePassword).getOrThrow()
-                val preview = inspection.toImportPreview(readFreshness(inspection))
-                currentCoroutineContext().ensureActive()
-                _state.update {
-                    it.copy(
-                        isAnalyzingFile = false,
-                        importPreview = preview,
-                    )
+                previewMutex.withLock {
+                    currentCoroutineContext().ensureActive()
+                    val sensitivePassword = SensitiveText.from(passwordValue)
+                    password = sensitivePassword
+                    val source = fileStore.source(file).getOrThrow()
+                    val inspection = backupService.inspectBackup(source, sensitivePassword).getOrThrow()
+                    val preview = inspection.toImportPreview(readFreshness(inspection))
+                    currentCoroutineContext().ensureActive()
+                    _state.update {
+                        it.copy(
+                            isAnalyzingFile = false,
+                            importPreview = preview,
+                        )
+                    }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -500,7 +504,7 @@ class BackupViewModel(
         override fun toString(): String = "BackupState([REDACTED])"
 
         val hasActiveOperation: Boolean
-            get() = isExporting || isImporting || isAnalyzingFile || isSelectingImportFile
+            get() = isExporting || isImporting || isSelectingImportFile || isAnalyzingFile
 
         val canExport: Boolean
             get() = BackupPasswordPolicy.acceptsNew(exportPassword) &&
@@ -628,11 +632,10 @@ private fun BackupViewModel.BackupState.restoreStarted(): BackupViewModel.Backup
     successMessage = null,
 )
 
+private val ENCRYPTED_BACKUP_EXTENSIONS = listOf(".pvault", ".pvbackup", ".encrypted", ".json")
+
 private fun detectFormat(name: String): BackupViewModel.ImportFormat =
-    if (name.endsWith(".pvault", ignoreCase = true) ||
-        name.endsWith(".encrypted", ignoreCase = true) ||
-        name.endsWith(".json", ignoreCase = true)
-    ) {
+    if (ENCRYPTED_BACKUP_EXTENSIONS.any { name.endsWith(it, ignoreCase = true) }) {
         BackupViewModel.ImportFormat.ENCRYPTED
     } else {
         BackupViewModel.ImportFormat.UNKNOWN

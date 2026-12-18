@@ -131,12 +131,16 @@ fun AdvancedSecurityScreen(
     }
     EditorialSectionLabel(stringResource(Res.string.security_recovery))
     EditorialPanel(Modifier.fillMaxWidth()) {
-        RecoveryControls(state, onEvent)
+        if (onEvent != null || (onOpenRecoveryKit == null && onOpenEmergencyAccess == null)) {
+            RecoveryControls(state, onEvent)
+        }
         onOpenRecoveryKit?.let { Action(Res.string.settings_recovery_kit, click = it) }
         onOpenEmergencyAccess?.let { Action(Res.string.settings_emergency_access, click = it) }
     }
     EditorialPanel(Modifier.fillMaxWidth()) {
-        AuditViewer(state)
+        if (onEvent != null || onOpenAuditLog == null) {
+            AuditViewer(state)
+        }
         onOpenAuditLog?.let { Action(Res.string.settings_open_audit_log, click = it) }
         onOpenScheduledBackups?.let { Action(Res.string.item_schedule, click = it) }
     }

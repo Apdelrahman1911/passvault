@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ fun DataSettingsScreen(
                 onImport = onNavigateToImport,
                 onBackup = onNavigateToBackup,
                 onBack = onNavigateBack,
+                onDismissError = { viewModel.onEvent(SettingsViewModel.SettingsEvent.OnDismissError) },
                 modifier = Modifier.scaffoldVerticalScroll(rememberScrollState(), paddingValues),
             )
         }
@@ -91,6 +93,7 @@ private fun DataSettingsContent(
     onImport: () -> Unit,
     onBackup: () -> Unit,
     onBack: () -> Unit,
+    onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -143,7 +146,7 @@ private fun DataSettingsContent(
             outlined = true,
         )
         VaultInfoCard(state)
-        state.errorMessage?.let { SettingsError(it.resolve()) }
+        state.errorMessage?.let { SettingsError(it.resolve(), onDismissError) }
     }
 }
 
@@ -265,15 +268,28 @@ private fun InfoRow(label: String, value: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun SettingsError(message: String) {
+private fun SettingsError(message: String, onDismiss: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = message,
-            modifier = Modifier.padding(ComponentSpacing.cardPadding),
-            color = MaterialTheme.colorScheme.onErrorContainer,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = ComponentSpacing.cardPadding, top = Spacing.sm, bottom = Spacing.sm, end = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            TextButton(onClick = onDismiss) {
+                Text(
+                    stringResource(Res.string.ui_dismiss),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
     }
 }

@@ -35,6 +35,7 @@ fun BackupScreen(
                 navigationIcon = {
                     AdaptiveIconButton(
                         modifier = Modifier.padding(start = 8.dp).testTag("nav.back"),
+                        enabled = !state.hasActiveOperation,
                         onClick = { onEvent(BackupViewModel.BackupEvent.OnBackClick) },
                     ) {
                         Icon(

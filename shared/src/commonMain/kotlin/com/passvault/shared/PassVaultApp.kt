@@ -132,9 +132,16 @@ private fun DatabaseBootstrapContent(
                     isPreserving = true
                     preservationFailed = false
                     scope.launch {
-                        val result = databaseBootstrap.preserveAndReset()
-                        isPreserving = false
-                        if (result.isSuccess) onRetry() else preservationFailed = true
+                        val succeeded = try {
+                            databaseBootstrap.preserveAndReset().isSuccess
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            false
+                        } finally {
+                            isPreserving = false
+                        }
+                        if (succeeded) onRetry() else preservationFailed = true
                     }
                 }
             },
