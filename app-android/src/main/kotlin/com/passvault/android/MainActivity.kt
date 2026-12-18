@@ -2,6 +2,7 @@ package com.passvault.android
 
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -165,6 +166,11 @@ class MainActivity : FragmentActivity() {
 
         // Configure insets handling for edge-to-edge
         WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        // Never expose vault master password or secret fields to third-party Android autofill services.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window?.decorView?.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
 
         if (
             !BuildConfig.STORE_SCREENSHOT_MODE &&
