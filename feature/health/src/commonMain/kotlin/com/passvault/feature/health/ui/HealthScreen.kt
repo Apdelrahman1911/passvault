@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.button.AdaptiveIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import com.passvault.core.designsystem.components.DockAwareSnackbarHost

@@ -6,8 +6,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.nativra.ui.dialog.AdaptiveAlertDialog
+import io.github.nativra.ui.dialog.uikit.AlertDialogIosActionStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

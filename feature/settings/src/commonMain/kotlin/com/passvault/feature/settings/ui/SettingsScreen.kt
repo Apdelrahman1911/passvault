@@ -28,8 +28,8 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
+import io.github.nativra.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.dialog.AdaptiveAlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration

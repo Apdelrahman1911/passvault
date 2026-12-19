@@ -26,8 +26,8 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.button.AdaptiveButton
+import io.github.nativra.ui.button.AdaptiveIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold

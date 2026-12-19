@@ -19,8 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HealthAndSafety
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.button.AdaptiveButton
+import io.github.nativra.ui.button.AdaptiveIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme

@@ -34,11 +34,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDown
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownSection
-import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
+import io.github.nativra.ui.ExperimentalNativraUiApi
+import io.github.nativra.ui.dropdown.AdaptiveDropDown
+import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
+import io.github.nativra.ui.dropdown.AdaptiveDropDownSection
+import io.github.nativra.ui.uikit.UIKitImage
 
 @Composable
 fun EditorialTabs(
@@ -93,7 +93,7 @@ fun EditorialBadge(text: String, highlighted: Boolean = true) {
     }
 }
 
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 fun <T> EditorialChoice(
     selected: T,
@@ -148,11 +148,11 @@ fun <T> EditorialChoice(
 }
 
 /**
- * Mounts [AdaptiveDropDown] only while [expanded] inside a 1.dp corner anchor so NativeCmpKit's
+ * Mounts [AdaptiveDropDown] only while [expanded] inside a 1.dp corner anchor so Nativra's
  * UIKitView never punches an opaque cutout over the trigger button on iOS while keeping native
  * UIMenu presentation on iOS and Material 3 DropdownMenu on Android/Desktop.
  */
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 fun BoxScope.PassVaultAdaptiveDropDown(
     expanded: Boolean,

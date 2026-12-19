@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.MoveDown
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.button.AdaptiveIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue

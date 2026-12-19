@@ -18,12 +18,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
-import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownSection
-import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
-import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
+import io.github.nativra.ui.ExperimentalNativraUiApi
+import io.github.nativra.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
+import io.github.nativra.ui.dropdown.AdaptiveDropDownSection
+import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.nativra.ui.uikit.UIKitImage
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -190,7 +190,7 @@ private fun CatalogActionRow(
     }
 }
 
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 private fun VaultOverflowMenu(
     entries: List<VaultCatalogEntry>,

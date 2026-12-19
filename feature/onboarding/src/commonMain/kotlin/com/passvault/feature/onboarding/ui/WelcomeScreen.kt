@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
+import io.github.nativra.ui.button.AdaptiveButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
