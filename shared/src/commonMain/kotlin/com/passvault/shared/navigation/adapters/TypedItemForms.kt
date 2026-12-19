@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
-import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text

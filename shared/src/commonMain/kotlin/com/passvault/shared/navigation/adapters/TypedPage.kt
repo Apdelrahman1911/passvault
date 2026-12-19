@@ -43,10 +43,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
-import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
-import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
+import io.github.nativra.ui.ExperimentalNativraUiApi
+import io.github.nativra.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
+import io.github.nativra.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,7 +96,7 @@ internal val VaultItemType.section
         else -> label
     }
 
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 internal fun ItemTypeSelector(type: VaultItemType, enabled: Boolean, select: (VaultItemType) -> Unit) {
     var menu by remember { mutableStateOf(false) }

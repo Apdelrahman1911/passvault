@@ -54,7 +54,7 @@ kotlin {
                 implementation(libs.compose.animation)
                 implementation(libs.compose.foundation)
                 implementation(libs.compose.material3)
-                api(libs.nativecmpkit.ui)
+                api(libs.nativra.ui)
                 api(libs.compose.material.icons.extended)
                 implementation(libs.compose.components.resources)
                 implementation(libs.compose.ui)

@@ -39,13 +39,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
-import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
-import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
-import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
+import io.github.nativra.ui.ExperimentalNativraUiApi
+import io.github.nativra.ui.button.AdaptiveButton
+import io.github.nativra.ui.dialog.AdaptiveAlertDialog
+import io.github.nativra.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
+import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.nativra.ui.uikit.UIKitImage
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -500,7 +500,7 @@ private fun CategorySelector(state: VaultViewModel.VaultState, onEvent: (VaultVi
                 AssistChipDefaults.assistChipColors()
             },
         )
-        @OptIn(ExperimentalNativeCmpKitUiApi::class)
+        @OptIn(ExperimentalNativraUiApi::class)
         PassVaultAdaptiveDropDown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
@@ -750,7 +750,7 @@ private fun EmptyStateAction(
     }
 }
 
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 private fun SortSelector(
     sortOrder: VaultViewModel.SortOrder,

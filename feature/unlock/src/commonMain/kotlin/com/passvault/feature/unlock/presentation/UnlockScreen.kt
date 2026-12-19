@@ -31,10 +31,10 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
-import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.nativra.ui.button.AdaptiveButton
+import io.github.nativra.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.dialog.AdaptiveAlertDialog
+import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton

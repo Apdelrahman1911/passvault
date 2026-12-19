@@ -33,8 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import io.github.apdelrahman1911.nativecmpkit.ui.slider.AdaptiveSlider
-import io.github.apdelrahman1911.nativecmpkit.ui.toggle.AdaptiveSwitch
+import io.github.nativra.ui.slider.AdaptiveSlider
+import io.github.nativra.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier

@@ -37,11 +37,11 @@ import com.passvault.core.designsystem.components.DockAwareSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
-import io.github.apdelrahman1911.nativecmpkit.ui.progress.AdaptiveCircularProgressIndicator
-import io.github.apdelrahman1911.nativecmpkit.ui.slider.AdaptiveSlider
-import io.github.apdelrahman1911.nativecmpkit.ui.toggle.AdaptiveSwitch
+import io.github.nativra.ui.button.AdaptiveButton
+import io.github.nativra.ui.dialog.AdaptiveAlertDialog
+import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.nativra.ui.slider.AdaptiveSlider
+import io.github.nativra.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember

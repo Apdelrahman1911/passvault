@@ -6,11 +6,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
-import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.AdaptiveAlertDialog
-import io.github.apdelrahman1911.nativecmpkit.ui.dialog.uikit.AlertDialogIosActionStyle
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
-import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
+import io.github.nativra.ui.ExperimentalNativraUiApi
+import io.github.nativra.ui.dialog.AdaptiveAlertDialog
+import io.github.nativra.ui.dialog.uikit.AlertDialogIosActionStyle
+import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
+import io.github.nativra.ui.uikit.UIKitImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +35,7 @@ internal fun ConfirmExpansionAction(title: StringResource, dismiss: () -> Unit, 
     )
 }
 
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 internal fun <T> PanelChoice(
     current: String,

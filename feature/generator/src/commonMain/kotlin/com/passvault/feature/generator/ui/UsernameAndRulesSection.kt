@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.button.AdaptiveIconButton
 import com.passvault.core.crypto.LibsodiumCryptoEngine
 import com.passvault.core.designsystem.components.EditorialChoice
 import com.passvault.core.designsystem.components.EditorialPanel

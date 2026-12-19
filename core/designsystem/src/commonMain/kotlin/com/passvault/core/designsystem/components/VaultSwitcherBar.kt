@@ -33,10 +33,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.tokens.Spacing
-import io.github.apdelrahman1911.nativecmpkit.ui.ExperimentalNativeCmpKitUiApi
-import io.github.apdelrahman1911.nativecmpkit.ui.button.AdaptiveIconButton
-import io.github.apdelrahman1911.nativecmpkit.ui.dropdown.AdaptiveDropDownItem
-import io.github.apdelrahman1911.nativecmpkit.ui.uikit.UIKitImage
+import io.github.nativra.ui.ExperimentalNativraUiApi
+import io.github.nativra.ui.button.AdaptiveIconButton
+import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
+import io.github.nativra.ui.uikit.UIKitImage
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -46,7 +46,7 @@ import org.jetbrains.compose.resources.stringResource
  * description doubles as the stable automation target) and, when more than one vault exists, a dropdown
  * affordance. The lock-all action is a separate outlined icon button so it never reads as a second status icon.
  */
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 fun VaultSwitcherBar(
     vaults: List<VaultChoice>,
@@ -94,7 +94,7 @@ fun VaultSwitcherBar(
     }
 }
 
-@OptIn(ExperimentalNativeCmpKitUiApi::class)
+@OptIn(ExperimentalNativraUiApi::class)
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.VaultSwitcherDropdown(
     expanded: Boolean,
