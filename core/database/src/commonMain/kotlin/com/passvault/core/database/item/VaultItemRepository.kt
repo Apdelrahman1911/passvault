@@ -459,7 +459,7 @@ class VaultItemRepository(
         deleteTrashedItem(
             id = id,
             expectedRevision = expectedRevision,
-            context = TrashDeleteContext(session, dao, database, attachmentLifecycle),
+            context = TrashDeleteContext(session, database, attachmentLifecycle),
             decodeState = { row, key -> decode(row, key) },
         )
 
@@ -597,7 +597,7 @@ class VaultItemRepository(
 
     /** Authenticating each row releases its plaintext before advancing the staging cursor. */
     internal suspend fun verifyAll() = session.withUnlockedSession { key ->
-        verifyAllItems(database, dao, { readCurrent(it, key) }) { row ->
+        verifyAllItems(database, { readCurrent(it, key) }) { row ->
             decode(row, key, ItemPurpose.HISTORY)
         }
     }
@@ -680,17 +680,16 @@ private inline fun verifyReadable(read: () -> VaultItem) {
 
 private class TrashDeleteContext(
     val session: VaultSessionManager,
-    val dao: ItemStateDao,
-    val database: PassVaultDatabase,
+    val database: VaultDatabase,
     val attachmentLifecycle: AttachmentLifecycleManager,
 )
 
 private suspend fun verifyAllItems(
-    database: PassVaultDatabase,
-    dao: ItemStateDao,
+    database: VaultDatabase,
     readCurrent: suspend (CredentialId) -> VaultItem?,
     decodeHistory: suspend (ItemStateEntity) -> VaultItem,
 ) {
+    val dao = database.itemEnvelopeDao()
     var after = ""
     while (true) {
         val page = database.vaultBackupDao().getCredentialPage(after, 4)
@@ -714,7 +713,8 @@ private suspend fun deleteTrashedItem(
     context: TrashDeleteContext,
     decodeState: suspend (ItemStateEntity, ByteArray) -> VaultItem,
 ): Boolean {
-    val stateRow = context.session.withUnlockedSession { context.dao.state(id.value) }
+    val dao = context.database.itemEnvelopeDao()
+    val stateRow = context.session.withUnlockedSession { dao.state(id.value) }
     val revision = if (stateRow == null) {
         check(expectedRevision != null) { "Item state missing" }
         null
@@ -738,7 +738,7 @@ private suspend fun deleteTrashedItem(
         context.attachmentLifecycle.deleteCredentialAndAttachments(id.value, context.session) {
             context.database.useWriterConnection { connection ->
                 connection.immediateTransaction {
-                    val currentRevision = context.dao.state(id.value)?.revisionId
+                    val currentRevision = dao.state(id.value)?.revisionId
                     if (expectedRevision == null || currentRevision == revision) {
                         check(currentRevision == revision)
                         if (context.attachmentLifecycle === DatabaseOnlyAttachmentLifecycleManager) {
