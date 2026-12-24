@@ -1286,6 +1286,10 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_review_first_login")
     ui.wait("action_save", "button")
     ui.click("action_back")
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        if not ui.optional("health_tab_duplicates", role="tab", timeout=4):
+            if resolve(ui.nodes(), "action_save", ui.language, "button", unique=False):
+                ui.click("action_back")
     ui.wait("health_tab_duplicates", role="tab", enabled=True)
     for key in ("health_tab_old", "health_tab_overview"):
         if os.environ["PV_ROW"] in ("android", "ios") and not resolve(ui.nodes(), key, ui.language, "tab"):

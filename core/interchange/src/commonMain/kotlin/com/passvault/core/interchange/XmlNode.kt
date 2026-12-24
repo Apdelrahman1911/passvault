@@ -32,6 +32,35 @@ internal fun keepassXml(
     unwrap: ((ByteArray) -> ByteArray)? = null,
     innerBinaries: List<String> = emptyList(),
 ): ImportPlan {
+    validateKeepassXmlHeader(text)
+    val root = xmlTree(text)
+    require(root.name == "KeePassFile")
+    unprotectKeepassNodes(root, unwrap)
+    root.child("Meta")?.value("HeaderHash")?.let {
+        require(headerHash == null || Base64.decode(it).contentEquals(headerHash))
+    }
+    val binaries = innerBinaries.mapIndexed { index, content -> index.toString() to content }.toMap() +
+        xmlBinaries(root.child("Meta")?.child("Binaries"))
+    val context = KeepassCollectContext(
+        recycleBinUuid = keepassRecycleBinUuid(root),
+        binaries = binaries,
+        items = mutableListOf(),
+        folders = mutableListOf(),
+    )
+    requireNotNull(root.child("Root")).children.filter { it.name == "Group" }.forEach {
+        collectKeepassGroup(it, null, context)
+    }
+    return ImportPlan(context.items, context.folders)
+}
+
+private class KeepassCollectContext(
+    val recycleBinUuid: String?,
+    val binaries: Map<String, String>,
+    val items: MutableList<InterchangeItem>,
+    val folders: MutableList<InterchangeFolder>,
+)
+
+private fun validateKeepassXmlHeader(text: String) {
     require('\u0000' !in text && "<!DOCTYPE" !in text && "<!ENTITY" !in text)
     if (text.startsWith("<?xml")) {
         val declaration = text.substringBefore("?>")
@@ -39,37 +68,28 @@ internal fun keepassXml(
         val encoding = declarationEncoding.find(declaration)?.groupValues?.get(1)
         require(encoding == null || encoding.equals("UTF-8", ignoreCase = true))
     }
-    val root = xmlTree(text)
-    require(root.name == "KeePassFile")
-    fun unprotect(node: XmlNode) {
-        if (node.attributes["Protected"].equals("True", true)) {
-            val value = requireNotNull(unwrap)(Base64.decode(node.text.toString()))
-            node.text.clear().append(value.decodeToString(throwOnInvalidSequence = true))
-            value.fill(0)
-        }
-        node.children.forEach(::unprotect)
+}
+
+private fun unprotectKeepassNodes(node: XmlNode, unwrap: ((ByteArray) -> ByteArray)?) {
+    if (node.attributes["Protected"].equals("True", true)) {
+        val value = requireNotNull(unwrap)(Base64.decode(node.text.toString()))
+        node.text.clear().append(value.decodeToString(throwOnInvalidSequence = true))
+        value.fill(0)
     }
-    unprotect(root)
-    root.child("Meta")?.value("HeaderHash")?.let {
-        require(headerHash == null || Base64.decode(it).contentEquals(headerHash))
+    node.children.forEach { unprotectKeepassNodes(it, unwrap) }
+}
+
+private fun collectKeepassGroup(node: XmlNode, parent: String?, context: KeepassCollectContext) {
+    val groupUuid = node.value("UUID")
+    if (context.recycleBinUuid != null && groupUuid == context.recycleBinUuid) return
+    val path = listOfNotNull(parent, node.value("Name")).filter(String::isNotEmpty).joinToString("/")
+    if (path.isNotEmpty()) context.folders.add(InterchangeFolder(path, groupUuid))
+    node.children.filter { it.name == "Entry" }.mapTo(context.items) {
+        entry(it, path.takeIf(String::isNotEmpty), context.binaries)
     }
-    val binaries = innerBinaries.mapIndexed { index, content -> index.toString() to content }.toMap() +
-        xmlBinaries(root.child("Meta")?.child("Binaries"))
-    val recycleBinUuid = keepassRecycleBinUuid(root)
-    val items = mutableListOf<InterchangeItem>()
-    val folders = mutableListOf<InterchangeFolder>()
-    fun group(node: XmlNode, parent: String?) {
-        val groupUuid = node.value("UUID")
-        if (recycleBinUuid != null && groupUuid == recycleBinUuid) return
-        val path = listOfNotNull(parent, node.value("Name")).filter(String::isNotEmpty).joinToString("/")
-        if (path.isNotEmpty()) folders.add(InterchangeFolder(path, groupUuid))
-        node.children.filter { it.name == "Entry" }.mapTo(items) {
-            entry(it, path.takeIf(String::isNotEmpty), binaries)
-        }
-        node.children.filter { it.name == "Group" }.forEach { group(it, path) }
+    node.children.filter { it.name == "Group" }.forEach {
+        collectKeepassGroup(it, path, context)
     }
-    requireNotNull(root.child("Root")).children.filter { it.name == "Group" }.forEach { group(it, null) }
-    return ImportPlan(items, folders)
 }
 
 private fun keepassRecycleBinUuid(root: XmlNode): String? = root.child("Meta")
