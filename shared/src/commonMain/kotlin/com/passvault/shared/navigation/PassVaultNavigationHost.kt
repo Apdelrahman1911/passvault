@@ -481,13 +481,19 @@ private fun ObserveCommands(
     userActivitySignal: UserActivitySignal,
 ) {
     val currentSession by rememberUpdatedState(sessionState)
+    val systemDarkTheme by rememberUpdatedState(androidx.compose.foundation.isSystemInDarkTheme())
     LaunchedEffect(dispatcher, context.navigator) {
         dispatcher.commands.collect { command ->
             if (currentSession is VaultSessionState.Unlocked) userActivitySignal.recordActivity()
             when (command) {
                 AppCommand.CLEAR_CLIPBOARD -> context.clipboardService.clear()
                 AppCommand.TOGGLE_THEME -> {
-                    val next = if (context.settingsViewModel.state.value.theme == SettingsViewModel.AppTheme.DARK) {
+                    val currentlyDark = when (context.settingsViewModel.state.value.theme) {
+                        SettingsViewModel.AppTheme.DARK -> true
+                        SettingsViewModel.AppTheme.LIGHT -> false
+                        SettingsViewModel.AppTheme.SYSTEM -> systemDarkTheme
+                    }
+                    val next = if (currentlyDark) {
                         SettingsViewModel.AppTheme.LIGHT
                     } else {
                         SettingsViewModel.AppTheme.DARK

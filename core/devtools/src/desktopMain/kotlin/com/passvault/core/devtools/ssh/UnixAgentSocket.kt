@@ -27,7 +27,9 @@ class UnixAgentSocket(path: Path, private val newConnection: () -> (ByteArray) -
 
     private val socket = path.toAbsolutePath().normalize()
     private val listener = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
-    private val timer = Executors.newSingleThreadScheduledExecutor()
+    private val timer = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "passvault-ssh-agent-timer").apply { isDaemon = true }
+    }
     @Volatile private var client: SocketChannel? = null
 
     init {
@@ -44,7 +46,10 @@ class UnixAgentSocket(path: Path, private val newConnection: () -> (ByteArray) -
             Files.setPosixFilePermissions(socket, PosixFilePermissions.fromString("rw-------"))
             ready = true
         } finally {
-            if (!ready) listener.close()
+            if (!ready) {
+                listener.close()
+                timer.shutdownNow()
+            }
         }
     }
 

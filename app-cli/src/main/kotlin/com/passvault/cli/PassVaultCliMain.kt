@@ -175,8 +175,12 @@ class PassVaultCli(
     }
 
     private fun get(vault: CliSession, args: List<String>, json: Boolean): Int {
-        val refText = requireNotNull(args.firstOrNull())
-        val filters = parsePairs(args.drop(1).filterNot { it == "--reveal" }, setOf("--field"))
+        val reveal = "--reveal" in args
+        val withoutReveal = args.filterNot { it == "--reveal" }
+        val refText = requireNotNull(withoutReveal.firstOrNull { !it.startsWith("--") })
+        val refIndex = withoutReveal.indexOf(refText)
+        val optionArgs = withoutReveal.filterIndexed { index, _ -> index != refIndex }
+        val filters = parsePairs(optionArgs, setOf("--field"))
         val field = filters["--field"]
         val ref = if (field == null) FieldRef.parse(refText) else {
             val segments = refText.removePrefix("pv://").split('/')
@@ -184,7 +188,7 @@ class PassVaultCli(
             FieldRef.parse("pv://${segments[0]}/${segments[1]}/$field")
         }
         check(vault.canRead(ref))
-        if ("--reveal" !in args) return report(JsonPrimitive("[redacted]"), json)
+        if (!reveal) return report(JsonPrimitive("[redacted]"), json)
         return reveal(json) { vault.resolve(ref) }
     }
 

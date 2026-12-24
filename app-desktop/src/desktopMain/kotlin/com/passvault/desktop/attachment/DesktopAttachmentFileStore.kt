@@ -240,17 +240,25 @@ private class DesktopPreparedAttachmentOutput(
             output?.close()
             output = null
             if (openAfterCommit) {
-                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE)
+                try {
+                    Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+                }
             } else {
                 val parent = requireNotNull(target.parent)
                 require(parent.toRealPath(LinkOption.NOFOLLOW_LINKS) == parent)
                 require(!Files.isSymbolicLink(target))
-                Files.move(
-                    temporary,
-                    target,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
+                try {
+                    Files.move(
+                        temporary,
+                        target,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+                }
             }
             sinkCommitted = true
         }

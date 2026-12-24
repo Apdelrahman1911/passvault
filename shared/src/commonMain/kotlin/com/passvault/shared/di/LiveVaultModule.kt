@@ -122,3 +122,9 @@ fun org.koin.core.Koin.activeVaultGraph(): org.koin.core.Koin? {
     val manager = getOrNull<VaultSlotManager>() ?: return this
     return manager.activeKoin()
 }
+
+/** Ensure the active vault slot and repository are started and bound for cold-start services. */
+suspend fun org.koin.core.Koin.ensureActiveVaultReady(): Boolean {
+    val manager = getOrNull<VaultSlotManager>() ?: return true
+    return manager.ensureStartedAndBound()
+}

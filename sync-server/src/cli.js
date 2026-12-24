@@ -30,7 +30,7 @@ function tokens(command, args) {
     let token;
     if (command === 'token:create') {
       const scopes = [...new Set(args.scopes.split(','))];
-      if (!isValidOpaqueId(args.account) || !/^[a-zA-Z0-9_-]{1,128}$/.test(args.device) ||
+      if (!isValidOpaqueId(args.account) || !/^[A-Za-z0-9_-]{8,128}$/.test(args.device) ||
           scopes.some(s => !VALID_SCOPES.includes(s))) throw Error('Invalid account, device or scopes');
       if (records.some(r => r.id === args.device && !r.revoked)) throw Error('Device already active');
       token = crypto.randomBytes(32).toString('base64url');

@@ -65,6 +65,10 @@ class DesktopWindowProtectionTest {
                 assertTrue(curtain.isOpaque)
                 assertEquals(Color.BLACK, curtain.background)
 
+                protection.onVaultContentSecured()
+                assertEquals(originalGlassPane, frame.glassPane)
+                assertTrue(protection.isLocked)
+
                 protection.unlock()
                 assertEquals(originalGlassPane, frame.glassPane)
             }

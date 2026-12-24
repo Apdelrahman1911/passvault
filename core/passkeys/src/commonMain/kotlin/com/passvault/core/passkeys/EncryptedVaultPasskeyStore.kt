@@ -29,11 +29,17 @@ class EncryptedVaultPasskeyStore(
     private val crypto: CryptoEngine,
 ) : PasskeyStore {
     override fun byRp(rpId: String): List<PasskeyRecord> = unlocked { key, rows ->
-        buildList {
+        val collected = mutableListOf<PasskeyRecord>()
+        var succeeded = false
+        try {
             for (row in rows.all()) {
                 val record = open(row, key).first
-                if (record.rpId == rpId) add(record) else record.clearSecrets()
+                if (record.rpId == rpId) collected.add(record) else record.clearSecrets()
             }
+            succeeded = true
+            collected
+        } finally {
+            if (!succeeded) collected.forEach(PasskeyRecord::clearSecrets)
         }
     }
 
@@ -143,11 +149,6 @@ class EncryptedVaultPasskeyStore(
         } finally {
             crypto.secureWipe(plain)
         }
-    }
-
-    private fun PasskeyRecord.clearSecrets() {
-        user.fill(0)
-        (key.privateKey as? SigningKey.Software)?.pkcs8?.fill(0)
     }
 
     private fun flag(value: Boolean) = Cbor.Integer(if (value) 1 else 0)

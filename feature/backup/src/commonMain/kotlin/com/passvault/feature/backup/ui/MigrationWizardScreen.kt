@@ -244,7 +244,7 @@ private fun ImportOptions(wizard: MigrationWizard, variant: @Composable (Migrati
     ) {
         wizard.select(format = it)
     }
-    if (state.format != state.exportFormat) variant(state.format)
+    variant(state.format)
     Text(stringResource(Res.string.exp_policy))
     EditorialChoice(state.policy, ConflictPolicy.entries, { stringResource(it.title) }, enabled = !state.isWorking) {
         wizard.select(policy = it)

@@ -31,7 +31,7 @@ internal class DesktopPasskeys(
     private val generations: RevocationGenerationTracker,
 ) {
     fun list(origin: String, rp: String, label: (Int) -> String): JsonObject {
-        require(URI(origin).host == rp)
+        require(CeremonyValidator.isValidRpForOrigin(origin, rp))
         val generation = generations.generation
         val probe = Ceremony(rp, origin, encode(ByteArray(16)), present = true, verified = true)
         CeremonyValidator.validate(probe, create = false)

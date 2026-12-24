@@ -315,7 +315,7 @@ private fun CredentialLoginFields(
                 forceLtr = true,
             )
         }
-    if (state.password.isNotBlank()) {
+    if (state.password.isNotEmpty()) {
         CredentialField(
             stringResource(Res.string.ui_password),
             state.password,

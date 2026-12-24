@@ -987,6 +987,22 @@ class AttachmentRepositoryTest {
         assertFalse(Files.exists(path))
     }
 
+    @Test
+    fun `locked vault rejects attachment deletion without removing metadata or object`() = runTest {
+        val attachment = attachmentRepository.import(
+            credentialId,
+            ByteArraySource("locked-delete.bin", null, byteArrayOf(9, 8, 7)),
+        ).getOrThrow()
+        val path = objectPath(requireEntity(attachment.id))
+        vaultRepository.lock()
+
+        val result = attachmentRepository.delete(credentialId, attachment.id)
+
+        assertTrue(result.isFailure)
+        assertNotNull(database.attachmentDao().getById(attachment.id.value, credentialId.value))
+        assertTrue(Files.exists(path))
+    }
+
     private suspend fun unlockVault() {
         val password = SensitiveText.from(TEST_MASTER_PASSWORD)
         try {

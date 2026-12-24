@@ -46,7 +46,8 @@ internal class AutoLockTimer(
                     // auto-lock is intended to protect against. Activity that
                     // arrived during the lock attempt still earns a normal
                     // inactivity interval; otherwise retry on our own timer.
-                    deadline = latestActivity?.let(::deadlineAfter)
+                    val postLockActivity = activitySignal.takeLatestActivity()
+                    deadline = postLockActivity?.let(::deadlineAfter)
                         ?: retryDeadlineAfter(clock.nowMillis())
                 }
             }

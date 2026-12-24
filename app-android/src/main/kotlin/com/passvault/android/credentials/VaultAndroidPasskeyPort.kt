@@ -3,11 +3,14 @@ package com.passvault.android.credentials
 import com.passvault.core.domain.provider.RevocationGenerationTracker
 import com.passvault.core.passkeys.Algorithm
 import com.passvault.core.passkeys.Ceremony
+import com.passvault.core.passkeys.CeremonyValidator
 import com.passvault.core.passkeys.PasskeyService
 import com.passvault.core.passkeys.RegistrationOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,7 +20,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.net.URI
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -83,20 +85,28 @@ internal class VaultAndroidPasskeyPort(
             requireCurrent(session, generation)
             engine.candidates(verified, allow, generation)
         }
-        val index = when (matches.size) {
-            0 -> null
-            1 -> 0
-            else -> choose(matches.map { it.user })
-        } ?: return null
-        return withContext(Dispatchers.IO) {
-            requireCurrent(session, generation)
-            val result = engine.assert(verified, matches[index].id, allow, generation)
-            requireCurrent(session, generation)
-            response(result.id, result.clientDataJSON) {
-                put("authenticatorData", encode(result.authData))
-                put("signature", encode(result.signature))
-                put("userHandle", encode(result.user))
+        return try {
+            val index = when (matches.size) {
+                0 -> null
+                1 -> 0
+                else -> choose(matches.map { it.user })
+            } ?: return null
+            withContext(Dispatchers.IO) {
+                requireCurrent(session, generation)
+                val result = engine.assert(verified, matches[index].id, allow, generation)
+                try {
+                    requireCurrent(session, generation)
+                    response(result.id, result.clientDataJSON) {
+                        put("authenticatorData", encode(result.authData))
+                        put("signature", encode(result.signature))
+                        put("userHandle", encode(result.user))
+                    }
+                } finally {
+                    result.user.fill(0)
+                }
             }
+        } finally {
+            matches.forEach { it.user.fill(0) }
         }
     }
 
@@ -132,12 +142,16 @@ internal class AndroidPasskeyRequest private constructor(
         private fun registration(json: JsonObject): RegistrationOptions {
             val params = json.getValue("pubKeyCredParams").jsonArray
             require(params.size in 1..64)
-            val selection = json["authenticatorSelection"]?.jsonObject
-            require(selection?.get("authenticatorAttachment") in setOf(null, JsonPrimitive("platform")))
-            val residentKey = selection?.get("residentKey")
+            val rawSelection = json["authenticatorSelection"]
+            require(rawSelection == null || rawSelection is JsonNull || rawSelection is JsonObject)
+            val selection = rawSelection as? JsonObject
+            val attachment = selection?.get("authenticatorAttachment")?.takeUnless { it is JsonNull }
+            require(attachment in setOf(null, JsonPrimitive("platform")))
+            val residentKey = selection?.get("residentKey")?.takeUnless { it is JsonNull }
             require(residentKey in setOf(
                 null, JsonPrimitive("required"), JsonPrimitive("preferred"), JsonPrimitive("discouraged"),
             ))
+            val requireResidentKey = selection?.get("requireResidentKey")?.takeUnless { it is JsonNull }
             return RegistrationOptions(
                 user = decode(json.getValue("user").jsonObject.string("id"), 1..64),
                 algorithms = params.mapNotNull { entry ->
@@ -151,13 +165,15 @@ internal class AndroidPasskeyRequest private constructor(
                 discoverable = when (residentKey?.jsonPrimitive?.content) {
                     "required", "preferred" -> true
                     "discouraged" -> false
-                    else -> selection?.get("requireResidentKey") == JsonPrimitive(true)
+                    else -> requireResidentKey != JsonPrimitive(false)
                 },
             )
         }
 
         private fun JsonObject.credentialIds(key: String): List<ByteArray> {
-            val ids = get(key)?.jsonArray ?: return emptyList()
+            val raw = get(key)
+            if (raw == null || raw is JsonNull) return emptyList()
+            val ids = requireNotNull(raw as? JsonArray)
             require(ids.size <= 128)
             return ids.map {
                 val descriptor = it.jsonObject
@@ -203,7 +219,5 @@ private fun response(
 }.toString()
 
 /** The platform caller verifier already canonicalizes the origin and checks the browser pin. */
-internal fun browserRpMatches(verifiedOrigin: String, rp: String): Boolean {
-    val host = URI(verifiedOrigin).host ?: return false
-    return host == rp || host.endsWith(".$rp")
-}
+internal fun browserRpMatches(verifiedOrigin: String, rp: String): Boolean =
+    CeremonyValidator.isValidRpForOrigin(verifiedOrigin, rp)

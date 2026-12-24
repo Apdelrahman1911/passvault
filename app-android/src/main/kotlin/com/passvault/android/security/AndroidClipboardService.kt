@@ -219,21 +219,24 @@ internal class AndroidClipboardOwnershipCoordinator(
 
     private fun clearIfOwnedLocked(expectedToken: String) {
         when (probeOwnership(expectedToken)) {
-            AndroidClipboardService.ClipboardOwnershipProbe.REPLACED -> {
-                retireOwnershipLocked(expectedToken)
-                return
-            }
-            AndroidClipboardService.ClipboardOwnershipProbe.INACCESSIBLE -> {
-                if (ownedToken == expectedToken || pendingClearToken == expectedToken) {
-                    pendingClearToken = expectedToken
-                    clearJob = null
+            AndroidClipboardService.ClipboardOwnershipProbe.REPLACED -> retireOwnershipLocked(expectedToken)
+            AndroidClipboardService.ClipboardOwnershipProbe.INACCESSIBLE -> deferClearLocked(expectedToken)
+            AndroidClipboardService.ClipboardOwnershipProbe.OWNED -> {
+                try {
+                    platform.clearClip()
+                    retireOwnershipLocked(expectedToken)
+                } catch (_: SecurityException) {
+                    deferClearLocked(expectedToken)
                 }
-                return
             }
-            AndroidClipboardService.ClipboardOwnershipProbe.OWNED -> Unit
         }
-        platform.clearClip()
-        retireOwnershipLocked(expectedToken)
+    }
+
+    private fun deferClearLocked(expectedToken: String) {
+        if (ownedToken == expectedToken || pendingClearToken == expectedToken) {
+            pendingClearToken = expectedToken
+            clearJob = null
+        }
     }
 
     private fun probeOwnership(expectedToken: String): AndroidClipboardService.ClipboardOwnershipProbe {

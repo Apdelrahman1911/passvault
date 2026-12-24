@@ -1,7 +1,9 @@
 package com.passvault.core.security.rotation
 
 import com.passvault.core.crypto.CryptoEngine
+import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.EncryptedData
+import com.passvault.core.crypto.PaddedPayload
 import com.passvault.core.security.audit.SecurityEvent
 
 /** Keys and ciphertext are borrowed for the duration of the adapter's exclusive transaction. */
@@ -48,28 +50,57 @@ class EncryptedRotationStore(
     }
 
     private suspend fun reencrypt(record: RotationRecord, old: ByteArray, fresh: ByteArray, store: RotationGeneration) {
+        val isPadded = CryptoEnvelope.isPaddedPayload(record.encrypted.ciphertext)
         val oldKey = crypto.deriveSubkey(old, record.keyContext).getOrThrow()
         val plain = try {
-            crypto.decrypt(record.encrypted.ciphertext, record.encrypted.nonce, oldKey, record.aad).getOrThrow()
+            PaddedPayload.decrypt(
+                crypto,
+                record.encrypted.ciphertext,
+                record.encrypted.nonce,
+                oldKey,
+                record.aad,
+                MAX_ROTATION_PLAINTEXT_BYTES,
+            ).getOrThrow()
         } finally {
             oldKey.fill(0)
         }
         try {
             val key = crypto.deriveSubkey(fresh, record.keyContext).getOrThrow()
             try {
-                val encrypted = crypto.encrypt(plain, key, record.aad).getOrThrow()
-                val verified = crypto.decrypt(encrypted.ciphertext, encrypted.nonce, key, record.aad).getOrThrow()
-                try {
-                    check(crypto.constantTimeEquals(plain, verified))
-                } finally {
-                    verified.fill(0)
+                val encrypted = if (isPadded) {
+                    PaddedPayload.encrypt(crypto, plain, key, record.aad, MAX_ROTATION_PLAINTEXT_BYTES).getOrThrow()
+                } else {
+                    crypto.encrypt(plain, key, record.aad).getOrThrow()
                 }
-                store.stageVerifiedRecord(RotationRecord(record.keyContext, record.aad, encrypted))
+                var staged = false
+                try {
+                    val verified = PaddedPayload.decrypt(
+                        crypto,
+                        encrypted.ciphertext,
+                        encrypted.nonce,
+                        key,
+                        record.aad,
+                        MAX_ROTATION_PLAINTEXT_BYTES,
+                    ).getOrThrow()
+                    try {
+                        check(crypto.constantTimeEquals(plain, verified))
+                    } finally {
+                        verified.fill(0)
+                    }
+                    store.stageVerifiedRecord(RotationRecord(record.keyContext, record.aad, encrypted))
+                    staged = true
+                } finally {
+                    if (!staged) encrypted.clear()
+                }
             } finally {
                 key.fill(0)
             }
         } finally {
             plain.fill(0)
         }
+    }
+
+    private companion object {
+        const val MAX_ROTATION_PLAINTEXT_BYTES = 16 * 1024 * 1024
     }
 }

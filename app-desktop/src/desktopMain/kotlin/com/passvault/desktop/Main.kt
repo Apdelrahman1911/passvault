@@ -77,18 +77,21 @@ private fun setupDesktopEnvironment() {
     System.setProperty("swing.aatext", "true")
 
     // Platform-specific setup
-    when (val os = getOperatingSystem()) {
+    val os = getOperatingSystem()
+    when (os) {
         OperatingSystem.MACOS -> setupMacOSEnvironment()
         OperatingSystem.WINDOWS -> setupWindowsEnvironment()
         OperatingSystem.LINUX -> setupLinuxEnvironment()
         else -> setupDefaultEnvironment()
     }
 
-    // Set up Look and Feel
-    try {
-        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
-    } catch (_: Exception) {
-        // The platform default look and feel is a safe fallback.
+    // Set up Look and Feel (Linux selects GTK with system fallback in setupLinuxEnvironment)
+    if (os != OperatingSystem.LINUX) {
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+        } catch (_: Exception) {
+            // The platform default look and feel is a safe fallback.
+        }
     }
 
     // Close splash screen if present
@@ -184,7 +187,11 @@ private fun setupLinuxEnvironment() {
     try {
         UIManager.setLookAndFeel("com.sun.java.swing.plaf.gtk.GTKLookAndFeel")
     } catch (_: Exception) {
-        // Fallback to default
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+        } catch (_: Exception) {
+            // Fallback to default
+        }
     }
 }
 

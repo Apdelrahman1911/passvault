@@ -72,9 +72,8 @@ class UnlockViewModel(
                             )
                         }
                         val sessionId = sessionState.sessionId.value
-                        if (lastNavigatedSession != sessionId) {
+                        if (lastNavigatedSession != sessionId && _effect.tryEmit(UnlockEffect.NavigateToVault)) {
                             lastNavigatedSession = sessionId
-                            _effect.tryEmit(UnlockEffect.NavigateToVault)
                         }
                     }
                     is VaultSessionState.Unlocking -> {
@@ -266,9 +265,12 @@ class UnlockViewModel(
 
     private fun unlockWithBiometrics() {
         val currentState = _state.value
+        if (currentState.isLoading) return
         val validationError = currentState.biometricUnlockError()
         when {
-            validationError != null -> _state.update { it.copy(errorMessage = validationError) }
+            validationError != null -> if (!currentState.isLockedOut) {
+                _state.update { it.copy(errorMessage = validationError) }
+            }
             unlockMutex.tryLock() -> startBiometricUnlock()
             else -> Unit
         }

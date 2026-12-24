@@ -32,6 +32,35 @@ internal fun keepassXml(
     unwrap: ((ByteArray) -> ByteArray)? = null,
     innerBinaries: List<String> = emptyList(),
 ): ImportPlan {
+    validateKeepassXmlHeader(text)
+    val root = xmlTree(text)
+    require(root.name == "KeePassFile")
+    unprotectKeepassNodes(root, unwrap)
+    root.child("Meta")?.value("HeaderHash")?.let {
+        require(headerHash == null || Base64.decode(it).contentEquals(headerHash))
+    }
+    val binaries = innerBinaries.mapIndexed { index, content -> index.toString() to content }.toMap() +
+        xmlBinaries(root.child("Meta")?.child("Binaries"))
+    val context = KeepassCollectContext(
+        recycleBinUuid = keepassRecycleBinUuid(root),
+        binaries = binaries,
+        items = mutableListOf(),
+        folders = mutableListOf(),
+    )
+    requireNotNull(root.child("Root")).children.filter { it.name == "Group" }.forEach {
+        collectKeepassGroup(it, null, context)
+    }
+    return ImportPlan(context.items, context.folders)
+}
+
+private class KeepassCollectContext(
+    val recycleBinUuid: String?,
+    val binaries: Map<String, String>,
+    val items: MutableList<InterchangeItem>,
+    val folders: MutableList<InterchangeFolder>,
+)
+
+private fun validateKeepassXmlHeader(text: String) {
     require('\u0000' !in text && "<!DOCTYPE" !in text && "<!ENTITY" !in text)
     if (text.startsWith("<?xml")) {
         val declaration = text.substringBefore("?>")
@@ -39,52 +68,57 @@ internal fun keepassXml(
         val encoding = declarationEncoding.find(declaration)?.groupValues?.get(1)
         require(encoding == null || encoding.equals("UTF-8", ignoreCase = true))
     }
-    val root = xmlTree(text)
-    require(root.name == "KeePassFile")
-    fun unprotect(node: XmlNode) {
-        if (node.attributes["Protected"].equals("True", true)) {
-            val value = requireNotNull(unwrap)(Base64.decode(node.text.toString()))
-            node.text.clear().append(value.decodeToString(throwOnInvalidSequence = true))
-            value.fill(0)
-        }
-        node.children.forEach(::unprotect)
-    }
-    unprotect(root)
-    root.child("Meta")?.value("HeaderHash")?.let {
-        require(headerHash == null || Base64.decode(it).contentEquals(headerHash))
-    }
-    val binaries = innerBinaries.mapIndexed { index, content -> index.toString() to content }.toMap() +
-        xmlBinaries(root.child("Meta")?.child("Binaries"))
-    val items = mutableListOf<InterchangeItem>()
-    val folders = mutableListOf<InterchangeFolder>()
-    fun group(node: XmlNode, parent: String?) {
-        val path = listOfNotNull(parent, node.value("Name")).filter(String::isNotEmpty).joinToString("/")
-        if (path.isNotEmpty()) folders.add(InterchangeFolder(path, node.value("UUID")))
-        node.children.filter { it.name == "Entry" }.mapTo(items) {
-            entry(it, path.takeIf(String::isNotEmpty), binaries)
-        }
-        node.children.filter { it.name == "Group" }.forEach { group(it, path) }
-    }
-    requireNotNull(root.child("Root")).children.filter { it.name == "Group" }.forEach { group(it, null) }
-    return ImportPlan(items, folders)
 }
+
+private fun unprotectKeepassNodes(node: XmlNode, unwrap: ((ByteArray) -> ByteArray)?) {
+    if (node.attributes["Protected"].equals("True", true)) {
+        val value = requireNotNull(unwrap)(Base64.decode(node.text.toString()))
+        node.text.clear().append(value.decodeToString(throwOnInvalidSequence = true))
+        value.fill(0)
+    }
+    node.children.forEach { unprotectKeepassNodes(it, unwrap) }
+}
+
+private fun collectKeepassGroup(node: XmlNode, parent: String?, context: KeepassCollectContext) {
+    val groupUuid = node.value("UUID")
+    if (context.recycleBinUuid != null && groupUuid == context.recycleBinUuid) return
+    val path = listOfNotNull(parent, node.value("Name")).filter(String::isNotEmpty).joinToString("/")
+    if (path.isNotEmpty()) context.folders.add(InterchangeFolder(path, groupUuid))
+    node.children.filter { it.name == "Entry" }.mapTo(context.items) {
+        entry(it, path.takeIf(String::isNotEmpty), context.binaries)
+    }
+    node.children.filter { it.name == "Group" }.forEach {
+        collectKeepassGroup(it, path, context)
+    }
+}
+
+private fun keepassRecycleBinUuid(root: XmlNode): String? = root.child("Meta")
+    ?.takeIf { it.value("RecycleBinEnabled").equals("True", ignoreCase = true) }
+    ?.value("RecycleBinUUID")
+    ?.takeIf(String::isNotBlank)
 
 internal val standardKeys = setOf("Title", "UserName", "Password", "URL", "Notes", "otp")
 
 private fun entry(node: XmlNode, folder: String?, binaries: Map<String, String>): InterchangeItem {
     val pairs = node.children.filter { it.name == "String" }
-    val fields = pairs.associate { requireNotNull(it.value("Key")) to requireNotNull(it.value("Value")) }
+    val fields = pairs.associate { requireNotNull(it.value("Key")) to it.value("Value").orEmpty() }
     val history = node.child("History")?.children.orEmpty().filter { it.name == "Entry" }
+    val totpUri = fields["otp"]?.takeIf(String::isNotBlank) ?: keepassTimeOtpUri(fields)
     val native = InterchangeItem(
-        title = requireNotNull(fields["Title"]), username = fields["UserName"], password = fields["Password"],
-        urls = listOfNotNull(fields["URL"]), notes = fields["Notes"], totp = fields["otp"], folder = folder,
-        sourceItemId = node.value("UUID"),
+        title = fields["Title"].orEmpty(), username = fields["UserName"], password = fields["Password"],
+        urls = listOfNotNull(fields["URL"]?.takeIf(String::isNotBlank)), notes = fields["Notes"], totp = totpUri,
+        folder = folder, sourceItemId = node.value("UUID"),
         tags = node.value("Tags").orEmpty().split(';', ',').map(String::trim).filter(String::isNotEmpty),
-        attachments = node.children.filter { it.name == "Binary" }.map { binary ->
+        attachments = node.children.filter { it.name == "Binary" }.mapNotNull { binary ->
             val name = requireNotNull(binary.value("Key"))
             val value = requireNotNull(binary.child("Value"))
             val reference = value.attributes["Ref"]
-            InterchangeAttachment(name, if (reference == null) value.text.toString() else binaries.getValue(reference))
+            val content = if (reference == null) {
+                value.text.toString()
+            } else {
+                binaries[reference] ?: return@mapNotNull null
+            }
+            InterchangeAttachment(name, content)
         },
         customFields = pairs.filter { it.value("Key") !in standardKeys }.map {
             InterchangeCustomField(it.value("Key").orEmpty(), it.value("Value").orEmpty(),
@@ -116,6 +150,18 @@ private fun entry(node: XmlNode, folder: String?, binaries: Map<String, String>)
         }
     }
     return Json.decodeFromJsonElement(InterchangeItem.serializer(), restored)
+}
+
+private fun keepassTimeOtpUri(fields: Map<String, String>): String? {
+    val secret = fields["TimeOtp-Secret-Base32"]?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val period = fields["TimeOtp-Period"]?.toIntOrNull() ?: 30
+    val digits = fields["TimeOtp-Length"]?.toIntOrNull() ?: 6
+    val algo = when (fields["TimeOtp-Algorithm"]?.uppercase()) {
+        "HMAC-SHA-256", "SHA256" -> "SHA256"
+        "HMAC-SHA-512", "SHA512" -> "SHA512"
+        else -> "SHA1"
+    }
+    return "otpauth://totp/PassVault?secret=$secret&algorithm=$algo&digits=$digits&period=$period"
 }
 
 private fun xmlBinaries(node: XmlNode?): Map<String, String> {

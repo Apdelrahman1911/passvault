@@ -113,7 +113,10 @@ export async function backup(dir, out) {
 }
 
 async function unpack(archive, stage) {
+  const MAX_UNPACKED_FILES = 100_000;
+  const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
   const files = [];
+  let totalBytes = 0;
   let pending = Buffer.alloc(0);
   let size = null;
   let indexed = false;
@@ -140,8 +143,11 @@ async function unpack(archive, stage) {
               checksum !== h.reduce((a,b,i) => a + (i >= 148 && i < 156 ? 32 : b),0)) throw Error('Invalid tar header');
           indexed = name === 'index.json';
           if (!indexed && name !== String(files.length)) throw Error('Unexpected tar name');
+          if (!indexed && files.length >= MAX_UNPACKED_FILES) throw Error('Archive file limit exceeded');
           size = Number.parseInt(octal,8);
           if (size > 64 * 1024 ** 2) throw Error('Archive member too large');
+          totalBytes += size;
+          if (totalBytes > MAX_UNPACKED_BYTES) throw Error('Archive total size limit exceeded');
           remaining = Math.ceil(size/512)*512;
           parts = [];
         }

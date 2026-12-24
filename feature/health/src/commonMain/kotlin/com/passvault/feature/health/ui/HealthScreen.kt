@@ -87,14 +87,14 @@ fun HealthScreen(
             group = group,
             onDismiss = { onEvent(HealthViewModel.HealthEvent.OnDismissDuplicateGroup) },
             onSelectCredential = { credentialId ->
-                onEvent(HealthViewModel.HealthEvent.OnFixWeakPasswordClick(credentialId))
                 onEvent(HealthViewModel.HealthEvent.OnDismissDuplicateGroup)
+                onEvent(HealthViewModel.HealthEvent.OnFixWeakPasswordClick(credentialId))
             },
             onReviewFirst = {
+                onEvent(HealthViewModel.HealthEvent.OnDismissDuplicateGroup)
                 group.credentials.firstOrNull()?.let { first ->
                     onEvent(HealthViewModel.HealthEvent.OnFixWeakPasswordClick(first.credentialId))
                 }
-                onEvent(HealthViewModel.HealthEvent.OnDismissDuplicateGroup)
             },
         )
     }

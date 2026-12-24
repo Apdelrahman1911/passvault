@@ -59,25 +59,27 @@ internal fun bitwarden(root: JsonObject): ImportPlan {
     require(root.str("encrypted") in listOf(null, "false"))
     val folders = root.objects("folders").associate { requireNotNull(it.str("id")) to requireNotNull(it.str("name")) }
     require(root["items"] is JsonArray)
-    val items = root.objects("items").map { row ->
-        val login = row["login"] as? JsonObject
-        val uris = login?.objects("uris").orEmpty().filter { it.str("uri") != null }
-        val folderId = row.str("folderId")
-        InterchangeItem(
-            title = requireNotNull(row.str("name")),
-            type = bitwardenTypes.getOrElse(row.str("type")?.toIntOrNull() ?: 0) { InterchangeItemType.Custom },
-            username = login?.str("username"), password = login?.str("password"), totp = login?.str("totp"),
-            urls = uris.map { requireNotNull(it.str("uri")) }, notes = row.str("notes"),
-            uriMatch = uris.map { it["match"]?.jsonPrimitive?.intOrNull },
-            folder = folderId?.let(folders::getValue), sourceFolderId = folderId, sourceItemId = row.str("id"),
-            card = row["card"] as? JsonObject, identity = row["identity"] as? JsonObject,
-            favorite = row.str("favorite") == "true", reprompt = row.str("reprompt")?.toIntOrNull(),
-            customFields = row.objects("fields").map {
-                InterchangeCustomField(it.str("name").orEmpty(), it.str("value").orEmpty(), it.str("type") == "1")
-            },
-            metadata = buildJsonObject { put("bitwarden", row) },
-        )
-    }
+    val items = root.objects("items")
+        .filter { it.str("deletedDate") == null }
+        .map { row ->
+            val login = row["login"] as? JsonObject
+            val uris = login?.objects("uris").orEmpty().filter { it.str("uri") != null }
+            val folderId = row.str("folderId")
+            InterchangeItem(
+                title = requireNotNull(row.str("name")),
+                type = bitwardenTypes.getOrElse(row.str("type")?.toIntOrNull() ?: 0) { InterchangeItemType.Custom },
+                username = login?.str("username"), password = login?.str("password"), totp = login?.str("totp"),
+                urls = uris.map { requireNotNull(it.str("uri")) }, notes = row.str("notes"),
+                uriMatch = uris.map { it["match"]?.jsonPrimitive?.intOrNull },
+                folder = folderId?.let(folders::get), sourceFolderId = folderId, sourceItemId = row.str("id"),
+                card = row["card"] as? JsonObject, identity = row["identity"] as? JsonObject,
+                favorite = row.str("favorite") == "true", reprompt = row.str("reprompt")?.toIntOrNull(),
+                customFields = row.objects("fields").map {
+                    InterchangeCustomField(it.str("name").orEmpty(), it.str("value").orEmpty(), it.str("type") == "1")
+                },
+                metadata = buildJsonObject { put("bitwarden", row) },
+            )
+        }
     return ImportPlan(items, folders.map { InterchangeFolder(it.value, it.key) })
 }
 
@@ -85,8 +87,15 @@ internal fun onePassword(root: JsonObject): ImportPlan {
     require(root["accounts"] is JsonArray)
     return ImportPlan(root.objects("accounts").flatMap { account ->
         account.objects("vaults").flatMap { vault ->
-            vault.objects("items").map { item -> onePasswordItem(item, account.getValue("attrs").jsonObject,
-                vault.getValue("attrs").jsonObject) }
+            vault.objects("items")
+                .filter { it.str("state")?.lowercase() !in setOf("archived", "trashed") }
+                .map { item ->
+                    onePasswordItem(
+                        item,
+                        account.getValue("attrs").jsonObject,
+                        vault.getValue("attrs").jsonObject,
+                    )
+                }
         }
     })
 }
@@ -112,7 +121,7 @@ internal val categories = mapOf(
 private fun onePasswordItem(item: JsonObject, account: JsonObject, vault: JsonObject): InterchangeItem {
     val overview = item.getValue("overview").jsonObject
     val details = item.getValue("details").jsonObject
-    val fields = details.objects("loginFields").associate { it.str("designation") to it.str("value") }
+    val fields = onePasswordLoginFields(details)
     val sections = details.objects("sections")
     val sectionFields = sections.flatMap { it.objects("fields") }
     val metadata = buildJsonObject {
@@ -132,15 +141,39 @@ private fun onePasswordItem(item: JsonObject, account: JsonObject, vault: JsonOb
         urls = overview.objects("urls").mapNotNull { it.str("url") }
             .ifEmpty { listOfNotNull(overview.str("url")?.takeIf(String::isNotEmpty)) },
         tags = (overview["tags"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull },
-        customFields = sectionFields.mapNotNull { field ->
-            val value = field["value"] as? JsonObject ?: return@mapNotNull null
-            val hidden = value.str("concealed")
-            val content = hidden ?: value.str("string") ?: return@mapNotNull null
-            InterchangeCustomField(field.str("title").orEmpty(), content, hidden != null)
-        },
-        totp = sectionFields.firstNotNullOfOrNull {
-            (it["value"] as? JsonObject)?.str("totp")
-        }, favorite = (item.str("favIndex")?.toIntOrNull() ?: 0) > 0, metadata = metadata,
+        customFields = sectionFields.mapNotNull(::onePasswordSectionField),
+        totp = sectionFields.firstNotNullOfOrNull { (it["value"] as? JsonObject)?.str("totp") },
+        favorite = (item.str("favIndex")?.toIntOrNull() ?: 0) > 0, metadata = metadata,
     )
+}
+
+private fun onePasswordLoginFields(details: JsonObject): Map<String?, String?> = buildMap {
+    for (loginField in details.objects("loginFields")) {
+        val designation = loginField.str("designation")
+        val value = loginField.str("value")
+        if (designation != null && (!containsKey(designation) || !value.isNullOrEmpty())) {
+            put(designation, value)
+        }
+    }
+}
+
+private val onePasswordTextValueKeys = listOf(
+    "string", "email", "phone", "url", "menu", "creditCardType", "gender", "reference",
+)
+
+private val onePasswordPrimitiveValueKeys = listOf("monthYear", "date")
+
+private fun onePasswordSectionField(field: JsonObject): InterchangeCustomField? {
+    val value = field["value"] as? JsonObject ?: return null
+    val isTotp = value.str("totp") != null
+    val hidden = value.str("concealed") ?: value.str("creditCardNumber")
+    val content = if (isTotp) {
+        null
+    } else {
+        hidden
+            ?: onePasswordTextValueKeys.firstNotNullOfOrNull(value::str)
+            ?: onePasswordPrimitiveValueKeys.firstNotNullOfOrNull { value[it]?.jsonPrimitive?.contentOrNull }
+    }
+    return content?.let { InterchangeCustomField(field.str("title").orEmpty(), it, hidden != null) }
 }
 

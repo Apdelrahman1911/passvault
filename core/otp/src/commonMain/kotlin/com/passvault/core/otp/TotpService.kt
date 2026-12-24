@@ -161,33 +161,54 @@ private class TotpEnrollmentParser {
 
     private fun parseUriParts(input: String): ParsedUriParts {
         val withoutScheme = input.substring(OTP_AUTH_PREFIX.length)
+        ensureEnrollment('#' !in withoutScheme, TotpParseError.INVALID_INPUT)
+        val slashIndex = withoutScheme.indexOf('/')
+        val queryIndex = withoutScheme.indexOf('?')
         ensureEnrollment(
-            withoutScheme.substringBefore('/').equals(TOTP_TYPE, ignoreCase = true),
+            slashIndex > 0 && (queryIndex < 0 || slashIndex < queryIndex),
+            TotpParseError.INVALID_INPUT,
+        )
+        ensureEnrollment(
+            withoutScheme.substring(0, slashIndex).equals(TOTP_TYPE, ignoreCase = true),
             TotpParseError.UNSUPPORTED_TYPE,
         )
-        ensureEnrollment('#' !in withoutScheme, TotpParseError.INVALID_INPUT)
 
-        val pathAndQuery = withoutScheme.substringAfter('/', missingDelimiterValue = "")
+        val pathAndQuery = withoutScheme.substring(slashIndex + 1)
         ensureEnrollment(pathAndQuery.isNotEmpty(), TotpParseError.INVALID_INPUT)
-        val label = PercentCodec.decode(pathAndQuery.substringBefore('?'), plusAsSpace = false)
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-            ?: rejectEnrollment(TotpParseError.INVALID_INPUT)
+        val rawLabel = pathAndQuery.substringBefore('?')
         val parameters = parseQuery(pathAndQuery.substringAfter('?', missingDelimiterValue = ""))
         val secret = parameters[SECRET_PARAMETER]
             ?: rejectEnrollment(TotpParseError.INVALID_SECRET)
-        return ParsedUriParts(label = label, parameters = parameters, secret = secret)
+        return ParsedUriParts(label = rawLabel, parameters = parameters, secret = secret)
     }
 
-    private fun parseLabel(label: String, encodedIssuer: String?): ParsedLabel {
-        val labelParts = label.split(':', limit = 2)
-        val labelIssuer = labelParts
-            .takeIf { it.size == 2 }
-            ?.first()
-            ?.trim()
-            ?.takeIf(String::isNotEmpty)
-        val accountName = labelParts.last().trim().takeIf(String::isNotEmpty)
-            ?: rejectEnrollment(TotpParseError.INVALID_INPUT)
+    private fun parseLabel(rawLabel: String, encodedIssuer: String?): ParsedLabel {
+        val rawColon = rawLabel.indexOf(':')
+        val (labelIssuer, accountName) = if (rawColon >= 0) {
+            val rawIssuer = rawLabel.substring(0, rawColon)
+            val decodedIssuer = if (rawIssuer.isEmpty()) {
+                null
+            } else {
+                val decoded = PercentCodec.decode(rawIssuer, plusAsSpace = false)
+                    ?: rejectEnrollment(TotpParseError.INVALID_INPUT)
+                decoded.trim().takeIf(String::isNotEmpty)
+            }
+            val decodedAccount = PercentCodec.decode(rawLabel.substring(rawColon + 1), plusAsSpace = false)
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?: rejectEnrollment(TotpParseError.INVALID_INPUT)
+            decodedIssuer to decodedAccount
+        } else {
+            val decoded = PercentCodec.decode(rawLabel, plusAsSpace = false)
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?: rejectEnrollment(TotpParseError.INVALID_INPUT)
+            val labelParts = decoded.split(':', limit = 2)
+            val parsedIssuer = labelParts.takeIf { it.size == 2 }?.first()?.trim()?.takeIf(String::isNotEmpty)
+            val parsedAccount = labelParts.last().trim().takeIf(String::isNotEmpty)
+                ?: rejectEnrollment(TotpParseError.INVALID_INPUT)
+            parsedIssuer to parsedAccount
+        }
         val queryIssuer = encodedIssuer?.trim()?.takeIf(String::isNotEmpty)
         ensureEnrollment(
             labelIssuer == null || queryIssuer == null || labelIssuer == queryIssuer,

@@ -84,6 +84,11 @@ internal object SyncCheckpointTable {
         }
     }
 
+    suspend fun clear(connection: PooledConnection) {
+        if (!tableExists(connection)) return
+        connection.usePrepared("DELETE FROM sync_checkpoint_state") { it.step() }
+    }
+
     suspend fun rekey(
         connection: PooledConnection,
         crypto: CryptoEngine,

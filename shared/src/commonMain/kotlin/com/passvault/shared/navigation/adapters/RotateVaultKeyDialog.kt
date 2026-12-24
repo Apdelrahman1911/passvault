@@ -5,6 +5,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,40 +18,71 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun RotateVaultKeyDialog(rotate: suspend (SensitiveText, SensitiveText) -> Unit, dismiss: () -> Unit) {
-    var current by remember { mutableStateOf("") }
-    var replacement by remember { mutableStateOf("") }
-    var confirmation by remember { mutableStateOf("") }
+    val current = remember { mutableStateOf("") }
+    val replacement = remember { mutableStateOf("") }
+    val confirmation = remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val replacementAccepted = remember(replacement.value) {
+        replacement.value.isNotEmpty() && MasterPasswordPolicy.accepts(replacement.value)
+    }
     AlertDialog(
-        onDismissRequest = dismiss,
+        onDismissRequest = { if (!busy) dismiss() },
         title = { Text(stringResource(Res.string.exp_rotate)) },
-        text = {
-            Column {
-                Text(stringResource(Res.string.exp_reauth))
-                SecureTextField(current, { current = it }, label = stringResource(Res.string.ui_current_password))
-                SecureTextField(replacement, { replacement = it }, label = stringResource(Res.string.ui_new_password))
-                SecureTextField(
-                    confirmation, { confirmation = it }, label = stringResource(Res.string.ui_confirm_new_password),
-                )
-            }
-        },
+        text = { RotatePasswordFields(current, replacement, confirmation, busy) },
         confirmButton = {
-            ItemAction(Res.string.exp_rotate, current.isNotEmpty() && replacement.isNotEmpty() &&
-                replacement == confirmation && replacement != current) {
-                val old = SensitiveText.from(current)
-                val new = SensitiveText.from(replacement)
-                current = ""
-                replacement = ""
-                confirmation = ""
+            ItemAction(
+                Res.string.exp_rotate,
+                !busy && current.value.isNotEmpty() && replacementAccepted &&
+                    replacement.value == confirmation.value && replacement.value != current.value,
+            ) {
+                val old = SensitiveText.from(current.value)
+                val new = SensitiveText.from(replacement.value)
+                current.value = ""
+                replacement.value = ""
+                confirmation.value = ""
+                busy = true
                 try {
                     require(MasterPasswordPolicy.accepts(new))
                     rotate(old, new)
                     dismiss()
                 } finally {
+                    busy = false
                     old.clear()
                     new.clear()
                 }
             }
         },
-        dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } },
+        dismissButton = {
+            TextButton(onClick = dismiss, enabled = !busy) {
+                Text(stringResource(Res.string.action_cancel))
+            }
+        },
     )
+}
+
+@Composable
+private fun RotatePasswordFields(
+    current: MutableState<String>,
+    replacement: MutableState<String>,
+    confirmation: MutableState<String>,
+    busy: Boolean,
+) {
+    Column {
+        Text(stringResource(Res.string.exp_reauth))
+        SecureTextField(
+            current.value,
+            { if (!busy) current.value = it },
+            label = stringResource(Res.string.ui_current_password),
+        )
+        SecureTextField(
+            replacement.value,
+            { if (!busy) replacement.value = it },
+            label = stringResource(Res.string.ui_new_password),
+        )
+        SecureTextField(
+            confirmation.value,
+            { if (!busy) confirmation.value = it },
+            label = stringResource(Res.string.ui_confirm_new_password),
+        )
+    }
 }

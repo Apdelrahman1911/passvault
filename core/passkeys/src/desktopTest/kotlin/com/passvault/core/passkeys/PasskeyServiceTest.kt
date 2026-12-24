@@ -17,14 +17,30 @@ import kotlin.test.assertTrue
 private class MemoryStore : PasskeyStore {
     val records = mutableListOf<PasskeyRecord>()
     var count = 0L
-    override fun byRp(rpId: String) = records.filter { it.rpId == rpId }
+    override fun byRp(rpId: String) = records.filter { it.rpId == rpId }.map(::copyOf)
     @Synchronized
     override fun insert(record: PasskeyRecord, exclude: List<ByteArray>, checkGeneration: () -> Unit) {
         checkGeneration()
-        check(byRp(record.rpId).none { exclude.any(it.id::contentEquals) })
+        check(records.filter { it.rpId == record.rpId }.none { exclude.any(it.id::contentEquals) })
         check(records.none { it.id.contentEquals(record.id) })
         check(records.none { it.key.publicKey.encode().contentEquals(record.key.publicKey.encode()) })
-        records.add(record)
+        records.add(copyOf(record))
+    }
+
+    private fun copyOf(record: PasskeyRecord): PasskeyRecord {
+        val copiedKey = when (val priv = record.key.privateKey) {
+            is SigningKey.Software -> SigningKey.Software(priv.pkcs8.copyOf())
+            is SigningKey.Hardware -> SigningKey.Hardware(priv.handle)
+        }
+        return PasskeyRecord(
+            record.id.copyOf(),
+            record.rpId,
+            record.user.copyOf(),
+            GeneratedKey(CosePublicKey.decode(record.key.publicKey.encode()), copiedKey),
+            record.discoverable,
+            record.eligible,
+            record.backedUp,
+        )
     }
 
     @Synchronized

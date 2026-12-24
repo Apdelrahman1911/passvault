@@ -358,15 +358,17 @@ class AttachmentRepositoryImpl(
     ): Result<Unit> = withAttachmentOperation {
         repositoryResult {
             recoverInterruptedOperations()
-            val entity = requireAttachment(credentialId, attachmentId)
-            val storageKind = entity.requireStableStorageKind()
-            // The Room delete is the commit point. If it fails, the row still
-            // references an intact object. Only a validated managed row grants
-            // authority to delete a filesystem object.
-            attachmentDao.deleteById(entity.id)
-            if (storageKind == AttachmentStorageKind.MANAGED) {
-                recoveryCompleted = false
-                withContext(NonCancellable) { runCatching { blobStore.delete(entity.storagePath) } }
+            sessionManager.withUnlockedSession {
+                val entity = requireAttachment(credentialId, attachmentId)
+                val storageKind = entity.requireStableStorageKind()
+                // The Room delete is the commit point. If it fails, the row still
+                // references an intact object. Only a validated managed row grants
+                // authority to delete a filesystem object.
+                attachmentDao.deleteById(entity.id)
+                if (storageKind == AttachmentStorageKind.MANAGED) {
+                    recoveryCompleted = false
+                    withContext(NonCancellable) { runCatching { blobStore.delete(entity.storagePath) } }
+                }
             }
             Unit
         }

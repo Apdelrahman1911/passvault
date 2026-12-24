@@ -71,12 +71,18 @@ internal class CredentialEventRouter(
     private fun handleOrganization(event: CredentialEvent) {
         when (event) {
             is CredentialEvent.OnUrlAdded -> {
-                if (state.value.urls.size >= MAX_URL_COUNT) {
+                val added = event.url.takeCodePoints(MAX_URL_LENGTH + 1)
+                val nextUrls = if (state.value.urls.isEmpty() && added.isEmpty()) {
+                    listOf("", "")
+                } else {
+                    state.value.urls + added
+                }
+                if (nextUrls.size > MAX_URL_COUNT) {
                     state.update { it.copy(errorMessage = uiText(Res.string.validation_credential_urls_too_many)) }
                 } else {
                     updateState {
                         it.copy(
-                            urls = it.urls + event.url.takeCodePoints(MAX_URL_LENGTH + 1),
+                            urls = nextUrls,
                             urlErrors = emptyMap(),
                         )
                     }

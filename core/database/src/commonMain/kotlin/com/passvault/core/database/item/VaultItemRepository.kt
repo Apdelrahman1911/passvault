@@ -359,9 +359,23 @@ class VaultItemRepository(
 
     suspend fun revisions(id: CredentialId): List<String> = session.withUnlockedSession { dao.revisions(id.value) }
 
-    suspend fun restoreRevision(id: CredentialId, revision: String): VaultItem = mutate(id) { _, key ->
+    suspend fun restoreRevision(id: CredentialId, revision: String): VaultItem = mutate(id) { previous, key ->
         val row = requireNotNull(dao.revision(id.value, revision))
-        decode(ItemStateEntity(row.credentialId, row.revisionId, row.nonce, row.payload), key, ItemPurpose.HISTORY)
+        val restored = decode(
+            ItemStateEntity(row.credentialId, row.revisionId, row.nonce, row.payload),
+            key,
+            ItemPurpose.HISTORY,
+        )
+        val folder = restored.folder?.takeIf { database.folderDao().exists(it.value) }
+        val existingTags = restored.tags.filter { database.tagDao().exists(it.value) }.toSet()
+        restored.copy(
+            createdAt = previous.createdAt,
+            folder = folder,
+            tags = existingTags,
+            attachments = previous.attachments,
+            deletedAt = null,
+            trashPurgeAt = null,
+        )
     }
 
     suspend fun clearHistory(id: CredentialId) = session.withUnlockedSession {
@@ -378,33 +392,44 @@ class VaultItemRepository(
         val to = target.attachmentLifecycle as? AttachmentRepositoryImpl
         suspend fun copy(): VaultItem = session.withUnlockedSession { sourceKey ->
             val source = requireNotNull(readCurrent(id, sourceKey))
-            check(source.deletedAt == null)
-            val rows = database.attachmentDao().getByCredential(id.value)
-            suspend fun insert(targetKey: ByteArray) = target.database.useWriterConnection { connection ->
-                connection.immediateTransaction {
-                    val now = now()
-                    val copy = source.copy(
-                        id = CredentialId(uuid()), revision = uuid(), createdAt = now, updatedAt = now,
-                        folder = source.folder.takeIf { target === this@VaultItemRepository },
-                        tags = if (target === this@VaultItemRepository) source.tags else emptySet(),
-                        lastUsedAt = null, attachments = emptyList(), body = portableBody(source.body),
-                    )
-                    target.insertAnchor(copy, targetKey)
-                    val ids = rows.associate { row ->
-                        AttachmentId(row.id) to requireNotNull(from).copyUnlocked(
-                            row, sourceKey, requireNotNull(to), copy.id, targetKey,
-                        ).id
+            var succeeded = false
+            try {
+                check(source.deletedAt == null)
+                val rows = database.attachmentDao().getByCredential(id.value)
+                suspend fun insert(targetKey: ByteArray) = target.database.useWriterConnection { connection ->
+                    connection.immediateTransaction {
+                        val now = now()
+                        val copy = source.copy(
+                            id = CredentialId(uuid()), revision = uuid(), createdAt = now, updatedAt = now,
+                            folder = source.folder.takeIf { target === this@VaultItemRepository },
+                            tags = if (target === this@VaultItemRepository) source.tags else emptySet(),
+                            lastUsedAt = null, attachments = emptyList(), body = portableBody(source.body),
+                        )
+                        target.insertAnchor(copy, targetKey)
+                        val ids = rows.associate { row ->
+                            AttachmentId(row.id) to requireNotNull(from).copyUnlocked(
+                                row, sourceKey, requireNotNull(to), copy.id, targetKey,
+                            ).id
+                        }
+                        val originalBody = copy.body
+                        val body = if (originalBody is ItemPayload.EncryptedFile) {
+                            ItemPayload.EncryptedFile(originalBody.files.map(ids::getValue))
+                        } else copy.body
+                        val item = copy.copy(body = body, attachments = ids.values.toList())
+                        target.insertState(item, targetKey)
+                        item
                     }
-                    val originalBody = copy.body
-                    val body = if (originalBody is ItemPayload.EncryptedFile) {
-                        ItemPayload.EncryptedFile(originalBody.files.map(ids::getValue))
-                    } else copy.body
-                    val item = copy.copy(body = body, attachments = ids.values.toList())
-                    target.insertState(item, targetKey)
-                    item
                 }
+                val result = if (session === target.session) {
+                    insert(sourceKey)
+                } else {
+                    target.session.withUnlockedSession(::insert)
+                }
+                succeeded = true
+                result
+            } finally {
+                if (!succeeded) source.clearSensitiveValues()
             }
-            if (session === target.session) insert(sourceKey) else target.session.withUnlockedSession(::insert)
         }
         return if (from != null && to != null) from.withCopyLocks(to) { copy() } else copy()
     }
@@ -430,25 +455,13 @@ class VaultItemRepository(
         deleteTrashed(id, expectedRevision = null)
     }
 
-    private suspend fun deleteTrashed(id: CredentialId, expectedRevision: String?) {
-        val item = session.withUnlockedSession { key -> decode(requireNotNull(dao.state(id.value)), key) }
-        try {
-            check(item.deletedAt != null && (expectedRevision == null || expectedRevision == item.revision))
-        } finally {
-            item.clearSensitiveValues()
-        }
-        attachmentLifecycle.deleteCredentialAndAttachments(id.value, session) {
-            database.useWriterConnection { connection ->
-                connection.immediateTransaction {
-                    check(dao.state(id.value)?.revisionId == item.revision)
-                    if (attachmentLifecycle === DatabaseOnlyAttachmentLifecycleManager) {
-                        check(database.attachmentDao().getByCredential(id.value).none { it.referencesManagedObject() })
-                    }
-                    database.credentialDao().deleteCredentialAndRefreshCount(id.value)
-                }
-            }
-        }
-    }
+    private suspend fun deleteTrashed(id: CredentialId, expectedRevision: String?): Boolean =
+        deleteTrashedItem(
+            id = id,
+            expectedRevision = expectedRevision,
+            context = TrashDeleteContext(session, database, attachmentLifecycle),
+            decodeState = { row, key -> decode(row, key) },
+        )
 
     suspend fun purgeExpiredTrash(nowMs: Long) {
         var after = ""
@@ -584,29 +597,8 @@ class VaultItemRepository(
 
     /** Authenticating each row releases its plaintext before advancing the staging cursor. */
     internal suspend fun verifyAll() = session.withUnlockedSession { key ->
-        var after = ""
-        while (true) {
-            val page = database.vaultBackupDao().getCredentialPage(after, 4)
-            if (page.isEmpty()) break
-            for (anchor in page) {
-                val id = CredentialId(anchor.id)
-                verifyReadable { requireNotNull(readCurrent(id, key)) }
-                for (revision in dao.revisions(id.value)) {
-                    val row = requireNotNull(dao.revision(id.value, revision))
-                    val envelope = ItemStateEntity(row.credentialId, row.revisionId, row.nonce, row.payload)
-                    verifyReadable { decode(envelope, key, ItemPurpose.HISTORY) }
-                }
-            }
-            after = page.last().id
-        }
-    }
-
-    private inline fun verifyReadable(read: () -> VaultItem) {
-        try {
-            read().clearSensitiveValues()
-        } catch (_: UnsupportedItemFormatException) {
-            // The authenticated envelope and owner survived staging; only this reader lacks the payload codec.
-            return
+        verifyAllItems(database, { readCurrent(it, key) }) { row ->
+            decode(row, key, ItemPurpose.HISTORY)
         }
     }
 
@@ -661,21 +653,106 @@ class VaultItemRepository(
     }
 
     private suspend fun vaultId() = requireNotNull(database.vaultBackupDao().getVaultMetadata()).vaultId
-
-    private fun VaultItem.anchor() = Credential(
-        id = id, type = CredentialType.SecureNote, title = "", username = null, email = null, password = null,
-        urls = emptyList(), notes = null, recoveryCodes = emptyList(), apiKeys = emptyList(), licenseKeys = emptyList(),
-        customFields = emptyList(), folderId = folder, tagIds = tags, isFavorite = false,
-        attachments = emptyList(), passwordHistory = emptyList(), createdAt = Instant.fromEpochMilliseconds(createdAt),
-        updatedAt = Instant.fromEpochMilliseconds(updatedAt), lastUsedAt = null,
-    )
-
     private fun uuid() = Uuid.random().toString()
     private fun now() = clock.now().toEpochMilliseconds()
 
     private companion object {
         const val SUMMARY_PAGE_LIMIT = 128
     }
+}
+
+private fun VaultItem.anchor() = Credential(
+    id = id, type = CredentialType.SecureNote, title = "", username = null, email = null, password = null,
+    urls = emptyList(), notes = null, recoveryCodes = emptyList(), apiKeys = emptyList(), licenseKeys = emptyList(),
+    customFields = emptyList(), folderId = folder, tagIds = tags, isFavorite = false,
+    attachments = emptyList(), passwordHistory = emptyList(), createdAt = Instant.fromEpochMilliseconds(createdAt),
+    updatedAt = Instant.fromEpochMilliseconds(updatedAt), lastUsedAt = null,
+)
+
+private inline fun verifyReadable(read: () -> VaultItem) {
+    try {
+        read().clearSensitiveValues()
+    } catch (_: UnsupportedItemFormatException) {
+        // The authenticated envelope and owner survived staging; only this reader lacks the payload codec.
+        return
+    }
+}
+
+private class TrashDeleteContext(
+    val session: VaultSessionManager,
+    val database: VaultDatabase,
+    val attachmentLifecycle: AttachmentLifecycleManager,
+)
+
+private suspend fun verifyAllItems(
+    database: VaultDatabase,
+    readCurrent: suspend (CredentialId) -> VaultItem?,
+    decodeHistory: suspend (ItemStateEntity) -> VaultItem,
+) {
+    val dao = database.itemEnvelopeDao()
+    var after = ""
+    while (true) {
+        val page = database.vaultBackupDao().getCredentialPage(after, 4)
+        if (page.isEmpty()) break
+        for (anchor in page) {
+            val id = CredentialId(anchor.id)
+            verifyReadable { requireNotNull(readCurrent(id)) }
+            for (revision in dao.revisions(id.value)) {
+                val row = requireNotNull(dao.revision(id.value, revision))
+                val envelope = ItemStateEntity(row.credentialId, row.revisionId, row.nonce, row.payload)
+                verifyReadable { decodeHistory(envelope) }
+            }
+        }
+        after = page.last().id
+    }
+}
+
+private suspend fun deleteTrashedItem(
+    id: CredentialId,
+    expectedRevision: String?,
+    context: TrashDeleteContext,
+    decodeState: suspend (ItemStateEntity, ByteArray) -> VaultItem,
+): Boolean {
+    val dao = context.database.itemEnvelopeDao()
+    val stateRow = context.session.withUnlockedSession { dao.state(id.value) }
+    val revision = if (stateRow == null) {
+        check(expectedRevision != null) { "Item state missing" }
+        null
+    } else {
+        context.session.withUnlockedSession { key ->
+            val item = decodeState(stateRow, key)
+            try {
+                if (expectedRevision != null && (item.deletedAt == null || expectedRevision != item.revision)) {
+                    null
+                } else {
+                    check(item.deletedAt != null && (expectedRevision == null || expectedRevision == item.revision))
+                    item.revision
+                }
+            } finally {
+                item.clearSensitiveValues()
+            }
+        }
+    }
+    var deleted = false
+    if (revision != null) {
+        context.attachmentLifecycle.deleteCredentialAndAttachments(id.value, context.session) {
+            context.database.useWriterConnection { connection ->
+                connection.immediateTransaction {
+                    val currentRevision = dao.state(id.value)?.revisionId
+                    if (expectedRevision == null || currentRevision == revision) {
+                        check(currentRevision == revision)
+                        if (context.attachmentLifecycle === DatabaseOnlyAttachmentLifecycleManager) {
+                            val attachments = context.database.attachmentDao().getByCredential(id.value)
+                            check(attachments.none { it.referencesManagedObject() })
+                        }
+                        context.database.credentialDao().deleteCredentialAndRefreshCount(id.value)
+                        deleted = true
+                    }
+                }
+            }
+        }
+    }
+    return deleted
 }
 
 private const val SYNC_REVISION = "sync-item-v1"

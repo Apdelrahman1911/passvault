@@ -16,6 +16,7 @@ import io.github.nativra.ui.button.AdaptiveIconButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.domain.item.VaultItem
 import com.passvault.core.domain.model.CredentialId
 import com.passvault.shared.di.VaultItemAccess
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -155,6 +157,12 @@ private fun DetailValue(
     copy: (String) -> Unit,
 ) {
     var visible by remember(value) { mutableStateOf(false) }
+    LaunchedEffect(visible, value, masked) {
+        if (visible && masked) {
+            delay(15_000L)
+            visible = false
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

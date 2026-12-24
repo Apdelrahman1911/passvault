@@ -96,6 +96,28 @@ class InterchangeTest {
     }
 
     @Test
+    fun bitwardenToleratesDanglingFolderIdAndSkipsTrashedItems() {
+        val json = """{"encrypted":false,"folders":[{"id":"f1","name":"Work"}],"items":[
+            {"type":1,"name":"orphan","folderId":"missing-folder","login":{"username":"u","password":"p"}},
+            {"type":1,"name":"deleted","deletedDate":"2026-01-01T00:00:00Z","login":{"username":"x","password":"y"}}
+        ]}"""
+        val parsed = InterchangeImporter.parse(json.encodeToByteArray()).items
+        assertEquals(1, parsed.size)
+        assertEquals("orphan", parsed.single().title)
+        assertEquals(null, parsed.single().folder)
+    }
+
+    @Test
+    fun csvSkipsBlankLinesAndSupportsFirefoxHeaderWithoutTitle() {
+        val firefox = "url,username,password\r\nhttps://example.test/login,alice,secret\r\n\r\n"
+        val parsed = InterchangeImporter.parse(firefox.encodeToByteArray()).items
+        assertEquals(1, parsed.size)
+        assertEquals("example.test", parsed.single().title)
+        assertEquals("alice", parsed.single().username)
+        assertEquals(null, parsed.single().totp)
+    }
+
+    @Test
     fun archiveLimits() {
         fun archive(name: String, bytes: ByteArray): ByteArray {
             val output = ByteArrayOutputStream()

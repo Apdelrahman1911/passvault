@@ -122,8 +122,9 @@ internal fun openKdbx(bytes: ByteArray, password: ByteArray): ImportPlan {
     val source = buffer(bytes)
     require(source.take(8).toHexString() == "03d9a29a67fb4bb5")
     val version = source.int
-    require(version == 0x30001 || version == 0x40000)
-    val old = version == 0x30001
+    val major = version ushr 16
+    require(major == 3 || major == 4)
+    val old = major == 3
     val fields = source.fields(old)
     require(source.offset <= 65536 && fields.getValue(4).size == 32)
     val header = bytes.copyOf(source.offset)
@@ -155,13 +156,14 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
     val inner = if (old) fields else reader.fields(false, attachments)
     val id = buffer(inner.getValue(if (old) 10 else 1)).int
     val seed = inner.getValue(if (old) 8 else 2)
-    val stream = when (id) {
-        2 -> StreamCipher(sha256(seed), "e830094b97205d2a".hexToByteArray(), true)
-        3 -> sha512(seed).let { StreamCipher(it.copyOf(32), it.copyOfRange(32, 44), false) }
+    val stream: (ByteArray) -> ByteArray = when (id) {
+        0 -> { raw -> raw }
+        2 -> StreamCipher(sha256(seed), "e830094b97205d2a".hexToByteArray(), true)::apply
+        3 -> sha512(seed).let { StreamCipher(it.copyOf(32), it.copyOfRange(32, 44), false)::apply }
         else -> error("Unsupported protected stream")
     }
     val xml = reader.take(reader.remaining()).decodeToString(throwOnInvalidSequence = true)
-    return keepassXml(xml, hash, stream::apply, attachments)
+    return keepassXml(xml, hash, stream, attachments)
 }
 
 private fun decryptPayload(fields: Map<Int, ByteArray>, key: ByteArray, encrypted: ByteArray): ByteArray =
