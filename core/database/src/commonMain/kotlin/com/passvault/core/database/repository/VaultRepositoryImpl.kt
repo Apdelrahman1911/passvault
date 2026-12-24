@@ -391,7 +391,7 @@ class VaultRepositoryImpl(
                 validateMetadataForUnlock(metadata)
                 candidateVek = vaultKey.copyOf()
                 verifyBiometricVaultKey(metadata, candidateVek)
-                vaultMetadataDao.clearPasswordAttemptState()
+                clearPasswordAttemptState()
                 Result.success(openSession(candidateVek, unlockGeneration))
             } catch (cancel: CancellationException) {
                 _sessionState.value = VaultSessionState.Locked()

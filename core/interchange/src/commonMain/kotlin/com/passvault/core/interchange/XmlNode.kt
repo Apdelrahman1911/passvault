@@ -55,11 +55,17 @@ internal fun keepassXml(
     }
     val binaries = innerBinaries.mapIndexed { index, content -> index.toString() to content }.toMap() +
         xmlBinaries(root.child("Meta")?.child("Binaries"))
+    val recycleBinUuid = root.child("Meta")
+        ?.takeIf { it.value("RecycleBinEnabled").equals("True", ignoreCase = true) }
+        ?.value("RecycleBinUUID")
+        ?.takeIf(String::isNotBlank)
     val items = mutableListOf<InterchangeItem>()
     val folders = mutableListOf<InterchangeFolder>()
     fun group(node: XmlNode, parent: String?) {
+        val groupUuid = node.value("UUID")
+        if (recycleBinUuid != null && groupUuid == recycleBinUuid) return
         val path = listOfNotNull(parent, node.value("Name")).filter(String::isNotEmpty).joinToString("/")
-        if (path.isNotEmpty()) folders.add(InterchangeFolder(path, node.value("UUID")))
+        if (path.isNotEmpty()) folders.add(InterchangeFolder(path, groupUuid))
         node.children.filter { it.name == "Entry" }.mapTo(items) {
             entry(it, path.takeIf(String::isNotEmpty), binaries)
         }
@@ -73,18 +79,20 @@ internal val standardKeys = setOf("Title", "UserName", "Password", "URL", "Notes
 
 private fun entry(node: XmlNode, folder: String?, binaries: Map<String, String>): InterchangeItem {
     val pairs = node.children.filter { it.name == "String" }
-    val fields = pairs.associate { requireNotNull(it.value("Key")) to requireNotNull(it.value("Value")) }
+    val fields = pairs.associate { requireNotNull(it.value("Key")) to it.value("Value").orEmpty() }
     val history = node.child("History")?.children.orEmpty().filter { it.name == "Entry" }
+    val totpUri = fields["otp"]?.takeIf(String::isNotBlank) ?: keepassTimeOtpUri(fields)
     val native = InterchangeItem(
-        title = requireNotNull(fields["Title"]), username = fields["UserName"], password = fields["Password"],
-        urls = listOfNotNull(fields["URL"]), notes = fields["Notes"], totp = fields["otp"], folder = folder,
-        sourceItemId = node.value("UUID"),
+        title = fields["Title"].orEmpty(), username = fields["UserName"], password = fields["Password"],
+        urls = listOfNotNull(fields["URL"]?.takeIf(String::isNotBlank)), notes = fields["Notes"], totp = totpUri,
+        folder = folder, sourceItemId = node.value("UUID"),
         tags = node.value("Tags").orEmpty().split(';', ',').map(String::trim).filter(String::isNotEmpty),
-        attachments = node.children.filter { it.name == "Binary" }.map { binary ->
+        attachments = node.children.filter { it.name == "Binary" }.mapNotNull { binary ->
             val name = requireNotNull(binary.value("Key"))
             val value = requireNotNull(binary.child("Value"))
             val reference = value.attributes["Ref"]
-            InterchangeAttachment(name, if (reference == null) value.text.toString() else binaries.getValue(reference))
+            val content = if (reference == null) value.text.toString() else binaries[reference] ?: return@mapNotNull null
+            InterchangeAttachment(name, content)
         },
         customFields = pairs.filter { it.value("Key") !in standardKeys }.map {
             InterchangeCustomField(it.value("Key").orEmpty(), it.value("Value").orEmpty(),
@@ -116,6 +124,18 @@ private fun entry(node: XmlNode, folder: String?, binaries: Map<String, String>)
         }
     }
     return Json.decodeFromJsonElement(InterchangeItem.serializer(), restored)
+}
+
+private fun keepassTimeOtpUri(fields: Map<String, String>): String? {
+    val secret = fields["TimeOtp-Secret-Base32"]?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val period = fields["TimeOtp-Period"]?.toIntOrNull() ?: 30
+    val digits = fields["TimeOtp-Length"]?.toIntOrNull() ?: 6
+    val algo = when (fields["TimeOtp-Algorithm"]?.uppercase()) {
+        "HMAC-SHA-256", "SHA256" -> "SHA256"
+        "HMAC-SHA-512", "SHA512" -> "SHA512"
+        else -> "SHA1"
+    }
+    return "otpauth://totp/PassVault?secret=$secret&algorithm=$algo&digits=$digits&period=$period"
 }
 
 private fun xmlBinaries(node: XmlNode?): Map<String, String> {

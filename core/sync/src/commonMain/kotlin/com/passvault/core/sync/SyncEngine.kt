@@ -31,6 +31,7 @@ class SyncResult(
     val checkpoint: SyncCheckpoint?,
     val items: Map<String, Fields>,
     val conflicts: Map<String, SyncConflict>,
+    val kinds: Map<String, SyncDeltaOperation> = emptyMap(),
 ) : RedactedSyncValue()
 
 /** Atomically commit successful results. Resolve every conflict before committing a conflicting result. */
@@ -66,7 +67,8 @@ class SyncEngine(
             if (remote != null && (merged.conflicts.isNotEmpty() || merged.items == records)) {
                 val pin = SyncCheckpoint(remote.manifestRevision, remote.epoch,
                     requireNotNull(head).bytes.digest(), records, remote.addresses())
-                return@withLock SyncResult(pin, merged.items, merged.conflicts)
+                val resolvedKinds = remote.objects.mapValues { it.value.type } + kinds
+                return@withLock SyncResult(pin, merged.items, merged.conflicts, resolvedKinds)
             }
             val next = update(remote, merged.items, records, now, head?.bytes?.digest(), kinds)
             val bytes = codec.encode(next)
@@ -74,7 +76,8 @@ class SyncEngine(
             if (transport.putManifest(HEAD, bytes, head?.etag) != null) {
                 val pin = SyncCheckpoint(next.manifestRevision, next.epoch, bytes.digest(), merged.items,
                     next.addresses())
-                return@withLock SyncResult(pin, merged.items, emptyMap())
+                val resolvedKinds = next.objects.mapValues { it.value.type } + kinds
+                return@withLock SyncResult(pin, merged.items, emptyMap(), resolvedKinds)
             }
         }
         error("Manifest changed during all CAS attempts")

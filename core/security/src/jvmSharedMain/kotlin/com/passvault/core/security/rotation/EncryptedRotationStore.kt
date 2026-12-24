@@ -72,8 +72,9 @@ class EncryptedRotationStore(
                 } else {
                     crypto.encrypt(plain, key, record.aad).getOrThrow()
                 }
-                val verified = try {
-                    PaddedPayload.decrypt(
+                var staged = false
+                try {
+                    val verified = PaddedPayload.decrypt(
                         crypto,
                         encrypted.ciphertext,
                         encrypted.nonce,
@@ -81,23 +82,15 @@ class EncryptedRotationStore(
                         record.aad,
                         MAX_ROTATION_PLAINTEXT_BYTES,
                     ).getOrThrow()
-                } catch (error: Throwable) {
-                    encrypted.clear()
-                    throw error
-                }
-                try {
-                    check(crypto.constantTimeEquals(plain, verified))
-                } catch (error: Throwable) {
-                    encrypted.clear()
-                    throw error
-                } finally {
-                    verified.fill(0)
-                }
-                try {
+                    try {
+                        check(crypto.constantTimeEquals(plain, verified))
+                    } finally {
+                        verified.fill(0)
+                    }
                     store.stageVerifiedRecord(RotationRecord(record.keyContext, record.aad, encrypted))
-                } catch (error: Throwable) {
-                    encrypted.clear()
-                    throw error
+                    staged = true
+                } finally {
+                    if (!staged) encrypted.clear()
                 }
             } finally {
                 key.fill(0)

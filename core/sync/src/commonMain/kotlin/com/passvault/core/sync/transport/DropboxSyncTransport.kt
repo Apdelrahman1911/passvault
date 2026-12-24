@@ -90,9 +90,11 @@ class DropboxSyncTransport(namespace: String, private val access: ProviderAccess
 
     private fun SyncResponse.json() = Json.parseToJsonElement(body.decodeToString()).jsonObject
     private fun SyncResponse.problem(prefix: String) =
-        status == 409 && json()["error_summary"]?.jsonPrimitive?.content?.startsWith("$prefix/") == true
+        status == 409 && json()["error_summary"]?.jsonPrimitive?.content?.let {
+            it == prefix || it.startsWith("$prefix/")
+        } == true
     private fun pathArg(path: String) = buildJsonObject { put("path", path) }
     private fun objectPath(id: String) = "$root/objects/" + id.also { require(HASH.matches(it)) }
-    private fun opaque(id: String) = id.also { require(it.matches(Regex("[a-z0-9_-]{1,128}"))) }
+    private fun opaque(id: String) = id.also { require(it.matches(Regex("[A-Za-z0-9_-]{1,128}"))) }
     private companion object { val HASH = Regex("[a-f0-9]{64}") }
 }

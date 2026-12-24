@@ -12,6 +12,7 @@ import platform.darwin.NSObject
 
 private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
     val document = XmlNode("", emptyMap())
+    var decodingFailed = false
     private val stack = ArrayDeque(listOf(document))
     private var total = 0
 
@@ -37,7 +38,14 @@ private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
 
     override fun parser(parser: NSXMLParser, foundCDATA: NSData) {
         val bytes = foundCDATA.toBytes()
-        parser(parser, foundCharacters = bytes.decodeToString(throwOnInvalidSequence = true))
+        val decoded = try {
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        } catch (_: CharacterCodingException) {
+            decodingFailed = true
+            parser.abortParsing()
+            return
+        }
+        parser(parser, foundCharacters = decoded)
     }
 }
 
@@ -49,7 +57,7 @@ internal actual fun xmlTree(text: String): XmlNode {
     val delegate = XmlDelegate()
     parser.delegate = delegate
     parser.shouldResolveExternalEntities = false
-    require(parser.parse())
+    require(parser.parse() && !delegate.decodingFailed)
     return delegate.document.children.single()
 }
 

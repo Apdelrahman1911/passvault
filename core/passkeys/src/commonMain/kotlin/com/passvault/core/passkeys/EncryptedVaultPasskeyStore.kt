@@ -30,15 +30,16 @@ class EncryptedVaultPasskeyStore(
 ) : PasskeyStore {
     override fun byRp(rpId: String): List<PasskeyRecord> = unlocked { key, rows ->
         val collected = mutableListOf<PasskeyRecord>()
+        var succeeded = false
         try {
             for (row in rows.all()) {
                 val record = open(row, key).first
                 if (record.rpId == rpId) collected.add(record) else record.clearSecrets()
             }
+            succeeded = true
             collected
-        } catch (error: Throwable) {
-            collected.forEach(PasskeyRecord::clearSecrets)
-            throw error
+        } finally {
+            if (!succeeded) collected.forEach(PasskeyRecord::clearSecrets)
         }
     }
 

@@ -81,14 +81,18 @@ internal fun csvImport(input: String, mapping: GenericCsvColumnMapping): ImportP
     val header = labels.map(String::lowercase)
     var extras = 0
     val items = mutableListOf<InterchangeItem>()
-    require(mapping.columns.values.all { it in header.indices })
+    val normalizedMapping = mapping.columns.entries.associate { (k, v) -> k.lowercase() to v }
+    require(normalizedMapping.values.all { it in header.indices })
     for (row in rows) {
+        if (row.size == 1 && row[0].isEmpty() && header.size > 1) continue
         require(row.size == header.size)
         val used = mutableSetOf<Int>()
         fun field(vararg names: String): String? {
-            val index = names.firstNotNullOfOrNull(mapping.columns::get) ?: names.firstNotNullOfOrNull { name ->
-                header.indexOf(name.lowercase()).takeIf { it >= 0 && it !in mapping.columns.values && it !in used }
-            }
+            val index = names.firstNotNullOfOrNull { normalizedMapping[it.lowercase()] }
+                ?: names.firstNotNullOfOrNull { name ->
+                    header.indexOf(name.lowercase())
+                        .takeIf { it >= 0 && it !in normalizedMapping.values && it !in used }
+                }
             return index?.let { used.add(it); row[it] }
         }
         val record = field("passvault_extra")
@@ -109,17 +113,20 @@ internal fun csvImport(input: String, mapping: GenericCsvColumnMapping): ImportP
 
 private fun mappedItem(type: String?, lookup: (Array<out String>) -> String?): InterchangeItem {
     fun field(vararg names: String) = lookup(names)
+    val urls = field("url", "website", "login_uri").orEmpty().lines().filter(String::isNotEmpty)
+    val rawTitle = field("title", "name")
+        ?: urls.firstOrNull()?.substringAfter("://")?.substringBefore('/')?.takeIf(String::isNotBlank)
     return InterchangeItem(
-        title = requireNotNull(field("title", "name")),
+        title = requireNotNull(rawTitle),
         type = InterchangeItemType.entries.find { it.name.equals(type, true) }
-            ?: if (type == "note") InterchangeItemType.SecureNote else InterchangeItemType.Login,
+            ?: if (type.equals("note", ignoreCase = true)) InterchangeItemType.SecureNote else InterchangeItemType.Login,
         username = field("username", "login_username"),
         password = field("password", "login_password"),
-        urls = field("url", "website", "login_uri").orEmpty().lines().filter(String::isNotEmpty),
+        urls = urls,
         notes = field("notes", "note"),
-        totp = field("totp", "otpauth", "login_totp", "one-time password"),
+        totp = field("totp", "otpauth", "login_totp", "one-time password")?.takeIf(String::isNotEmpty),
         folder = field("folder", "folderPath", "group")?.takeIf(String::isNotEmpty),
-        favorite = field("favorite") in setOf("1", "true"),
+        favorite = field("favorite")?.lowercase() in setOf("1", "true"),
         reprompt = field("reprompt")?.toIntOrNull(),
         tags = field("tags").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty),
         expiresAt = field("expiresAt", "expiresat", "expires_at")?.takeIf(String::isNotBlank)?.toLong(),

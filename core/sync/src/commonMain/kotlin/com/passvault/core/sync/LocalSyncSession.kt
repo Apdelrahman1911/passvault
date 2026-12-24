@@ -17,11 +17,24 @@ class LocalSyncSnapshot(val generation: Long, val checkpoint: SyncCheckpoint?, v
 /** A failed network call leaves dirty local edits intact. A racing local edit causes a fresh three-way merge. */
 class LocalSyncSession(private val engine: SyncEngine, private val store: LocalVaultSyncStore) {
     suspend fun sync(now: Long): SyncResult {
+        var publishedCheckpoint: SyncCheckpoint? = null
+        var publishedBaseHash: String? = null
         repeat(5) {
             val snapshot = store.snapshot()
-            val result = engine.sync(snapshot.checkpoint, snapshot.items, now, kinds = snapshot.recordTypes)
+            val checkpoint = if (
+                publishedCheckpoint != null &&
+                snapshot.checkpoint?.headHash == publishedBaseHash
+            ) {
+                publishedCheckpoint
+            } else {
+                snapshot.checkpoint
+            }
+            val result = engine.sync(checkpoint, snapshot.items, now, kinds = snapshot.recordTypes)
             if (result.conflicts.isNotEmpty()) return result
-            if (store.commit(snapshot.generation, requireNotNull(result.checkpoint), result.items)) return result
+            val nextCheckpoint = requireNotNull(result.checkpoint)
+            if (store.commit(snapshot.generation, nextCheckpoint, result.items)) return result
+            publishedCheckpoint = nextCheckpoint
+            publishedBaseHash = snapshot.checkpoint?.headHash
         }
         error("Vault advanced during all local transaction attempts")
     }
