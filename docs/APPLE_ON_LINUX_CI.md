@@ -19,7 +19,7 @@ the Kotlin Multiplatform integration. Every pin lives in
 | `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `17d4155f` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
 | crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `17d4155f` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
 | `actool` | darwinkit `engine/tools/dev/actool` at `17d4155f`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
-| `ui-test-actions` | `v5.7.3` (`96e02df0`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone, including the pasteboard and secure fields |
+| `ui-test-actions` | `v5.7.4` (`9e494aa5`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone, including the pasteboard and secure fields |
 | `rcodesign` | `0.29.0` | Mach-O/`.app`/`.ipa` signing and Apple notarization on Linux |
 | LLVM | Ubuntu `clang-20`/`lld-20`/`llvm-20` | Darwin-targeting C/ObjC compiler and `ld64.lld` for Kotlin/Native |
 | Temurin | `jdk-17.0.21.1+2` Linux x64 and macOS aarch64/x64 | Cross-`jlink` of the macOS desktop runtime |
