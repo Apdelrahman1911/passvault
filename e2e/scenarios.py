@@ -609,14 +609,7 @@ class UI:
                     self.cmd("keyboard.press", keys=["shift", "home"])
                     self.cmd("keyboard.press", keys=["backspace"])
                     time.sleep(0.05)
-                    if row == "linux":
-                        # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/154:
-                        # give xclip time to own CLIPBOARD before Ctrl+V fires via XTest.
-                        self.cmd("clipboard.set", text=value)
-                        time.sleep(0.15)
-                        self.cmd("keyboard.press", keys=["ctrl", "v"])
-                    else:
-                        self.cmd("text.insert", text=value, replace=False)
+                    self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
                     from e2e.selectors import PASSWORD_KEYS
                     if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:

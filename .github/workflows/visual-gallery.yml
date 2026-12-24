@@ -68,6 +68,8 @@ jobs:
       UI_TEST_IOS_X86SIM_TEXT_MODE: software-targeted
       # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/153
       UI_TEST_ANDROID_DAEMON_TEXT: '0'
+      # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/154
+      UI_TEST_X11_NATIVE: '0'
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
