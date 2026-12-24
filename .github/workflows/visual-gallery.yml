@@ -66,8 +66,6 @@ jobs:
       A64_BOOTWATCH: '0'
       A64_DROP: com.apple.PosterBoard
       UI_TEST_IOS_X86SIM_TEXT_MODE: software-targeted
-      # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/153
-      UI_TEST_ANDROID_DAEMON_TEXT: '0'
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
@@ -85,7 +83,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: 96e02df01030533adb06d64368ab1a5dbdc2b405 # v5.7.3
+          ref: 9e494aa5b9c696e839c8f62d8c190d3be9f16efd # v5.7.4
           path: .ui-driver
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -200,7 +198,7 @@ jobs:
         run: python -m e2e.prepare
       - id: client
         run: python -m e2e.start_client
-      - uses: ui-test-actions/ui-test-actions@96e02df01030533adb06d64368ab1a5dbdc2b405 # v5.7.3
+      - uses: ui-test-actions/ui-test-actions@9e494aa5b9c696e839c8f62d8c190d3be9f16efd # v5.7.4
         with:
           target: ${{ matrix.target }}
           transport: local

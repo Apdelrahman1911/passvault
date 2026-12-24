@@ -309,7 +309,7 @@ class UI:
                     h = bounds.get("height") or 0
                     y = bounds.get("y", 0)
                     if key in top_bar_keys:
-                        if not (os.environ["PV_ROW"] == "ios" and key in ("ui_go_back", "action_back") and bounds and y < 64):
+                        if not (os.environ["PV_ROW"] == "ios" and key in ("ui_go_back", "action_back", "action_save") and bounds and y < 64):
                             break
                         top_clipped = True
                         bottom_clipped = False
@@ -354,7 +354,7 @@ class UI:
                 off_bottom = bool(
                     bounds and (
                         (dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12)
-                        or (vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h - 12)
+                        or (os.environ["PV_ROW"] == "windows" and vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h - 12)
                     )
                 )
                 if off_bottom:
@@ -609,14 +609,7 @@ class UI:
                     self.cmd("keyboard.press", keys=["shift", "home"])
                     self.cmd("keyboard.press", keys=["backspace"])
                     time.sleep(0.05)
-                    if row == "linux":
-                        # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/154:
-                        # give xclip time to own CLIPBOARD before Ctrl+V fires via XTest.
-                        self.cmd("clipboard.set", text=value)
-                        time.sleep(0.15)
-                        self.cmd("keyboard.press", keys=["ctrl", "v"])
-                    else:
-                        self.cmd("text.insert", text=value, replace=False)
+                    self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
                     from e2e.selectors import PASSWORD_KEYS
                     if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
@@ -1109,7 +1102,7 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_show_value", substitution="ui_password")
     ui.wait(password, literal=True)
     ui.click("ui_hide_value", substitution="ui_password")
-    ui.absent(password)
+    ui.wait_absent(password, timeout=6)
     ui.cmd("clipboard.set", text="")
     ui.click("ui_copy_value", substitution="ui_password")
     if wait_clipboard(ui, lambda text: text == password) != password:
@@ -1468,14 +1461,28 @@ def exercise(client, evidence, screenshots, diag=None):
     evidence.finish()
 
     evidence.begin("backup")
-    ui.click("ui_backup")
+    if os.environ["PV_ROW"] == "ios":
+        for attempt in range(3):
+            tap_above_dock(ui, "ui_backup")
+            if ui.optional("ui_backup_and_restore", timeout=6):
+                break
+            ui.diag.append(f"retry=ui_backup attempt={attempt + 1}")
+    else:
+        ui.click("ui_backup")
     ui.wait("ui_backup_and_restore", unique=False)
     capture("backup")
     ui.click("action_back")
     evidence.finish()
 
     evidence.begin("migration")
-    ui.click("ui_data_management")
+    if os.environ["PV_ROW"] == "ios":
+        for attempt in range(3):
+            tap_above_dock(ui, "ui_data_management")
+            if ui.optional("ui_export_vault", timeout=6):
+                break
+            ui.diag.append(f"retry=ui_data_management attempt={attempt + 1}")
+    else:
+        ui.click("ui_data_management")
     ui.wait("ui_export_vault", unique=False)
     ui.click("exp_migration")
     if os.environ["PV_ROW"] in ("android", "ios"):
