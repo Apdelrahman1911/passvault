@@ -91,8 +91,7 @@ internal class VaultSlotManager(
             slot.bootstrap.openAndVerify() is com.passvault.core.database.VaultDatabaseBootstrapResult.Ready
         }
         if (!ready) return false
-        val koin = slot.application?.koin ?: return false
-        koin.get<VaultRepositoryImpl>()
+        slot.application.koin.get<VaultRepositoryImpl>()
         return slot.repository != null
     }
 

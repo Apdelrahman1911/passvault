@@ -28,6 +28,7 @@ import org.koin.core.module.dsl.bind
 import org.koin.core.module.dsl.singleOf
 import com.passvault.provider.ProviderPort
 import com.passvault.shared.di.activeVaultGraph
+import com.passvault.shared.di.ensureActiveVaultReady
 import com.passvault.android.credentials.SelectedProviderPort
 import org.koin.dsl.module
 
@@ -47,21 +48,21 @@ val androidModule = module {
     }
     if (android.os.Build.VERSION.SDK_INT >= 26) {
         single<com.passvault.android.autofill.AutofillVault> {
-            val slots = get<com.passvault.shared.di.VaultSlotManager>()
+            val process = getKoin()
             com.passvault.android.autofill.AndroidAutofillVault(
                 get(), get(), androidContext(),
                 com.passvault.android.autofill.AndroidTargetVerifier.browserPins, get(),
-                ensureVaultReady = slots::ensureStartedAndBound,
+                ensureVaultReady = { process.ensureActiveVaultReady() },
             )
         }
     }
 
     if (android.os.Build.VERSION.SDK_INT >= 34) {
         single {
-            val slots = get<com.passvault.shared.di.VaultSlotManager>()
+            val process = getKoin()
             com.passvault.android.credentials.CredentialUnlockWindow(
                 androidContext(), get(), get(),
-                ensureVaultReady = slots::ensureStartedAndBound,
+                ensureVaultReady = { process.ensureActiveVaultReady() },
             )
         }
         single<AndroidPasskeyPort> {
