@@ -309,7 +309,7 @@ class UI:
                     h = bounds.get("height") or 0
                     y = bounds.get("y", 0)
                     if key in top_bar_keys:
-                        if not (os.environ["PV_ROW"] == "ios" and key in ("ui_go_back", "action_back") and bounds and y < 64):
+                        if not (os.environ["PV_ROW"] == "ios" and key in ("ui_go_back", "action_back", "action_save") and bounds and y < 64):
                             break
                         top_clipped = True
                         bottom_clipped = False
@@ -1471,14 +1471,28 @@ def exercise(client, evidence, screenshots, diag=None):
     evidence.finish()
 
     evidence.begin("backup")
-    ui.click("ui_backup")
+    if os.environ["PV_ROW"] == "ios":
+        for attempt in range(3):
+            tap_above_dock(ui, "ui_backup")
+            if ui.optional("ui_backup_and_restore", timeout=6):
+                break
+            ui.diag.append(f"retry=ui_backup attempt={attempt + 1}")
+    else:
+        ui.click("ui_backup")
     ui.wait("ui_backup_and_restore", unique=False)
     capture("backup")
     ui.click("action_back")
     evidence.finish()
 
     evidence.begin("migration")
-    ui.click("ui_data_management")
+    if os.environ["PV_ROW"] == "ios":
+        for attempt in range(3):
+            tap_above_dock(ui, "ui_data_management")
+            if ui.optional("ui_export_vault", timeout=6):
+                break
+            ui.diag.append(f"retry=ui_data_management attempt={attempt + 1}")
+    else:
+        ui.click("ui_data_management")
     ui.wait("ui_export_vault", unique=False)
     ui.click("exp_migration")
     if os.environ["PV_ROW"] in ("android", "ios"):
