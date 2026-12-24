@@ -171,7 +171,7 @@ private fun VerifiedPassVaultApp() {
                 ) {
                     AppContent()
                 }
-                KeyboardDismissButton(modifier = Modifier.testTag("nav.dismissKeyboard").align(Alignment.BottomEnd))
+                KeyboardDismissButton(modifier = Modifier.align(Alignment.BottomEnd))
             }
         }
     }

@@ -119,7 +119,11 @@ private fun mappedItem(type: String?, lookup: (Array<out String>) -> String?): I
     return InterchangeItem(
         title = requireNotNull(rawTitle),
         type = InterchangeItemType.entries.find { it.name.equals(type, true) }
-            ?: if (type.equals("note", ignoreCase = true)) InterchangeItemType.SecureNote else InterchangeItemType.Login,
+            ?: if (type.equals("note", ignoreCase = true)) {
+                InterchangeItemType.SecureNote
+            } else {
+                InterchangeItemType.Login
+            },
         username = field("username", "login_username"),
         password = field("password", "login_password"),
         urls = urls,

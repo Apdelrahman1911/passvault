@@ -91,7 +91,11 @@ private fun entry(node: XmlNode, folder: String?, binaries: Map<String, String>)
             val name = requireNotNull(binary.value("Key"))
             val value = requireNotNull(binary.child("Value"))
             val reference = value.attributes["Ref"]
-            val content = if (reference == null) value.text.toString() else binaries[reference] ?: return@mapNotNull null
+            val content = if (reference == null) {
+                value.text.toString()
+            } else {
+                binaries[reference] ?: return@mapNotNull null
+            }
             InterchangeAttachment(name, content)
         },
         customFields = pairs.filter { it.value("Key") !in standardKeys }.map {

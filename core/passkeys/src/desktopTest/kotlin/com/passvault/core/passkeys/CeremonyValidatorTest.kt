@@ -24,7 +24,9 @@ class CeremonyValidatorTest {
             assertFails { CeremonyValidator.validate(ceremony(rp, "https://$rp"), false) }
         }
         // WebAuthn §5.1.3: cannot scope RP ID above origin's registrable domain across PSL boundaries.
-        assertFails { CeremonyValidator.validate(ceremony("amazonaws.com", "https://attacker.s3.amazonaws.com"), false) }
+        assertFails {
+            CeremonyValidator.validate(ceremony("amazonaws.com", "https://attacker.s3.amazonaws.com"), false)
+        }
         assertFails { CeremonyValidator.validate(ceremony("kawasaki.jp", "https://attacker.foo.kawasaki.jp"), false) }
         assertEquals(
             "attacker.s3.amazonaws.com",

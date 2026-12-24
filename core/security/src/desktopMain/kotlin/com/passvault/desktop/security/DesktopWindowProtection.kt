@@ -151,6 +151,7 @@ class DesktopWindowProtection {
         if (!locked) return
         contentSecurityInProgress = false
         contentSecured = true
+        removeConcealmentCurtain()
         if (restoreRequested) {
             restoreRequested = false
             restoreDesktopNativeWindow(frame, previousNonIconifiedState)

@@ -118,8 +118,9 @@ private fun RegisterSettingsBack(
     token: com.passvault.core.navigation.NavigationToken,
     state: SettingsViewModel.SettingsState,
 ) {
-    val localStateVisible = state.showChangePasswordDialog || state.infoDialogTitle != null ||
-        state.infoDialogMessage != null || state.errorMessage != null
+    val modalVisible = state.showChangePasswordDialog || state.infoDialogTitle != null ||
+        state.infoDialogMessage != null
+    val localStateVisible = modalVisible || state.errorMessage != null
     val disposition = settingsBackDisposition(state, context.navigator.defaultBackDisposition())
     RegisterBackDisposition(
         coordinator = context.backCoordinator,
@@ -132,7 +133,7 @@ private fun RegisterSettingsBack(
                 context.navigator.handleDefaultInPlaceBack(token).checkExpected()
             }
         },
-        blocksForwardNavigation = localStateVisible || disposition == BackDisposition.Blocked,
+        blocksForwardNavigation = modalVisible || disposition == BackDisposition.Blocked,
     )
 }
 
@@ -231,7 +232,7 @@ internal fun ObserveNavigationFeatureEffects(context: RouteAdapterContext) {
         context.backupViewModel.effect.collect { effect ->
             if (context.navigator.state.currentRoute() !is BackupRoute) return@collect
             when (effect) {
-                BackupViewModel.BackupEffect.NavigateBack -> context.popAfterGuard(context.navigator.currentToken())
+                BackupViewModel.BackupEffect.NavigateBack -> context.backCoordinator.requestBack()
                 BackupViewModel.BackupEffect.ShowImportSuccess -> context.navigator.requireAuthentication()
             }
         }

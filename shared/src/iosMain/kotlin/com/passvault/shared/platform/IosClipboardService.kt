@@ -96,11 +96,15 @@ class IosClipboardService(
     private suspend fun clearIfOwned(expectedChangeCount: Long) {
         withContext(Dispatchers.Main) {
             if (UIPasteboard.generalPasteboard.changeCount == expectedChangeCount) {
-                UIPasteboard.generalPasteboard.string = ""
+                UIPasteboard.generalPasteboard.setItems(
+                    emptyList<Any>(),
+                    options = mapOf(UIPasteboardOptionLocalOnly to true),
+                )
             }
         }
         if (ownedChangeCount == expectedChangeCount) {
             ownedChangeCount = null
+            clearJob?.cancel()
             clearJob = null
         }
     }

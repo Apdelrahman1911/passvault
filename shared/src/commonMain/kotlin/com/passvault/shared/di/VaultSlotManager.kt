@@ -82,6 +82,20 @@ internal class VaultSlotManager(
         }
     }
 
+    /** Ensures the active vault slot and its repository are bound for headless/cold-start services. */
+    suspend fun ensureStartedAndBound(): Boolean {
+        start()
+        val slot = current.value ?: return false
+        if (slot.repository != null) return true
+        val ready = withContext(Dispatchers.IO) {
+            slot.bootstrap.openAndVerify() is com.passvault.core.database.VaultDatabaseBootstrapResult.Ready
+        }
+        if (!ready) return false
+        val koin = slot.application?.koin ?: return false
+        koin.get<VaultRepositoryImpl>()
+        return slot.repository != null
+    }
+
     fun activeKoin(): Koin? = current.value?.takeIf { it.repository != null }?.application?.koin
 
     private suspend fun bindSelection() {
@@ -241,6 +255,10 @@ internal class VaultSlotManager(
         val siblingApp = koinApplication { modules(slotModules(siblingHolder)) }
         siblingHolder.application = siblingApp
         return try {
+            val status = withContext(Dispatchers.IO) { siblingBootstrap.openAndVerify() }
+            check(status is com.passvault.core.database.VaultDatabaseBootstrapResult.Ready) {
+                "Sibling vault database is not ready for rotation"
+            }
             val siblingRepo = siblingApp.koin.get<VaultRepositoryImpl>()
             val siblingDb = siblingApp.koin.get<com.passvault.core.database.VaultDatabase>()
             val siblingAttachments = siblingApp.koin.get<com.passvault.core.domain.repository.AttachmentRepository>()

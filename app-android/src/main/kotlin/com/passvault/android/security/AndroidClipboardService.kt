@@ -232,7 +232,15 @@ internal class AndroidClipboardOwnershipCoordinator(
             }
             AndroidClipboardService.ClipboardOwnershipProbe.OWNED -> Unit
         }
-        platform.clearClip()
+        try {
+            platform.clearClip()
+        } catch (_: SecurityException) {
+            if (ownedToken == expectedToken || pendingClearToken == expectedToken) {
+                pendingClearToken = expectedToken
+                clearJob = null
+            }
+            return
+        }
         retireOwnershipLocked(expectedToken)
     }
 

@@ -27,7 +27,7 @@ internal class DesktopBiometricKeyStore(
         bridge.getCapability()
     }
 
-    override suspend fun contains(vaultId: String): Boolean = withExclusiveOperation {
+    override suspend fun contains(vaultId: String): Boolean = mutex.withLock {
         withVaultHash(vaultId) { vaultHash ->
             withContext(Dispatchers.IO) { bridge.contains(vaultHash) }
         }
@@ -104,7 +104,7 @@ internal class DesktopBiometricKeyStore(
     }
 
     override suspend fun delete(vaultId: String): Result<Unit> = operationResult {
-        withExclusiveOperation {
+        mutex.withLock {
             withVaultHash(vaultId) { vaultHash ->
                 withContext(Dispatchers.IO) { bridge.delete(vaultHash) }
             }

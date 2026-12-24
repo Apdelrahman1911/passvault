@@ -115,7 +115,8 @@ private fun HealthEntry(context: RouteAdapterContext, route: HealthRoute.Health)
                 is HealthViewModel.HealthEffect.NavigateToCredential ->
                     context.openCredential(effect.credentialId, token)
                 is HealthViewModel.HealthEffect.NavigateToEditCredential ->
-                    context.push(VaultRoute.CredentialEdit(effect.credentialId.value), token)
+                    context.navigator.pushSingleTop(VaultRoute.CredentialEdit(effect.credentialId.value), token)
+                        .checkExpected()
                 is HealthViewModel.HealthEffect.CopySummary -> {
                     val copied = context.copySensitive(effect.report.resolveSuspending())
                     viewModel.onEvent(HealthViewModel.HealthEvent.OnCopySummaryResult(copied))

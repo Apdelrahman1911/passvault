@@ -20,37 +20,60 @@ internal fun RotateVaultKeyDialog(rotate: suspend (SensitiveText, SensitiveText)
     var current by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val replacementAccepted = remember(replacement) {
+        replacement.isNotEmpty() && MasterPasswordPolicy.accepts(replacement)
+    }
     AlertDialog(
-        onDismissRequest = dismiss,
+        onDismissRequest = { if (!busy) dismiss() },
         title = { Text(stringResource(Res.string.exp_rotate)) },
         text = {
             Column {
                 Text(stringResource(Res.string.exp_reauth))
-                SecureTextField(current, { current = it }, label = stringResource(Res.string.ui_current_password))
-                SecureTextField(replacement, { replacement = it }, label = stringResource(Res.string.ui_new_password))
                 SecureTextField(
-                    confirmation, { confirmation = it }, label = stringResource(Res.string.ui_confirm_new_password),
+                    current,
+                    { if (!busy) current = it },
+                    label = stringResource(Res.string.ui_current_password),
+                )
+                SecureTextField(
+                    replacement,
+                    { if (!busy) replacement = it },
+                    label = stringResource(Res.string.ui_new_password),
+                )
+                SecureTextField(
+                    confirmation,
+                    { if (!busy) confirmation = it },
+                    label = stringResource(Res.string.ui_confirm_new_password),
                 )
             }
         },
         confirmButton = {
-            ItemAction(Res.string.exp_rotate, current.isNotEmpty() && replacement.isNotEmpty() &&
-                replacement == confirmation && replacement != current) {
+            ItemAction(
+                Res.string.exp_rotate,
+                !busy && current.isNotEmpty() && replacementAccepted &&
+                    replacement == confirmation && replacement != current,
+            ) {
                 val old = SensitiveText.from(current)
                 val new = SensitiveText.from(replacement)
                 current = ""
                 replacement = ""
                 confirmation = ""
+                busy = true
                 try {
                     require(MasterPasswordPolicy.accepts(new))
                     rotate(old, new)
                     dismiss()
                 } finally {
+                    busy = false
                     old.clear()
                     new.clear()
                 }
             }
         },
-        dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } },
+        dismissButton = {
+            TextButton(onClick = dismiss, enabled = !busy) {
+                Text(stringResource(Res.string.action_cancel))
+            }
+        },
     )
 }

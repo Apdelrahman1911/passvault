@@ -47,15 +47,23 @@ val androidModule = module {
     }
     if (android.os.Build.VERSION.SDK_INT >= 26) {
         single<com.passvault.android.autofill.AutofillVault> {
+            val slots = get<com.passvault.shared.di.VaultSlotManager>()
             com.passvault.android.autofill.AndroidAutofillVault(
                 get(), get(), androidContext(),
                 com.passvault.android.autofill.AndroidTargetVerifier.browserPins, get(),
+                ensureVaultReady = slots::ensureStartedAndBound,
             )
         }
     }
 
     if (android.os.Build.VERSION.SDK_INT >= 34) {
-        single { com.passvault.android.credentials.CredentialUnlockWindow(androidContext(), get(), get()) }
+        single {
+            val slots = get<com.passvault.shared.di.VaultSlotManager>()
+            com.passvault.android.credentials.CredentialUnlockWindow(
+                androidContext(), get(), get(),
+                ensureVaultReady = slots::ensureStartedAndBound,
+            )
+        }
         single<AndroidPasskeyPort> {
             val process = getKoin()
             VaultAndroidPasskeyPort(get<ProviderPort>()::session, get()) {

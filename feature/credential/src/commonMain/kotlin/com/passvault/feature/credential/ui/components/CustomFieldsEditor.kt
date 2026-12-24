@@ -121,16 +121,19 @@ private fun CustomFieldItem(
     modifier: Modifier = Modifier,
 ) {
     var draft by remember(field.id) { mutableStateOf<CustomFieldDraft?>(null) }
+    var original by remember(field.id) { mutableStateOf<CustomFieldDraft?>(null) }
     val currentDraft = draft
     if (currentDraft == null) {
         CustomFieldDisplayCard(
             field = field,
             onEdit = {
-                draft = CustomFieldDraft(
+                val snapshot = CustomFieldDraft(
                     name = field.name,
                     value = field.value.toStringUnsafe(),
                     isSecret = field.isSecret,
                 )
+                original = snapshot
+                draft = snapshot
             },
             onRemove = onRemove,
             modifier = modifier,
@@ -138,10 +141,18 @@ private fun CustomFieldItem(
     } else {
         CustomFieldEditCard(
             draft = currentDraft,
-            onDraftChange = { draft = it },
-            onCancel = { draft = null },
+            onDraftChange = { updated ->
+                draft = updated
+                onUpdate(updated.name, updated.value, updated.isSecret)
+            },
+            onCancel = {
+                original?.let { onUpdate(it.name, it.value, it.isSecret) }
+                original = null
+                draft = null
+            },
             onSave = {
                 onUpdate(currentDraft.name, currentDraft.value, currentDraft.isSecret)
+                original = null
                 draft = null
             },
             modifier = modifier,

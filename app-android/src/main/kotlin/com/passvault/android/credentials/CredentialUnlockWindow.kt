@@ -21,13 +21,17 @@ import kotlinx.coroutines.withContext
 /** Owns only sessions unlocked by Credential Manager for the framework's follow-up selection. */
 @RequiresApi(34)
 internal class CredentialUnlockWindow(
-    context: Context, private val vault: VaultRepository, private val scope: CoroutineScope,
+    context: Context,
+    private val vault: VaultRepository,
+    private val scope: CoroutineScope,
+    private val ensureVaultReady: suspend () -> Boolean = { true },
 ) {
     private val observer = AndroidScreenOffObserver(context)
     private val mutex = Mutex()
     private var generation: String? = null
 
     suspend fun unlock(activity: Activity): String? {
+        if (!ensureVaultReady()) return null
         val secret = promptVaultPassword(activity, activity.getString(R.string.provider_unlock)) ?: return null
         return try {
             mutex.withLock {

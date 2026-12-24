@@ -29,6 +29,7 @@ internal class AndroidAutofillVault(
     private val app: Context,
     private val pins: Set<InstalledCaller>,
     private val generator: com.passvault.core.crypto.PasswordGenerator,
+    private val ensureVaultReady: suspend () -> Boolean = { true },
 ) : AutofillVault {
     private data class Bound(
         val context: ProviderContext, val handle: String?, val form: ParsedForm,
@@ -59,6 +60,7 @@ internal class AndroidAutofillVault(
     }
 
     override suspend fun unlock(activity: Activity, target: AndroidFillTarget, form: ParsedForm): FillResponse? {
+        if (!ensureVaultReady()) return null
         val password = promptVaultPassword(activity, activity.getString(R.string.provider_unlock)) ?: return null
         val unlocked = try { vault.unlock(password).isSuccess } finally { password.clear() }
         return if (unlocked) selectUnlocked(activity, target, form) else null

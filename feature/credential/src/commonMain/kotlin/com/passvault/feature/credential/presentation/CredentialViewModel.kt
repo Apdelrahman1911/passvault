@@ -156,7 +156,7 @@ class CredentialViewModel(
                 return
             }
             currentCoroutineContext().ensureActive()
-            _state.value = loadedCredential.toEditableState(_state.value, includeHistory)
+            _state.update { current -> loadedCredential.toEditableState(current, includeHistory) }
             if (startTotpTicker) totpController.start()
         } catch (cancel: CancellationException) {
             throw cancel

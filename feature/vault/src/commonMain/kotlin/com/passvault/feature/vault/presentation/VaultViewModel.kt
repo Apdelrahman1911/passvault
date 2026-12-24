@@ -97,6 +97,7 @@ class VaultViewModel(
                         filterCredentials(previewState, clock.now())
                     }
                     currentCoroutineContext().ensureActive()
+                    filterJob?.cancel()
                     _state.update { current ->
                         val updated = mergeLoadedVaultData(current, loaded)
                         updated.copy(
@@ -428,6 +429,7 @@ class VaultViewModel(
                         .onFailure {
                             _state.update {
                                 it.copy(
+                                    folderPendingDeletion = null,
                                     isDeletingFolder = false,
                                     errorMessage = uiText(Res.string.error_folder_delete),
                                     canRetryLoad = false,
@@ -440,6 +442,7 @@ class VaultViewModel(
                     currentCoroutineContext().ensureActive()
                     _state.update {
                         it.copy(
+                            folderPendingDeletion = null,
                             isDeletingFolder = false,
                             errorMessage = uiText(Res.string.error_folder_delete),
                             canRetryLoad = false,
@@ -461,7 +464,13 @@ class VaultViewModel(
         filterJob = viewModelScope.launch {
             val filtered = withContext(filterDispatcher) { filterCredentials(snapshot, clock.now()) }
             currentCoroutineContext().ensureActive()
-            _state.update { it.copy(filteredCredentials = filtered) }
+            _state.update { current ->
+                if (current.credentials === snapshot.credentials && current.hasSameFilterInput(snapshot)) {
+                    current.copy(filteredCredentials = filtered)
+                } else {
+                    current
+                }
+            }
         }
     }
 
@@ -668,7 +677,7 @@ private suspend fun filterCredentials(
     now: Instant,
 ): List<CredentialSummary.Decrypted> {
     val context = currentCoroutineContext()
-    val query = state.searchQuery.takeIf(String::isNotBlank)?.lowercase()
+    val query = state.searchQuery.trim().takeIf(String::isNotEmpty)?.lowercase()
     val matched = state.credentials.filter { credential ->
         context.ensureActive()
         val metadata = state.typedItemMetadata[credential.id]

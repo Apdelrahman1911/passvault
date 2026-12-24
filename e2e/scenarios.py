@@ -354,7 +354,7 @@ class UI:
                 off_bottom = bool(
                     bounds and (
                         (dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12)
-                        or (vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h - 12)
+                        or (os.environ["PV_ROW"] == "windows" and vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h - 12)
                     )
                 )
                 if off_bottom:
@@ -1288,6 +1288,12 @@ def exercise(client, evidence, screenshots, diag=None):
     for fixture in health_titles:
         ui.wait(fixture, literal=True, unique=False)
     capture("health")
+    # Verify duplicate-group remediation dialog actually navigates to CredentialEdit (not blocked by dialog back guard).
+    ui.click(health_titles[0], role="button", literal=True, unique=False)
+    ui.click("ui_review_first_login")
+    ui.wait("action_save", "button")
+    ui.click("action_back")
+    ui.wait("health_tab_duplicates", role="tab", enabled=True)
     for key in ("health_tab_old", "health_tab_overview"):
         if os.environ["PV_ROW"] in ("android", "ios") and not resolve(ui.nodes(), key, ui.language, "tab"):
             vp = ui.last_snapshot.get("viewport") or {}
