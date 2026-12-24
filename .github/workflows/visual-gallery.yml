@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
+          ref: 9e494aa5b9c696e839c8f62d8c190d3be9f16efd # v5.7.4
           path: .ui-driver
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -198,7 +198,7 @@ jobs:
         run: python -m e2e.prepare
       - id: client
         run: python -m e2e.start_client
-      - uses: ui-test-actions/ui-test-actions@dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
+      - uses: ui-test-actions/ui-test-actions@9e494aa5b9c696e839c8f62d8c190d3be9f16efd # v5.7.4
         with:
           target: ${{ matrix.target }}
           transport: local
@@ -225,9 +225,11 @@ jobs:
             ${{ env.PV_WORK }}/screenshots/*.png
           if-no-files-found: warn
           retention-days: 7
-      - name: Stop x86sim
+      - name: Stop x86sim and scrub temporary Apple SDK files
         if: always() && matrix.row == 'ios'
-        run: x86sim stop passvault-ui > /dev/null 2>&1 || true
+        run: |
+          x86sim stop passvault-ui > /dev/null 2>&1 || true
+          rm -rf -- "$RUNNER_TEMP/apple-inputs" "$RUNNER_TEMP/apple-linux" "$X86SIM_APPLESIM"
 
   assemble-gallery:
     needs: gallery

@@ -191,7 +191,9 @@ else:
             ))]
         if len(matches) > 1 and key == "item_to_trash" and role == "button":
             # ConfirmItemAction keeps its trigger button behind the confirmation dialog; both are labeled "Move to trash".
-            # Prefer the dialog confirm button aligned with Cancel (or tagged dialog.confirm).
+            # Additionally, TypedItemDetailView renders both a TopAppBar icon button (tagged credential.delete) and a
+            # body action row labeled "Move to trash". Prefer dialog.confirm, then the button aligned with Cancel when a
+            # dialog is open, then the TopAppBar credential.delete button (or top-most trigger).
             confirm_tagged = [
                 n for n in matches
                 if "dialog.confirm" in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id"))
@@ -208,6 +210,18 @@ else:
                     matches = [min(matches, key=lambda n: abs(
                         ((n.get("bounds") or {}).get("y", 10**9) + (n.get("bounds") or {}).get("height", 0) / 2) - cancel_y
                     ))]
+                else:
+                    delete_tagged = [
+                        n for n in matches
+                        if "credential.delete" in ((n.get("resource_id") or "").split(":id/")[-1], n.get("accessibility_id"))
+                    ]
+                    if len(delete_tagged) == 1:
+                        matches = delete_tagged
+                    else:
+                        matches = [min(matches, key=lambda n: (
+                            (n.get("bounds") or {}).get("y", 10**9),
+                            (n.get("bounds") or {}).get("x", 10**9),
+                        ))]
         if len(matches) > 1 and key in {"ui_add_credential", "ui_password_generator", "action_settings"}:
             # Expanded layouts expose the same actions in header, empty state, and navigation dock/rail.
             # Scope to the navigation dock row (horizontal) or rail column (vertical) containing Home.

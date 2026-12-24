@@ -26,9 +26,14 @@ mkdir -p "$APPLE_LINUX_ROOT"
 # xtool's darwin Swift SDK, installed by darwinkit's setup-apple-sdk (xtool sdk install --slim).
 bundle="$XDG_CONFIG_HOME/swiftpm/swift-sdks/darwin.artifactbundle"
 [[ -f "$bundle/swift-sdk.json" ]] || { echo "No xtool darwin Swift SDK at $bundle (run darwinkit setup-apple-sdk first)" >&2; exit 1; }
+# darwinkit >= v1.1.5 (ios-linux/darwinkit#51) uses LLVM's ld64.lld directly via toolchain.py
+# instead of bundling bin/orig/ld64.lld inside darwin.artifactbundle.
+LD64_LLD=$(find "$bundle" \( -path '*/bin/orig/ld64.lld' -o -path '*/bin/ld64.lld' \) -type f -perm -u+x -print -quit || true)
+if [[ -z $LD64_LLD ]]; then
+  LD64_LLD="$LLVM_HOME/bin/ld64.lld"
+fi
 export LD64_LLD
-LD64_LLD=$(find "$bundle" -path '*/bin/orig/ld64.lld' -type f -perm -u+x -print -quit)
-[[ -n $LD64_LLD ]] || { echo "xtool's ld64.lld is missing from $bundle" >&2; exit 1; }
+[[ -x $LD64_LLD ]] || { echo "ld64.lld is missing from $bundle and $LLVM_HOME/bin" >&2; exit 1; }
 export APPLE_TOOLCHAIN="$APPLE_LINUX_ROOT/toolchain"
 if [[ ! -d "$APPLE_TOOLCHAIN" ]]; then
   bash "$KOTLIN_LINUX_APPLE/scripts/toolchain.sh" "$APPLE_TOOLCHAIN" "$LLVM_HOME" "$APPLE_XCODE_TOOLCHAIN_USR"

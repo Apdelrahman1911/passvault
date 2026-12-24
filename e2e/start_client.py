@@ -67,7 +67,7 @@ def drive():
             status = 1
             raise
         finally:
-            (work / "diagnostic.txt").write_text("\n".join(diag[-20:]) + "\n", encoding="utf-8")
+            (work / "diagnostic.txt").write_text("\n".join(diag[-60:]) + "\n", encoding="utf-8")
             (work / "result.xml").write_bytes(report(evidence.results))
             manifest = evidence.manifest(os.environ["GITHUB_SHA"], os.environ["PV_ROW"])
             (work / "evidence.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

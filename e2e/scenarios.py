@@ -309,7 +309,7 @@ class UI:
                     h = bounds.get("height") or 0
                     y = bounds.get("y", 0)
                     if key in top_bar_keys:
-                        if not (os.environ["PV_ROW"] == "ios" and key in ("ui_go_back", "action_back") and bounds and y < 64):
+                        if not (os.environ["PV_ROW"] == "ios" and key in ("ui_go_back", "action_back", "action_save") and bounds and y < 64):
                             break
                         top_clipped = True
                         bottom_clipped = False
@@ -349,24 +349,59 @@ class UI:
             if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
                 bounds = node.get("bounds") or {}
                 dock_top = desktop_dock_top(self)
-                if bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12:
-                    for _ in range(2):
-                        try:
-                            self.cmd("element.scroll", direction="down", distance=0.4)
-                        except ClientError:
-                            try:
-                                vp = self.last_snapshot.get("viewport") or {}
-                                cx = int((vp.get("width") or 800) // 2)
-                                cy = int((vp.get("height") or dock_top) // 2)
-                                self.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
-                            except ClientError:
-                                break
+                vp = self.last_snapshot.get("viewport") or {}
+                vp_h = vp.get("height") or 0
+                off_bottom = bool(
+                    bounds and (
+                        (dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12)
+                        or (os.environ["PV_ROW"] == "windows" and vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h - 12)
+                    )
+                )
+                if off_bottom:
+                    label = key if opts.get("literal") else labels(self.language)[key]
+                    if opts.get("substitution"):
+                        label = label.replace("%1$s", labels(self.language)[opts["substitution"]])
+                    try:
+                        self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
                         time.sleep(0.25)
                         node = self.wait(key, **opts)
                         bounds = node.get("bounds") or {}
                         dock_top = desktop_dock_top(self)
-                        if not (bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12):
+                    except ClientError:
+                        pass
+                    for _ in range(3):
+                        vp = self.last_snapshot.get("viewport") or {}
+                        vp_h = vp.get("height") or 0
+                        limit_y = min(dock_top - 12, vp_h - 12) if (dock_top and vp_h) else (dock_top - 12 if dock_top else vp_h - 12)
+                        if not (bounds and limit_y > 0 and bounds.get("y", 0) + (bounds.get("height") or 0) > limit_y):
                             break
+                        prev_y = bounds.get("y", 0)
+                        scrolled = False
+                        try:
+                            self.cmd("element.scroll", direction="down", distance=0.4)
+                            scrolled = True
+                        except ClientError:
+                            pass
+                        if not scrolled or True:
+                            try:
+                                cx = int((vp.get("width") or 800) * 0.65)
+                                cy = int((vp_h or dock_top or 600) // 2)
+                                self.cmd("pointer.scroll", x=cx, y=cy, dy=-10)
+                            except ClientError:
+                                pass
+                        time.sleep(0.25)
+                        node = self.wait(key, **opts)
+                        bounds = node.get("bounds") or {}
+                        dock_top = desktop_dock_top(self)
+                        if abs(bounds.get("y", 0) - prev_y) < 4:
+                            try:
+                                self.cmd("keyboard.press", keys=["pagedown"])
+                                time.sleep(0.25)
+                                node = self.wait(key, **opts)
+                                bounds = node.get("bounds") or {}
+                                dock_top = desktop_dock_top(self)
+                            except ClientError:
+                                break
             try:
                 bounds = node.get("bounds") or {}
                 dock_top = desktop_dock_top(self)
@@ -384,13 +419,19 @@ class UI:
                         return
                 if (attempt > 0 or overlaps_dock) and os.environ["PV_ROW"] not in ("android", "ios", "linux"):
                     if (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
+                        vp = self.last_snapshot.get("viewport") or {}
+                        vp_w = vp.get("width") or 0
+                        vp_h = vp.get("height") or 0
                         click_x = int(bounds["x"] + (min(60, bounds["width"] // 4) if bounds["width"] > 260 else bounds["width"] // 2))
-                        self.cmd(
-                            "pointer.click",
-                            x=click_x,
-                            y=int(bounds["y"] + bounds["height"] // 2),
+                        click_y = int(bounds["y"] + bounds["height"] // 2)
+                        in_bounds = (
+                            click_x >= 0 and click_y >= 0
+                            and (not vp_w or click_x < vp_w)
+                            and (not vp_h or click_y < vp_h)
                         )
-                        return
+                        if in_bounds:
+                            self.cmd("pointer.click", x=click_x, y=click_y)
+                            return
                 self.cmd("element.click", **self.target(node))
                 return
             except ClientError as error:
@@ -1061,7 +1102,7 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_show_value", substitution="ui_password")
     ui.wait(password, literal=True)
     ui.click("ui_hide_value", substitution="ui_password")
-    ui.absent(password)
+    ui.wait_absent(password, timeout=6)
     ui.cmd("clipboard.set", text="")
     ui.click("ui_copy_value", substitution="ui_password")
     if wait_clipboard(ui, lambda text: text == password) != password:
@@ -1420,14 +1461,28 @@ def exercise(client, evidence, screenshots, diag=None):
     evidence.finish()
 
     evidence.begin("backup")
-    ui.click("ui_backup")
+    if os.environ["PV_ROW"] == "ios":
+        for attempt in range(3):
+            tap_above_dock(ui, "ui_backup")
+            if ui.optional("ui_backup_and_restore", timeout=6):
+                break
+            ui.diag.append(f"retry=ui_backup attempt={attempt + 1}")
+    else:
+        ui.click("ui_backup")
     ui.wait("ui_backup_and_restore", unique=False)
     capture("backup")
     ui.click("action_back")
     evidence.finish()
 
     evidence.begin("migration")
-    ui.click("ui_data_management")
+    if os.environ["PV_ROW"] == "ios":
+        for attempt in range(3):
+            tap_above_dock(ui, "ui_data_management")
+            if ui.optional("ui_export_vault", timeout=6):
+                break
+            ui.diag.append(f"retry=ui_data_management attempt={attempt + 1}")
+    else:
+        ui.click("ui_data_management")
     ui.wait("ui_export_vault", unique=False)
     ui.click("exp_migration")
     if os.environ["PV_ROW"] in ("android", "ios"):

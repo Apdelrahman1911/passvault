@@ -125,7 +125,10 @@ def main():
             options += " -Djavax.accessibility.assistive_technologies=com.sun.java.accessibility.AccessBridge"
         if row == "linux":
             jar = Path("/usr/share/java/java-atk-wrapper.jar")
-            native, = Path("/usr/lib").rglob("libatk-wrapper.so")
+            natives = sorted(Path("/usr/lib").rglob("libatk-wrapper.so"))
+            if not natives:
+                raise RuntimeError("libatk-wrapper.so missing under /usr/lib")
+            native = natives[0]
             runtime_lib = launcher.parent.parent / "lib/runtime/lib"
             if not jar.is_file() or not runtime_lib.is_dir():
                 raise RuntimeError("Java ATK wrapper or bundled runtime lib missing")

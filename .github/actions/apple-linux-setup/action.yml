@@ -106,16 +106,16 @@ runs:
           fi
         } >> "$GITHUB_OUTPUT"
     - name: Install darwinkit (xtool and x86sim from one pinned AppImage)
-      uses: ios-linux/darwinkit/actions/setup-toolchain@0ec46852677a5ac97bcea29424cc52d1e6654cc5 # v1.0.2
+      uses: ios-linux/darwinkit/actions/setup-toolchain@17d4155f1be9043c0e4f6b07ebeb45ac95ad543d # v1.1.11
       with:
         install_xtool: ${{ steps.runner.outputs.xtool }}
         # darwinkit's xtool compiles storyboards with `x86sim tool ibtool`, so app builds need x86sim too.
         install_x86sim: ${{ (inputs.app == 'true' || inputs.simulator == 'true') && 'true' || 'false' }}
         install_rcodesign: 'false'
         install_packaging_tools: 'false'
-        darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/v1.0.2
-        darwinkit_appimage_name: darwinkit-1.0.2-x86_64.AppImage
-        darwinkit_sha256: 822af60b1feae23c4eef6790b6ab3fb21340e7d84bc36cb6eb88c4fd447c3c02
+        darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/v1.1.11
+        darwinkit_appimage_name: darwinkit-1.1.11-x86_64.AppImage
+        darwinkit_sha256: 8f567f1a1cb1c9b429afffe4c803ecf475f456141818cd4a4169be87ee219874
     - name: Install pinned age and oras
       shell: bash
       run: bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" age oras
@@ -137,7 +137,7 @@ runs:
         if [[ $SIMULATOR == true ]]; then parts+=(simulator-resources); fi
         bash scripts/apple-linux/fetch-apple-inputs.sh "$RUNNER_TEMP/apple-inputs" "${parts[@]}"
     - name: Provision the Apple SDKs (darwinkit setup-apple-sdk, xcode-archive)
-      uses: ios-linux/darwinkit/actions/setup-apple-sdk@0ec46852677a5ac97bcea29424cc52d1e6654cc5 # v1.0.2
+      uses: ios-linux/darwinkit/actions/setup-apple-sdk@17d4155f1be9043c0e4f6b07ebeb45ac95ad543d # v1.1.11
       with:
         platform: ${{ steps.runner.outputs.platform }}
         sdk_mode: xcode-archive
@@ -145,13 +145,16 @@ runs:
         xcode_sdk_url: file://${{ env.APPLE_XCODE_SDK_ARCHIVE }}
         macos_deployment_target: '11.0'
         ios_deployment_target: ${{ steps.runner.outputs.ios_min }}
-    - name: Check the provisioned SDKs and drop the archive
+    - name: Scrub temporary Apple SDK archive
+      if: always()
+      shell: bash
+      run: rm -f -- "${APPLE_XCODE_SDK_ARCHIVE:-}"
+    - name: Check the provisioned SDKs
       shell: bash
       env:
         TARGETS: ${{ inputs.targets }}
       run: |
         set -euo pipefail
-        rm -f -- "$APPLE_XCODE_SDK_ARCHIVE"
         if [[ -n $TARGETS ]]; then
           test -f "${IPHONEOS_SDKROOT:?darwinkit did not export IPHONEOS_SDKROOT}/SDKSettings.json"
           test -f "${IPHONESIMULATOR_SDKROOT:?darwinkit did not export IPHONESIMULATOR_SDKROOT}/SDKSettings.json"
