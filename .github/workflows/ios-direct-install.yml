@@ -175,11 +175,11 @@ jobs:
           echo "PASSVAULT_SIGNED_IPA=$out_ipa" >> "$GITHUB_ENV"
           echo "Signed PassVault Debug IPA ($BUNDLE_ID, team $team_id)"
 
-      - name: Check out pinned ui-test-actions (v5.4.3)
+      - name: Check out pinned ui-test-actions (v5.7.3)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: dd95dbc3753afdef667c9d6ca12ef0b45ba66c88
+          ref: 96e02df01030533adb06d64368ab1a5dbdc2b405 # v5.7.3
           path: .uita
           persist-credentials: false
 
@@ -256,6 +256,6 @@ jobs:
               driver.close()
           PY
 
-      - name: Cleanup temporary IPA
+      - name: Cleanup temporary IPA and Apple SDK files
         if: always()
-        run: rm -rf -- "$RUNNER_TEMP/ios-device" "$RUNNER_TEMP/PassVault-Debug-signed.ipa"
+        run: rm -rf -- "$RUNNER_TEMP/ios-device" "$RUNNER_TEMP/PassVault-Debug-signed.ipa" "$RUNNER_TEMP/apple-inputs" "$RUNNER_TEMP/apple-linux"

@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
+          ref: 96e02df01030533adb06d64368ab1a5dbdc2b405 # v5.7.3
           path: .ui-driver
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -209,7 +209,7 @@ jobs:
         run: python -m e2e.prepare
       - id: client
         run: python -m e2e.start_client
-      - uses: ui-test-actions/ui-test-actions@dd95dbc3753afdef667c9d6ca12ef0b45ba66c88 # v5.4.3
+      - uses: ui-test-actions/ui-test-actions@96e02df01030533adb06d64368ab1a5dbdc2b405 # v5.7.3
         with:
           target: ${{ matrix.target }}
           transport: local
@@ -252,9 +252,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ios-evidence"
           timeout 30 x86sim --phone passvault-ui app-state com.passvault.ios.debug > "$RUNNER_TEMP/ios-evidence/app-state.txt" 2>&1 || true
           cp "$PV_WORK/diagnostic.txt" "$RUNNER_TEMP/ios-evidence/" 2>/dev/null || true
-      - name: Stop x86sim
+      - name: Stop x86sim and scrub temporary Apple SDK files
         if: always() && matrix.row == 'ios'
-        run: x86sim stop passvault-ui > /dev/null 2>&1 || true
+        run: |
+          x86sim stop passvault-ui > /dev/null 2>&1 || true
+          rm -rf -- "$RUNNER_TEMP/apple-inputs" "$RUNNER_TEMP/apple-linux" "$X86SIM_APPLESIM"
       - name: Upload x86sim boot and app-state diagnostics
         if: failure() && matrix.row == 'ios'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

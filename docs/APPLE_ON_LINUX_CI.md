@@ -14,12 +14,12 @@ the Kotlin Multiplatform integration. Every pin lives in
 
 | Component | Pin | Role |
 |---|---|---|
-| darwinkit actions | `ios-linux/darwinkit@0ec46852` (v1.0.2): `actions/setup-toolchain`, `actions/setup-apple-sdk`, `actions/package-macos` | Toolchain install, SDK provisioning (`sdk_mode: xcode-archive`), UDIF `.dmg` packaging |
-| darwinkit AppImage | `darwinkit-1.0.2-x86_64.AppImage`, SHA-256 `822af60b…3c02` | One engine: `xtool` (shim running `AppRun xtool`, `LD_LIBRARY_PATH` untouched) and `x86sim` (iOS 27.2 runtime `24B8117`) |
-| `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `0ec46852` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
-| crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `0ec46852` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
-| `actool` | darwinkit `engine/tools/dev/actool` at `0ec46852`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
-| `ui-test-actions` | `v5.4.3` (`dd95dbc3`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone, including the pasteboard and secure fields |
+| darwinkit actions | `ios-linux/darwinkit@17d4155f` (v1.1.11): `actions/setup-toolchain`, `actions/setup-apple-sdk`, `actions/package-macos` | Toolchain install, SDK provisioning (`sdk_mode: xcode-archive`), UDIF `.dmg` packaging |
+| darwinkit AppImage | `darwinkit-1.1.11-x86_64.AppImage`, SHA-256 `8f567f1a…9874` | One engine: `xtool` (shim running `AppRun xtool`, `LD_LIBRARY_PATH` untouched) and `x86sim` (iOS 27.2 runtime `24B8117`) |
+| `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `17d4155f` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
+| crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `17d4155f` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
+| `actool` | darwinkit `engine/tools/dev/actool` at `17d4155f`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
+| `ui-test-actions` | `v5.7.3` (`96e02df0`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone, including the pasteboard and secure fields |
 | `rcodesign` | `0.29.0` | Mach-O/`.app`/`.ipa` signing and Apple notarization on Linux |
 | LLVM | Ubuntu `clang-20`/`lld-20`/`llvm-20` | Darwin-targeting C/ObjC compiler and `ld64.lld` for Kotlin/Native |
 | Temurin | `jdk-17.0.21.1+2` Linux x64 and macOS aarch64/x64 | Cross-`jlink` of the macOS desktop runtime |

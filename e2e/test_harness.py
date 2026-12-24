@@ -424,7 +424,7 @@ class WorkflowTests(unittest.TestCase):
             if action in {"./.github/actions/apple-linux-setup", "./.github/actions/gradle-offline-repo"}:
                 continue
             self.assertRegex(action, r"^[\w./-]+@[a-f0-9]{40} # v[\d.]+$")
-        self.assertEqual(yaml.count("dd95dbc3753afdef667c9d6ca12ef0b45ba66c88"), 2)
+        self.assertEqual(yaml.count("96e02df01030533adb06d64368ab1a5dbdc2b405"), 2)
         self.assertNotIn("macos-", yaml)
         self.assertIn("ios-backend: ${{ matrix.row == 'ios' && 'x86sim' || 'auto' }}", yaml)
         self.assertIn('path: ${{ env.PV_WORK }}/junit.xml', yaml)
@@ -433,3 +433,26 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('at-spi2-core xclip', yaml)
         self.assertLess(yaml.index("run: python -m e2e.start_client"),
                         yaml.index("uses: ui-test-actions/"))
+
+    def test_item_to_trash_disambiguates_topbar_and_body_triggers(self):
+        from e2e.selectors import resolve, labels
+        trash_label = labels("en")["item_to_trash"]
+        cancel_label = labels("en")["action_cancel"]
+        # Both TopAppBar (credential.delete) and body ItemActions render "Move to trash" on Desktop.
+        nodes_no_dialog = [
+            {"id": "top", "role": "button", "label": trash_label, "accessibility_id": "credential.delete",
+             "bounds": {"x": 720, "y": 40, "width": 40, "height": 40}, "visible": True, "enabled": True},
+            {"id": "body", "role": "button", "label": trash_label,
+             "bounds": {"x": 80, "y": 460, "width": 600, "height": 48}, "visible": True, "enabled": True},
+        ]
+        chosen = resolve(nodes_no_dialog, "item_to_trash", "en", "button", unique=True)
+        self.assertEqual(chosen["id"], "top")
+        # When confirmation dialog is open, prefer dialog.confirm / button aligned with Cancel.
+        nodes_with_dialog = nodes_no_dialog + [
+            {"id": "cancel", "role": "button", "label": cancel_label,
+             "bounds": {"x": 360, "y": 320, "width": 90, "height": 40}, "visible": True, "enabled": True},
+            {"id": "confirm", "role": "button", "label": trash_label, "accessibility_id": "dialog.confirm",
+             "bounds": {"x": 460, "y": 320, "width": 120, "height": 40}, "visible": True, "enabled": True},
+        ]
+        confirmed = resolve(nodes_with_dialog, "item_to_trash", "en", "button", unique=True)
+        self.assertEqual(confirmed["id"], "confirm")
