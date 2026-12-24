@@ -68,6 +68,9 @@ jobs:
       A64_BOOTWATCH: '0'
       A64_DROP: com.apple.PosterBoard
       UI_TEST_IOS_X86SIM_TEXT_MODE: software-targeted
+      # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/153
+      # (v5.7.3 DaemonInstrumentation ACTION_SET_TEXT drops/mis-targets multi-field Compose forms).
+      UI_TEST_ANDROID_DAEMON_TEXT: '0'
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
       COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}

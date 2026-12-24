@@ -349,8 +349,32 @@ class UI:
             if os.environ["PV_ROW"] not in ("android", "ios") and key not in dock_keys:
                 bounds = node.get("bounds") or {}
                 dock_top = desktop_dock_top(self)
-                if bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12:
+                vp = self.last_snapshot.get("viewport") or {}
+                vp_h = vp.get("height") or 0
+                off_bottom = bool(
+                    bounds and (
+                        (dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12)
+                        or (vp_h and bounds.get("y", 0) + (bounds.get("height") or 0) > vp_h - 12)
+                    )
+                )
+                if off_bottom:
+                    label = key if opts.get("literal") else labels(self.language)[key]
+                    if opts.get("substitution"):
+                        label = label.replace("%1$s", labels(self.language)[opts["substitution"]])
+                    try:
+                        self.cmd("element.scroll_into_view", selector={"label": label}, max_scrolls=4)
+                        time.sleep(0.25)
+                        node = self.wait(key, **opts)
+                        bounds = node.get("bounds") or {}
+                        dock_top = desktop_dock_top(self)
+                    except ClientError:
+                        pass
                     for _ in range(3):
+                        vp = self.last_snapshot.get("viewport") or {}
+                        vp_h = vp.get("height") or 0
+                        limit_y = min(dock_top - 12, vp_h - 12) if (dock_top and vp_h) else (dock_top - 12 if dock_top else vp_h - 12)
+                        if not (bounds and limit_y > 0 and bounds.get("y", 0) + (bounds.get("height") or 0) > limit_y):
+                            break
                         prev_y = bounds.get("y", 0)
                         scrolled = False
                         try:
@@ -358,21 +382,17 @@ class UI:
                             scrolled = True
                         except ClientError:
                             pass
-                        if not scrolled:
+                        if not scrolled or True:
                             try:
-                                vp = self.last_snapshot.get("viewport") or {}
-                                cx = int((vp.get("width") or 800) // 2)
-                                cy = int((vp.get("height") or dock_top) // 2)
-                                self.cmd("pointer.scroll", x=cx, y=cy, dy=-6)
-                                scrolled = True
+                                cx = int((vp.get("width") or 800) * 0.65)
+                                cy = int((vp_h or dock_top or 600) // 2)
+                                self.cmd("pointer.scroll", x=cx, y=cy, dy=-10)
                             except ClientError:
                                 pass
                         time.sleep(0.25)
                         node = self.wait(key, **opts)
                         bounds = node.get("bounds") or {}
                         dock_top = desktop_dock_top(self)
-                        if not (bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12):
-                            break
                         if abs(bounds.get("y", 0) - prev_y) < 4:
                             try:
                                 self.cmd("keyboard.press", keys=["pagedown"])
@@ -380,8 +400,6 @@ class UI:
                                 node = self.wait(key, **opts)
                                 bounds = node.get("bounds") or {}
                                 dock_top = desktop_dock_top(self)
-                                if not (bounds and dock_top and bounds.get("y", 0) + (bounds.get("height") or 0) > dock_top - 12):
-                                    break
                             except ClientError:
                                 break
             try:
@@ -591,7 +609,14 @@ class UI:
                     self.cmd("keyboard.press", keys=["shift", "home"])
                     self.cmd("keyboard.press", keys=["backspace"])
                     time.sleep(0.05)
-                    self.cmd("text.insert", text=value, replace=False)
+                    if row == "linux":
+                        # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/154:
+                        # give xclip time to own CLIPBOARD before Ctrl+V fires via XTest.
+                        self.cmd("clipboard.set", text=value)
+                        time.sleep(0.15)
+                        self.cmd("keyboard.press", keys=["ctrl", "v"])
+                    else:
+                        self.cmd("text.insert", text=value, replace=False)
                     time.sleep(0.35)
                     from e2e.selectors import PASSWORD_KEYS
                     if key in PASSWORD_KEYS or (field.get("properties") or {}).get("password") is True:
