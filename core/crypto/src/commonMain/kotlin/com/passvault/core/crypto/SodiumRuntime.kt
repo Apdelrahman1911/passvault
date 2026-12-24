@@ -22,7 +22,7 @@ object SodiumRuntime {
                     runCatching {
                         LibsodiumInitializer.initialize()
                         Unit
-                    }.also { outcome = it }
+                    }.also { if (it.isSuccess) outcome = it }
                 }
                 result.getOrThrow()
             }

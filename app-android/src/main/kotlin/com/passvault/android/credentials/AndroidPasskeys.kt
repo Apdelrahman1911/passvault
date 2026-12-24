@@ -81,9 +81,9 @@ internal class AndroidPasskeys(
             }.toTypedArray()
             val dialog = AlertDialog.Builder(activity)
                 .setTitle(activity.getString(R.string.provider_select_passkey, rpLabel))
-                .setItems(entries) { _, index -> continuation.resume(index) }
-                .setNegativeButton(android.R.string.cancel) { _, _ -> continuation.resume(null) }
-                .setOnCancelListener { continuation.resume(null) }
+                .setItems(entries) { _, index -> if (continuation.isActive) continuation.resume(index) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> if (continuation.isActive) continuation.resume(null) }
+                .setOnCancelListener { if (continuation.isActive) continuation.resume(null) }
                 .show()
             continuation.invokeOnCancellation { activity.runOnUiThread { dialog.dismiss() } }
         }

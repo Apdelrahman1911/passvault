@@ -19,9 +19,20 @@ class CeremonyValidatorTest {
             "https://user@example.test", "https://example.test:65536", "https://example.test?x")) {
             assertFails { CeremonyValidator.validate(ceremony("example.test", origin), false) }
         }
-        for (rp in listOf("foo.ck", "blogspot.com", "example.local", "home.arpa", "127.1", "0x7f000001", "[::1]")) {
+        for (rp in listOf("foo.ck", "blogspot.com", "example.local", "home.arpa", "127.1", "0x7f000001", "[::1]",
+            "kawasaki.jp", "compute.amazonaws.com", "s3.amazonaws.com")) {
             assertFails { CeremonyValidator.validate(ceremony(rp, "https://$rp"), false) }
         }
+        // WebAuthn §5.1.3: cannot scope RP ID above origin's registrable domain across PSL boundaries.
+        assertFails { CeremonyValidator.validate(ceremony("amazonaws.com", "https://attacker.s3.amazonaws.com"), false) }
+        assertFails { CeremonyValidator.validate(ceremony("kawasaki.jp", "https://attacker.foo.kawasaki.jp"), false) }
+        assertEquals(
+            "attacker.s3.amazonaws.com",
+            CeremonyValidator.validate(
+                ceremony("attacker.s3.amazonaws.com", "https://sub.attacker.s3.amazonaws.com"),
+                false,
+            ).rpId,
+        )
         assertEquals("www.ck", CeremonyValidator.validate(ceremony("www.ck", "https://www.ck"), false).rpId)
     }
 

@@ -41,6 +41,8 @@ class AndroidPasskeyRequestTest {
         val hash = ByteArray(32) { 42 }
         assertTrue(browserRpMatches("https://accounts.example.com", request.rp))
         assertFalse(browserRpMatches("https://notexample.com", request.rp))
+        assertFalse(browserRpMatches("https://attacker.s3.amazonaws.com", "amazonaws.com"))
+        assertFalse(browserRpMatches("https://attacker.foo.kawasaki.jp", "kawasaki.jp"))
         assertContentEquals(hash, CeremonyValidator.validate(
             request.ceremony("https://accounts.example.com", hash, null), false,
         ).clientDataHash)

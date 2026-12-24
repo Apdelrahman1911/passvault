@@ -38,8 +38,15 @@ class DesktopPasskeysTest {
             X509EncodedKeySpec(created.getValue("response").jsonObject.decode("publicKey")),
         )
         assertEquals(1, passkeys.list(origin, "example.com", Int::toString).getValue("items").jsonArray.size)
+        assertEquals(
+            1,
+            passkeys.list("https://login.example.com", "example.com", Int::toString).getValue("items").jsonArray.size,
+        )
         assertFailsWith<IllegalArgumentException> {
             passkeys.list("https://elsewhere.com", "example.com", Int::toString)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            passkeys.list("https://attacker.s3.amazonaws.com", "amazonaws.com", Int::toString)
         }
 
         val details = """{"rpId":"example.com","challenge":"AQAAAAAAAAAAAAAAAAAAAA"}"""

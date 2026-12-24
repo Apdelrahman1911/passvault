@@ -18,6 +18,7 @@ class Ceremony(
 class ValidatedCeremony(val rpId: String, val clientDataJSON: ByteArray?, val clientDataHash: ByteArray)
 
 internal expect fun isPublicSuffix(domain: String): Boolean
+internal expect fun registrableDomain(domain: String): String?
 
 object CeremonyValidator {
     private val label = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -57,6 +58,15 @@ object CeremonyValidator {
         return host
     }
 
+    fun isValidRpForOrigin(origin: String, rpId: String): Boolean = runCatching {
+        val rp = canonicalRp(rpId)
+        val match = requireNotNull(originPattern.matchEntire(origin))
+        val host = domain(match.groupValues[1])
+        val registrable = requireNotNull(registrableDomain(host))
+        (host == rp || host.endsWith(".$rp")) &&
+            (rp == registrable || rp.endsWith(".$registrable"))
+    }.getOrDefault(false)
+
     private fun canonicalOrigin(input: Ceremony, rp: String): String {
         val native = "android:apk-key-hash:"
         require(input.origin.length <= 512)
@@ -67,7 +77,11 @@ object CeremonyValidator {
         }
         val match = requireNotNull(originPattern.matchEntire(input.origin))
         val host = domain(match.groupValues[1])
-        require(host == rp || host.endsWith(".$rp")) { "rpMismatch" }
+        val registrable = requireNotNull(registrableDomain(host)) { "publicSuffix" }
+        require(
+            (host == rp || host.endsWith(".$rp")) &&
+                (rp == registrable || rp.endsWith(".$registrable")),
+        ) { "rpMismatch" }
         val port = match.groupValues[2].takeIf(String::isNotEmpty)?.toInt()
         require(port == null || port in 1..65535)
         return if (port == null || port == 443) "https://$host" else "https://$host:$port"

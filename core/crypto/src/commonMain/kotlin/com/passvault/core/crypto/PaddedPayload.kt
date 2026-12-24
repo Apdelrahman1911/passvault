@@ -1,5 +1,7 @@
 package com.passvault.core.crypto
 
+import kotlin.coroutines.cancellation.CancellationException
+
 /**
  * Versioned, authenticated bucket padding for variable-length encrypted data.
  *
@@ -37,11 +39,14 @@ object PaddedPayload {
         associatedData: ByteArray? = null,
         maxPlaintextBytes: Int,
     ): Result<EncryptedData> {
-        val encoded = encode(plaintext, maxPlaintextBytes)
+        var encoded: ByteArray? = null
         var paddedAad: ByteArray? = null
         return try {
-            paddedAad = versionedAssociatedData(associatedData)
-            val result = cryptoEngine.encrypt(encoded, key, paddedAad)
+            val bucket = encode(plaintext, maxPlaintextBytes)
+            encoded = bucket
+            val aad = versionedAssociatedData(associatedData)
+            paddedAad = aad
+            val result = cryptoEngine.encrypt(bucket, key, aad)
             val encrypted = result.getOrNull() ?: return result
             try {
                 val paddedCiphertext = CryptoEnvelope.markPadded(encrypted.ciphertext)
@@ -52,13 +57,15 @@ object PaddedPayload {
                         tag = encrypted.tag.copyOf(),
                     ),
                 )
-            } catch (error: Exception) {
-                Result.failure(error)
             } finally {
                 encrypted.clear()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         } finally {
-            cryptoEngine.secureWipe(encoded)
+            encoded?.let(cryptoEngine::secureWipe)
             paddedAad?.let(cryptoEngine::secureWipe)
         }
     }
@@ -84,9 +91,14 @@ object PaddedPayload {
             return Result.failure(IllegalArgumentException("Encrypted payload exceeds the supported limit"))
         }
         val normalized = CryptoEnvelope.normalize(storedCiphertext)
-        val versionedAssociatedData = if (isPadded) versionedAssociatedData(associatedData) else associatedData
+        var versionedAssociatedData: ByteArray? = null
         try {
-            val result = cryptoEngine.decrypt(normalized, nonce, key, versionedAssociatedData)
+            val effectiveAad = if (isPadded) {
+                versionedAssociatedData(associatedData).also { versionedAssociatedData = it }
+            } else {
+                associatedData
+            }
+            val result = cryptoEngine.decrypt(normalized, nonce, key, effectiveAad)
             val decrypted = result.getOrNull() ?: return result
             if (!isPadded) {
                 if (decrypted.size <= maxPlaintextBytes) return Result.success(decrypted)
@@ -100,9 +112,13 @@ object PaddedPayload {
             } finally {
                 cryptoEngine.secureWipe(decrypted)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return Result.failure(error)
         } finally {
             cryptoEngine.secureWipe(normalized)
-            if (isPadded) cryptoEngine.secureWipe(requireNotNull(versionedAssociatedData))
+            versionedAssociatedData?.let(cryptoEngine::secureWipe)
         }
     }
 
