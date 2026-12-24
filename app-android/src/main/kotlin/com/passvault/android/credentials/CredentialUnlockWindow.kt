@@ -31,8 +31,11 @@ internal class CredentialUnlockWindow(
     private var generation: String? = null
 
     suspend fun unlock(activity: Activity): String? {
-        if (!ensureVaultReady()) return null
-        val secret = promptVaultPassword(activity, activity.getString(R.string.provider_unlock)) ?: return null
+        val secret = if (ensureVaultReady()) {
+            promptVaultPassword(activity, activity.getString(R.string.provider_unlock))
+        } else {
+            null
+        } ?: return null
         return try {
             mutex.withLock {
                 val session = vault.unlock(secret).getOrThrow().value

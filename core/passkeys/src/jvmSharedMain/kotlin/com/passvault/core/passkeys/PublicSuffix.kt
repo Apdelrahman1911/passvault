@@ -29,10 +29,13 @@ internal actual fun isPublicSuffix(domain: String): Boolean = registrableDomain(
 
 internal actual fun registrableDomain(domain: String): String? {
     val labels = domain.lowercase().split('.')
-    if (labels.size < 2 || labels.any(String::isEmpty)) return null
-    val suffixLabels = publicSuffixLabelCount(labels)
-    if (labels.size <= suffixLabels) return null
-    return labels.subList(labels.size - suffixLabels - 1, labels.size).joinToString(".")
+    val valid = labels.size >= 2 && labels.none(String::isEmpty)
+    val suffixLabels = if (valid) publicSuffixLabelCount(labels) else 0
+    return if (valid && labels.size > suffixLabels) {
+        labels.subList(labels.size - suffixLabels - 1, labels.size).joinToString(".")
+    } else {
+        null
+    }
 }
 
 private fun publicSuffixLabelCount(labels: List<String>): Int {

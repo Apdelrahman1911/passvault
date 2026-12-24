@@ -121,15 +121,7 @@ internal val categories = mapOf(
 private fun onePasswordItem(item: JsonObject, account: JsonObject, vault: JsonObject): InterchangeItem {
     val overview = item.getValue("overview").jsonObject
     val details = item.getValue("details").jsonObject
-    val fields = buildMap<String?, String?> {
-        for (loginField in details.objects("loginFields")) {
-            val designation = loginField.str("designation")
-            val value = loginField.str("value")
-            if (designation != null && (!containsKey(designation) || !value.isNullOrEmpty())) {
-                put(designation, value)
-            }
-        }
-    }
+    val fields = onePasswordLoginFields(details)
     val sections = details.objects("sections")
     val sectionFields = sections.flatMap { it.objects("fields") }
     val metadata = buildJsonObject {
@@ -149,27 +141,39 @@ private fun onePasswordItem(item: JsonObject, account: JsonObject, vault: JsonOb
         urls = overview.objects("urls").mapNotNull { it.str("url") }
             .ifEmpty { listOfNotNull(overview.str("url")?.takeIf(String::isNotEmpty)) },
         tags = (overview["tags"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull },
-        customFields = sectionFields.mapNotNull { field ->
-            val value = field["value"] as? JsonObject ?: return@mapNotNull null
-            if (value.str("totp") != null) return@mapNotNull null
-            val hidden = value.str("concealed") ?: value.str("creditCardNumber")
-            val content = hidden
-                ?: value.str("string")
-                ?: value.str("email")
-                ?: value.str("phone")
-                ?: value.str("url")
-                ?: value.str("menu")
-                ?: value.str("creditCardType")
-                ?: value.str("gender")
-                ?: value.str("reference")
-                ?: value["monthYear"]?.jsonPrimitive?.contentOrNull
-                ?: value["date"]?.jsonPrimitive?.contentOrNull
-                ?: return@mapNotNull null
-            InterchangeCustomField(field.str("title").orEmpty(), content, hidden != null)
-        },
-        totp = sectionFields.firstNotNullOfOrNull {
-            (it["value"] as? JsonObject)?.str("totp")
-        }, favorite = (item.str("favIndex")?.toIntOrNull() ?: 0) > 0, metadata = metadata,
+        customFields = sectionFields.mapNotNull(::onePasswordSectionField),
+        totp = sectionFields.firstNotNullOfOrNull { (it["value"] as? JsonObject)?.str("totp") },
+        favorite = (item.str("favIndex")?.toIntOrNull() ?: 0) > 0, metadata = metadata,
     )
+}
+
+private fun onePasswordLoginFields(details: JsonObject): Map<String?, String?> = buildMap {
+    for (loginField in details.objects("loginFields")) {
+        val designation = loginField.str("designation")
+        val value = loginField.str("value")
+        if (designation != null && (!containsKey(designation) || !value.isNullOrEmpty())) {
+            put(designation, value)
+        }
+    }
+}
+
+private val onePasswordTextValueKeys = listOf(
+    "string", "email", "phone", "url", "menu", "creditCardType", "gender", "reference",
+)
+
+private val onePasswordPrimitiveValueKeys = listOf("monthYear", "date")
+
+private fun onePasswordSectionField(field: JsonObject): InterchangeCustomField? {
+    val value = field["value"] as? JsonObject ?: return null
+    val isTotp = value.str("totp") != null
+    val hidden = value.str("concealed") ?: value.str("creditCardNumber")
+    val content = if (isTotp) {
+        null
+    } else {
+        hidden
+            ?: onePasswordTextValueKeys.firstNotNullOfOrNull(value::str)
+            ?: onePasswordPrimitiveValueKeys.firstNotNullOfOrNull { value[it]?.jsonPrimitive?.contentOrNull }
+    }
+    return content?.let { InterchangeCustomField(field.str("title").orEmpty(), it, hidden != null) }
 }
 

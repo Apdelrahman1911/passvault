@@ -12,7 +12,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
@@ -28,7 +27,7 @@ internal class DesktopBiometricKeyStore(
         bridge.getCapability()
     }
 
-    override suspend fun contains(vaultId: String): Boolean = mutex.withLock {
+    override suspend fun contains(vaultId: String): Boolean = withExclusiveOperation {
         withVaultHash(vaultId) { vaultHash ->
             withContext(Dispatchers.IO) { bridge.contains(vaultHash) }
         }
@@ -105,7 +104,7 @@ internal class DesktopBiometricKeyStore(
     }
 
     override suspend fun delete(vaultId: String): Result<Unit> = operationResult {
-        mutex.withLock {
+        withExclusiveOperation {
             withVaultHash(vaultId) { vaultHash ->
                 withContext(Dispatchers.IO) { bridge.delete(vaultHash) }
             }

@@ -429,7 +429,6 @@ class VaultViewModel(
                         .onFailure {
                             _state.update {
                                 it.copy(
-                                    folderPendingDeletion = null,
                                     isDeletingFolder = false,
                                     errorMessage = uiText(Res.string.error_folder_delete),
                                     canRetryLoad = false,
@@ -442,7 +441,6 @@ class VaultViewModel(
                     currentCoroutineContext().ensureActive()
                     _state.update {
                         it.copy(
-                            folderPendingDeletion = null,
                             isDeletingFolder = false,
                             errorMessage = uiText(Res.string.error_folder_delete),
                             canRetryLoad = false,

@@ -79,36 +79,47 @@ internal fun csvImport(input: String, mapping: GenericCsvColumnMapping): ImportP
     require(rows.hasNext())
     val labels = rows.next()
     val header = labels.map(String::lowercase)
-    var extras = 0
-    val items = mutableListOf<InterchangeItem>()
     val normalizedMapping = mapping.columns.entries.associate { (k, v) -> k.lowercase() to v }
     require(normalizedMapping.values.all { it in header.indices })
+    var extras = 0
+    val items = mutableListOf<InterchangeItem>()
     for (row in rows) {
         if (row.size == 1 && row[0].isEmpty() && header.size > 1) continue
-        require(row.size == header.size)
-        val used = mutableSetOf<Int>()
-        fun field(vararg names: String): String? {
-            val index = names.firstNotNullOfOrNull { normalizedMapping[it.lowercase()] }
-                ?: names.firstNotNullOfOrNull { name ->
-                    header.indexOf(name.lowercase())
-                        .takeIf { it >= 0 && it !in normalizedMapping.values && it !in used }
-                }
-            return index?.let { used.add(it); row[it] }
-        }
-        val record = field("passvault_extra")
-        val item = if (record != null) {
-            decodeCsvRecord(record) { key -> field(key) }
-        } else {
-            mappedItem(field("type"), ::field)
-        }
-        val custom = if (record == null) labels.indices.filter { it !in used }.map { index ->
-            InterchangeCustomField(labels[index], row[index], hidden = true)
-        } else emptyList()
-        extras += custom.size
-        items.add(if (custom.isEmpty()) item else item.copy(customFields = item.customFields + custom))
+        val (item, extraCount) = parseCsvRow(row, labels, header, normalizedMapping)
+        extras += extraCount
+        items.add(item)
     }
     val warnings = if (extras == 0) emptyList() else listOf(InterchangeWarning("EXTRA_COLUMNS_PRESERVED", extras))
     return ImportPlan(items, warnings = warnings)
+}
+
+private fun parseCsvRow(
+    row: List<String>,
+    labels: List<String>,
+    header: List<String>,
+    normalizedMapping: Map<String, Int>,
+): Pair<InterchangeItem, Int> {
+    require(row.size == header.size)
+    val used = mutableSetOf<Int>()
+    fun field(vararg names: String): String? {
+        val index = names.firstNotNullOfOrNull { normalizedMapping[it.lowercase()] }
+            ?: names.firstNotNullOfOrNull { name ->
+                header.indexOf(name.lowercase())
+                    .takeIf { it >= 0 && it !in normalizedMapping.values && it !in used }
+            }
+        return index?.let { used.add(it); row[it] }
+    }
+    val record = field("passvault_extra")
+    val item = if (record != null) {
+        decodeCsvRecord(record) { key -> field(key) }
+    } else {
+        mappedItem(field("type"), ::field)
+    }
+    val custom = if (record == null) labels.indices.filter { it !in used }.map { index ->
+        InterchangeCustomField(labels[index], row[index], hidden = true)
+    } else emptyList()
+    val merged = if (custom.isEmpty()) item else item.copy(customFields = item.customFields + custom)
+    return merged to custom.size
 }
 
 private fun mappedItem(type: String?, lookup: (Array<out String>) -> String?): InterchangeItem {

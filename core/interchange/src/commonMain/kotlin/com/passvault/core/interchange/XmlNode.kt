@@ -55,10 +55,7 @@ internal fun keepassXml(
     }
     val binaries = innerBinaries.mapIndexed { index, content -> index.toString() to content }.toMap() +
         xmlBinaries(root.child("Meta")?.child("Binaries"))
-    val recycleBinUuid = root.child("Meta")
-        ?.takeIf { it.value("RecycleBinEnabled").equals("True", ignoreCase = true) }
-        ?.value("RecycleBinUUID")
-        ?.takeIf(String::isNotBlank)
+    val recycleBinUuid = keepassRecycleBinUuid(root)
     val items = mutableListOf<InterchangeItem>()
     val folders = mutableListOf<InterchangeFolder>()
     fun group(node: XmlNode, parent: String?) {
@@ -74,6 +71,11 @@ internal fun keepassXml(
     requireNotNull(root.child("Root")).children.filter { it.name == "Group" }.forEach { group(it, null) }
     return ImportPlan(items, folders)
 }
+
+private fun keepassRecycleBinUuid(root: XmlNode): String? = root.child("Meta")
+    ?.takeIf { it.value("RecycleBinEnabled").equals("True", ignoreCase = true) }
+    ?.value("RecycleBinUUID")
+    ?.takeIf(String::isNotBlank)
 
 internal val standardKeys = setOf("Title", "UserName", "Password", "URL", "Notes", "otp")
 

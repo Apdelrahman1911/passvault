@@ -60,8 +60,11 @@ internal class AndroidAutofillVault(
     }
 
     override suspend fun unlock(activity: Activity, target: AndroidFillTarget, form: ParsedForm): FillResponse? {
-        if (!ensureVaultReady()) return null
-        val password = promptVaultPassword(activity, activity.getString(R.string.provider_unlock)) ?: return null
+        val password = if (ensureVaultReady()) {
+            promptVaultPassword(activity, activity.getString(R.string.provider_unlock))
+        } else {
+            null
+        } ?: return null
         val unlocked = try { vault.unlock(password).isSuccess } finally { password.clear() }
         return if (unlocked) selectUnlocked(activity, target, form) else null
     }

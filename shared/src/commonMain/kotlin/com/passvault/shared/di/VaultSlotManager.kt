@@ -82,19 +82,6 @@ internal class VaultSlotManager(
         }
     }
 
-    /** Ensures the active vault slot and its repository are bound for headless/cold-start services. */
-    suspend fun ensureStartedAndBound(): Boolean {
-        start()
-        val slot = current.value ?: return false
-        if (slot.repository != null) return true
-        val ready = withContext(Dispatchers.IO) {
-            slot.bootstrap.openAndVerify() is com.passvault.core.database.VaultDatabaseBootstrapResult.Ready
-        }
-        if (!ready) return false
-        slot.application.koin.get<VaultRepositoryImpl>()
-        return slot.repository != null
-    }
-
     fun activeKoin(): Koin? = current.value?.takeIf { it.repository != null }?.application?.koin
 
     private suspend fun bindSelection() {
@@ -310,6 +297,27 @@ internal class VaultSlotManager(
     }
 
     private data class HealthSnapshot(val score: Int, val count: Int)
+}
+
+/** Ensures the active vault slot and its repository are bound for headless/cold-start services. */
+internal suspend fun VaultSlotManager.ensureStartedAndBound(): Boolean {
+    start()
+    val slot = active.value
+    return if (slot == null) {
+        false
+    } else if (slot.repository != null) {
+        true
+    } else {
+        val ready = withContext(Dispatchers.IO) {
+            slot.bootstrap.openAndVerify() is com.passvault.core.database.VaultDatabaseBootstrapResult.Ready
+        }
+        if (ready) {
+            slot.application.koin.get<VaultRepositoryImpl>()
+            slot.repository != null
+        } else {
+            false
+        }
+    }
 }
 
 internal class ActiveVaultSlot(

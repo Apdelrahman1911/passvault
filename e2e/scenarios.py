@@ -1102,7 +1102,7 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.click("ui_show_value", substitution="ui_password")
     ui.wait(password, literal=True)
     ui.click("ui_hide_value", substitution="ui_password")
-    ui.absent(password)
+    ui.wait_absent(password, timeout=6)
     ui.cmd("clipboard.set", text="")
     ui.click("ui_copy_value", substitution="ui_password")
     if wait_clipboard(ui, lambda text: text == password) != password:

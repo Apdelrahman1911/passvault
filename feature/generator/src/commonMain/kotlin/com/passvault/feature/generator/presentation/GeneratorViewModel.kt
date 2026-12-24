@@ -249,7 +249,6 @@ class GeneratorViewModel(
             GeneratorState(
                 length = it.length,
                 wordCount = it.wordCount,
-                wordSeparator = it.wordSeparator,
                 includeUppercase = it.includeUppercase,
                 includeLowercase = it.includeLowercase,
                 includeNumbers = it.includeNumbers,

@@ -185,9 +185,14 @@ private class TotpEnrollmentParser {
     private fun parseLabel(rawLabel: String, encodedIssuer: String?): ParsedLabel {
         val rawColon = rawLabel.indexOf(':')
         val (labelIssuer, accountName) = if (rawColon >= 0) {
-            val decodedIssuer = PercentCodec.decode(rawLabel.substring(0, rawColon), plusAsSpace = false)
-                ?.trim()
-                ?.takeIf(String::isNotEmpty)
+            val rawIssuer = rawLabel.substring(0, rawColon)
+            val decodedIssuer = if (rawIssuer.isEmpty()) {
+                null
+            } else {
+                val decoded = PercentCodec.decode(rawIssuer, plusAsSpace = false)
+                    ?: rejectEnrollment(TotpParseError.INVALID_INPUT)
+                decoded.trim().takeIf(String::isNotEmpty)
+            }
             val decodedAccount = PercentCodec.decode(rawLabel.substring(rawColon + 1), plusAsSpace = false)
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
