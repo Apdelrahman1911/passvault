@@ -449,40 +449,7 @@ class SettingsViewModel(
         var launchedJob: Job? = null
         launchedJob = viewModelScope.launch {
             try {
-                val result = vaultRepository.changeMasterPassword(currentSensitive, newSensitive)
-                currentCoroutineContext().ensureActive()
-                if (result.isSuccess) {
-                    _state.update {
-                        it.copy(
-                            isChangingPassword = false,
-                            showChangePasswordDialog = false,
-                            passwordStrength = PasswordStrength.EMPTY,
-                            statusMessage = uiText(Res.string.message_master_password_changed),
-                        )
-                    }
-                } else {
-                    currentCoroutineContext().ensureActive()
-                    _state.update {
-                        it.copy(
-                            isChangingPassword = false,
-                            passwordStrength = PasswordStrength.EMPTY,
-                            passwordError = uiText(
-                                Res.string.error_master_password_change_verify,
-                            ),
-                        )
-                    }
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                _state.update {
-                    it.copy(
-                        isChangingPassword = false,
-                        passwordStrength = PasswordStrength.EMPTY,
-                        passwordError = uiText(Res.string.error_master_password_change),
-                    )
-                }
+                performMasterPasswordChange(currentSensitive, newSensitive)
             } finally {
                 if (masterPasswordChangeJob === launchedJob) {
                     _state.update { it.copy(isChangingPassword = false) }
@@ -494,6 +461,46 @@ class SettingsViewModel(
             newSensitive.clear()
         }
         masterPasswordChangeJob = launchedJob
+    }
+
+    private suspend fun performMasterPasswordChange(
+        currentSensitive: SensitiveText,
+        newSensitive: SensitiveText,
+    ) {
+        try {
+            val result = vaultRepository.changeMasterPassword(currentSensitive, newSensitive)
+            currentCoroutineContext().ensureActive()
+            if (result.isSuccess) {
+                _state.update {
+                    it.copy(
+                        isChangingPassword = false,
+                        showChangePasswordDialog = false,
+                        passwordStrength = PasswordStrength.EMPTY,
+                        statusMessage = uiText(Res.string.message_master_password_changed),
+                    )
+                }
+            } else {
+                currentCoroutineContext().ensureActive()
+                _state.update {
+                    it.copy(
+                        isChangingPassword = false,
+                        passwordStrength = PasswordStrength.EMPTY,
+                        passwordError = uiText(Res.string.error_master_password_change_verify),
+                    )
+                }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            _state.update {
+                it.copy(
+                    isChangingPassword = false,
+                    passwordStrength = PasswordStrength.EMPTY,
+                    passwordError = uiText(Res.string.error_master_password_change),
+                )
+            }
+        }
     }
 
     private fun clearPasswordDialog() {

@@ -74,9 +74,9 @@ internal class AndroidAutofillVault(
         return try {
             val choices = list(target, form)
             check(choices.session == opened)
-            if (choices.choices.isEmpty()) return null
-            val selected = choose(activity, target, choices.choices) ?: return null
-            resolve(target, form, opened, selected.handle)?.let { FillResponse.Builder().addDataset(it).build() }
+            val selected = choices.choices.takeIf { it.isNotEmpty() }?.let { choose(activity, target, it) }
+            selected?.let { resolve(target, form, opened, it.handle) }
+                ?.let { FillResponse.Builder().addDataset(it).build() }
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 if (port.session() == opened) vault.lock()

@@ -247,7 +247,8 @@ internal class CredentialEventRouter(
             }
             current.attachmentDeleteTarget != null -> state.update { it.copy(attachmentDeleteTarget = null) }
             current.showDiscardConfirmation -> state.update { it.copy(showDiscardConfirmation = false) }
-            current.isDirty -> state.update { it.copy(showDiscardConfirmation = true) }
+            current.isDirty || current.totpSetupInput.isNotBlank() ->
+                state.update { it.copy(showDiscardConfirmation = true) }
             else -> effect.tryEmit(CredentialEffect.NavigateBack)
         }
     }

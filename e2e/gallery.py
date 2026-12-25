@@ -766,6 +766,14 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             ui.wait_absent("ui_discard_changes", literal=False)
         else:
             audit.skip("credential-detail-edit", "13-discard-changes-dialog")
+            if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
+                ui.click("ui_edit_credential")
+                ui.wait("ui_title", "textbox")
+                for _ in range(3):
+                    if resolve(ui.nodes(), "ui_totp_setup_key_or_uri", ui.language, "textbox", unique=False):
+                        break
+                    _scroll_down_page(ui, 1)
+                ui.fill("ui_totp_setup_key_or_uri", "JBSWY3DPEHPK3PXP")
         ui.click("action_save")
         if os.environ["PV_ROW"] in ("android", "ios"):
             time.sleep(1.2)
