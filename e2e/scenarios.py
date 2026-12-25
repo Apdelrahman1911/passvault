@@ -824,18 +824,19 @@ def tap_above_dock(ui, key, role="button", attempts=8):
         else:
             ui.diag.append(f"unsettled={key}")
         vp = ui.last_snapshot.get("viewport") or {}
-        dock_top = desktop_dock_top(ui)
-        vp_h = vp.get("height") or (dock_top + 84 if dock_top else 844)
+        real_dock_top = desktop_dock_top(ui)
+        vp_h = vp.get("height") or (real_dock_top + 84 if real_dock_top else 844)
         vp_w = vp.get("width") or 390
-        dock_top = dock_top or int(vp_h * 0.88)
+        dock_top = real_dock_top or int(vp_h * 0.88)
+        safe_bottom = (real_dock_top - 24) if real_dock_top else (vp_h - 48)
         if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
             cy = bounds["y"] + bounds["height"] / 2
-            if max(64, int(vp_h * 0.08)) < cy < dock_top - 24:
+            if max(64, int(vp_h * 0.08)) < cy < safe_bottom:
                 ui.diag.append(f"tap={key} cy={int(cy)} dock_top={dock_top} vp_h={vp_h}")
                 ui.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] / 2), y=int(cy))
                 return
             ui.diag.append(f"dock_clear={key} cy={int(cy)} dock_top={dock_top}")
-            from_y, to_y = (int(vp_h * 0.70), int(vp_h * 0.40)) if cy >= dock_top - 24 else (int(vp_h * 0.35), int(vp_h * 0.65))
+            from_y, to_y = (int(vp_h * 0.70), int(vp_h * 0.40)) if cy >= safe_bottom else (int(vp_h * 0.35), int(vp_h * 0.65))
         else:
             from_y, to_y = int(vp_h * 0.70), int(vp_h * 0.40)
         ui.cmd("pointer.drag", x=int(vp_w // 2), y=from_y, end_x=int(vp_w // 2), end_y=to_y, duration_ms=900)

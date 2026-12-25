@@ -5,6 +5,7 @@ the Linux desktop, Windows desktop, Android emulator and x86sim iOS backends all
 the packaged app through the same ui-test-actions v5.4.3 protocol. Only synthetic,
 disposable records are created; screenshots are sanitized before they are written.
 """
+import hashlib
 import json
 import os
 import struct
@@ -355,21 +356,31 @@ class GalleryAudit:
         tmp.replace(self.path)
 
 
-def _capture_png(ui):
-    for attempt in range(2):
+def _capture_png(ui, *, prev_digest=None):
+    # Workaround for https://github.com/ui-test-actions/ui-test-actions/issues/163:
+    # x86sim /v2/screenshot/latest can briefly return the previous frame right after a
+    # native UIKit UIMenu dismisses; retry capture when bytes match the prior screenshot.
+    last_png = None
+    for attempt in range(4):
         try:
-            ui.cmd("screenshot.capture", wait_stable_ms=200, timeout_ms=3500)
-            return sanitized_png(ui.client.fetch("/v2/screenshot/latest", retries=0, timeout=5))
+            ui.cmd("screenshot.capture", wait_stable_ms=250, timeout_ms=3500)
+            png = sanitized_png(ui.client.fetch("/v2/screenshot/latest", retries=0, timeout=5))
+            last_png = png
+            if prev_digest is None or hashlib.sha256(png).hexdigest() != prev_digest:
+                return png
+            ui.diag.append(f"retry=screenshot.capture reason=stale_frame attempt={attempt + 1}")
+            time.sleep(0.6)
         except Exception:
-            if attempt:
+            if attempt == 3:
                 raise
             time.sleep(0.4)
+    return last_png
 
 
-def capture(ui, evidence, screenshots, audit, screen_id, *, ltr_back_x=None):
+def capture(ui, evidence, screenshots, audit, screen_id, *, ltr_back_x=None, prev_digest=None):
     if screen_id not in GALLERY_SCREENS:
         raise ValueError(f"Unregistered gallery screen: {screen_id}")
-    png = _capture_png(ui)
+    png = _capture_png(ui, prev_digest=prev_digest)
     (Path(screenshots) / f"{screen_id}.png").write_bytes(png)
     evidence.screens.add(screen_id)
     try:
@@ -383,7 +394,8 @@ def capture(ui, evidence, screenshots, audit, screen_id, *, ltr_back_x=None):
             "node_count": 0, "interactive_count": 0,
             "issues": [], "warnings": [{"kind": "audit_failed"}],
         }
-    audit.record(finding)
+    finding["_digest"] = hashlib.sha256(png).hexdigest()
+    audit.record({k: v for k, v in finding.items() if not k.startswith("_")})
     return finding
 
 
@@ -652,8 +664,15 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
     note_title = "Synthetic note " + os.urandom(3).hex()
     username = "tester@example.invalid"
 
+    last_digest = [None]
+
     def shot(screen_id, **options):
-        return capture(ui, evidence, screenshots, audit, screen_id, **options)
+        finding = capture(
+            ui, evidence, screenshots, audit, screen_id,
+            prev_digest=last_digest[0], **options,
+        )
+        last_digest[0] = finding.get("_digest")
+        return finding
 
     try:
         evidence.begin("onboarding")
@@ -745,7 +764,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 ui.wait("workspace_type_note", role="button", unique=False)
                 ui.wait_absent("ui_username", literal=False)
                 ui.wait("ui_title", "textbox")
-                time.sleep(0.35)
+                time.sleep(0.8 if os.environ["PV_ROW"] == "ios" else 0.35)
                 _dismiss_keyboard(ui)
                 shot("07-typed-item-create-form")
                 ui.fill("ui_title", note_title)
