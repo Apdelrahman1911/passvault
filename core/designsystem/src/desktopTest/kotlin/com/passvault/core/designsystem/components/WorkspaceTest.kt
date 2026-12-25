@@ -119,18 +119,6 @@ class WorkspaceTest {
     @Test fun accessibleLightControls() = checkControls(false, true, true)
     @Test fun accessibleDarkControls() = checkControls(true, true, true)
 
-    @Test
-    fun singleVaultHidesLockAllButton() = runDesktopComposeUiTest {
-        val active = VaultChoice("test", "Personal", Color.Green, false)
-        setContent {
-            PassVaultTheme {
-                VaultSwitcherBar(listOf(active), active, {}, {})
-            }
-        }
-        onNodeWithText("Personal").assertIsDisplayed()
-        onNodeWithContentDescription("Lock all vaults").assertDoesNotExist()
-    }
-
     private fun checkControls(dark: Boolean, high: Boolean, rtl: Boolean) = runDesktopComposeUiTest {
         var opened = false
         val active = VaultChoice("test", "Personal", Color.Green, false)
@@ -214,5 +202,17 @@ class WorkspaceInputTest {
         onNodeWithText("alpha").performKeyInput { pressKey(Key.Tab) }
         onNodeWithText("beta").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         kotlin.test.assertEquals("beta", selected)
+    }
+
+    @Test
+    fun singleVaultHidesLockAllButton() = runDesktopComposeUiTest {
+        val active = VaultChoice("test", "Personal", Color.Green, false)
+        setContent {
+            PassVaultTheme {
+                VaultSwitcherBar(listOf(active), active, {}, {})
+            }
+        }
+        onNodeWithText("Personal").assertIsDisplayed()
+        onNodeWithContentDescription("Lock all vaults").assertDoesNotExist()
     }
 }
