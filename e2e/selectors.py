@@ -33,6 +33,7 @@ else:
         "exp_generate": ("generator.alias.generate",),
         "ui_add_custom_field": ("credential.custom.add",),
         "ui_create_backup": ("backup.export",), "ui_restore_backup": ("backup.import",),
+        "action_export": ("backup.export",), "action_import": ("backup.import",),
         "workspace_type_login": ("secret.type",),
         "ui_auto_lock": ("settings.autoLock",), "ui_lock_vault": ("nav.lock",),
         "ui_light": ("settings.theme.light",), "ui_dark": ("settings.theme.dark",),

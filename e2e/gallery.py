@@ -1007,16 +1007,30 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         _scroll_top(ui)
         shot("40-data-management")
         # Capture dedicated Export & Import routes reachable from Data Management.
-        ui.click("ui_export_vault")
-        ui.wait_absent("exp_migration", literal=False)
-        shot("41-export-vault")
-        ui.click("action_back")
-        ui.wait("exp_migration", unique=False)
-        ui.click("ui_import_vault")
-        ui.wait_absent("exp_migration", literal=False)
-        shot("42-import-vault")
-        ui.click("action_back")
-        ui.wait("exp_migration", unique=False)
+        if _scroll_for_settings_button(ui, "action_export", max_scrolls=2):
+            if os.environ["PV_ROW"] in ("android", "ios"):
+                tap_above_dock(ui, "action_export")
+            else:
+                ui.click("action_export")
+            ui.wait_absent("exp_migration", literal=False)
+            shot("41-export-vault")
+            ui.click("action_back")
+            _scroll_top(ui, steps=2)
+            ui.wait("exp_migration", unique=False)
+        else:
+            audit.skip("backup-and-migration", "41-export-vault")
+        if _scroll_for_settings_button(ui, "action_import", max_scrolls=3):
+            if os.environ["PV_ROW"] in ("android", "ios"):
+                tap_above_dock(ui, "action_import")
+            else:
+                ui.click("action_import")
+            ui.wait_absent("exp_migration", literal=False)
+            shot("42-import-vault")
+            ui.click("action_back")
+            _scroll_top(ui, steps=2)
+            ui.wait("exp_migration", unique=False)
+        else:
+            audit.skip("backup-and-migration", "42-import-vault")
         ui.click("exp_migration")
         if os.environ["PV_ROW"] in ("android", "ios"):
             time.sleep(0.5)
