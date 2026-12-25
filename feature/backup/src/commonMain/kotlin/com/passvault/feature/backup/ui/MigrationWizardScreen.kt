@@ -1,6 +1,7 @@
 package com.passvault.feature.backup.ui
 
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -270,7 +271,20 @@ private fun ImportOptions(wizard: MigrationWizard, variant: @Composable (Migrati
     Button(wizard::preview, Modifier.fillMaxWidth(), enabled = wizard.available && !state.isWorking) {
         Text(stringResource(Res.string.exp_dry))
     }
-    OutlinedButton(wizard::commit, Modifier.fillMaxWidth(), enabled = state.preview != null && !state.isWorking) {
+    val commitEnabled = state.preview != null && !state.isWorking
+    OutlinedButton(
+        onClick = wizard::commit,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = commitEnabled,
+        border = BorderStroke(
+            1.dp,
+            if (commitEnabled) {
+                MaterialTheme.colorScheme.outline
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
+    ) {
         Text(stringResource(Res.string.exp_commit))
     }
 }
@@ -285,10 +299,19 @@ private fun ExportOptions(wizard: MigrationWizard, variant: @Composable (Migrati
         }
     }
     variant(state.exportFormat)
+    val exportEnabled = wizard.exportFormats.isNotEmpty() && !state.isWorking
     OutlinedButton(
         onClick = { wizard.confirm(true) },
         modifier = Modifier.fillMaxWidth(),
-        enabled = wizard.exportFormats.isNotEmpty() && !state.isWorking,
+        enabled = exportEnabled,
+        border = BorderStroke(
+            1.dp,
+            if (exportEnabled) {
+                MaterialTheme.colorScheme.outline
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
     ) { Text(stringResource(Res.string.exp_export)) }
 }
 

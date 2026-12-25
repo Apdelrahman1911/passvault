@@ -34,7 +34,9 @@ import androidx.compose.material.icons.filled.Warning
 import io.github.nativra.ui.button.AdaptiveButton
 import io.github.nativra.ui.dialog.AdaptiveAlertDialog
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -312,6 +314,10 @@ private fun UnlockForm(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp),
             enabled = state.canUnlock && !state.isLockedOut,
+            colors = ButtonDefaults.buttonColors(
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            ),
         ) {
             if (state.isLoading && !state.isBiometricLoading) {
                 AdaptiveCircularProgressIndicator(

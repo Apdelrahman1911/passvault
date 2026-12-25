@@ -186,7 +186,9 @@ private fun CatalogActionRow(
             )
         }
         Spacer(Modifier.weight(1f))
-        VaultOverflowMenu(entries = entries, canRename = canRename, onRename = onRename, onDelete = onDelete)
+        Box(Modifier.padding(end = 4.dp)) {
+            VaultOverflowMenu(entries = entries, canRename = canRename, onRename = onRename, onDelete = onDelete)
+        }
     }
 }
 

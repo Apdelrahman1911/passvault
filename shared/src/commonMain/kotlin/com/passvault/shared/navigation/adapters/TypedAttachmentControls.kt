@@ -2,8 +2,6 @@ package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
 import com.passvault.core.designsystem.components.EditorialRowDivider
 import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.material3.OutlinedTextField
@@ -47,7 +45,7 @@ internal fun TypedAttachmentControls(id: CredentialId, changed: () -> Unit) {
     }
     TypedSection(stringResource(Res.string.ui_encrypted_attachments)) {
         if (failed) ItemAction(Res.string.action_retry, onClick = ::reload)
-        ItemAction(Res.string.ui_add_attachment, icon = Icons.Default.AttachFile) {
+        ItemAction(Res.string.ui_add_attachment, tonal = true) {
             if (files.add(id)) { reload(); changed() }
         }
         rows.forEach { row ->

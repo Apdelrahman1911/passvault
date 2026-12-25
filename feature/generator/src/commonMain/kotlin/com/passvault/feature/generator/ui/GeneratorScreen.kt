@@ -134,7 +134,7 @@ private fun GeneratorContent(
             eyebrow = stringResource(Res.string.ui_encrypted_vault),
             title = stringResource(Res.string.ui_password_generator),
         )
-        Spacer(modifier = Modifier.height(Spacing.lg))
+        Spacer(modifier = Modifier.height(Spacing.md))
         val aliases = remember {
             UsernameAndRules { onEvent(GeneratorViewModel.GeneratorEvent.ApplyWebsiteRule(it)) }
         }
@@ -160,7 +160,7 @@ private fun PasswordModeContent(
     state: GeneratorViewModel.GeneratorState,
     onEvent: (GeneratorViewModel.GeneratorEvent) -> Unit,
 ) {
-    Spacer(modifier = Modifier.height(24.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     PasswordDisplay(
         password = state.generatedPassword,
         isGenerating = state.isGenerating,
@@ -168,7 +168,7 @@ private fun PasswordModeContent(
         onRefresh = { onEvent(GeneratorViewModel.GeneratorEvent.OnGenerateClick) },
         modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     if (state.generatedPassword.isNotEmpty()) {
         StrengthMeter(
             strength = state.passwordStrength,
@@ -176,12 +176,12 @@ private fun PasswordModeContent(
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    Spacer(modifier = Modifier.height(24.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     UseGeneratedPasswordButton(
         enabled = state.generatedPassword.isNotEmpty(),
         onClick = { onEvent(GeneratorViewModel.GeneratorEvent.OnUseClick) },
     )
-    Spacer(modifier = Modifier.height(32.dp))
+    Spacer(modifier = Modifier.height(14.dp))
     if (!state.isPassphraseMode && state.websiteRule != null) {
         Text(stringResource(Res.string.exp_rules) + " · " + state.websiteRule.domain)
         Action(Res.string.exp_clear_rule) { onEvent(GeneratorViewModel.GeneratorEvent.ApplyWebsiteRule(null)) }

@@ -53,7 +53,7 @@ fun FilterChips(
             modifier = modifier
                 .horizontalScroll(rememberScrollState())
                 .padding(contentPadding),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) { chips() }
     }
 }
@@ -131,7 +131,7 @@ private fun CredentialFilterChip(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
         },
     )

@@ -397,9 +397,9 @@ private fun HealthActions(
             contentDescription = stringResource(Res.string.ui_copy_health_summary),
         )
     }
-    Spacer(modifier = Modifier.width(Spacing.xs))
+    Spacer(modifier = Modifier.width(Spacing.sm))
     AdaptiveIconButton(
-        modifier = Modifier.testTag("health.refresh"),
+        modifier = Modifier.padding(end = Spacing.xs).testTag("health.refresh"),
         onClick = { onEvent(HealthViewModel.HealthEvent.OnRefreshScan) },
         enabled = !state.isLoading,
     ) {
