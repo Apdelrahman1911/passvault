@@ -54,7 +54,7 @@ class GalleryEvidenceTests(unittest.TestCase):
     def test_gallery_case_list_and_screens_are_complete_and_ordered(self):
         self.assertEqual(check_result.cases("gallery"), check_result.GALLERY_CASES)
         self.assertEqual(len(check_result.GALLERY_CASES), 10)
-        self.assertEqual(len(check_result.GALLERY_SCREENS), 60)
+        self.assertEqual(len(check_result.GALLERY_SCREENS), 62)
         self.assertEqual(sorted(check_result.GALLERY_SCREENS),
                          [f"{index:02d}-{name}" for index, name in enumerate((
                              "welcome", "onboarding-create-vault", "onboarding-confirm-password",
@@ -78,7 +78,8 @@ class GalleryEvidenceTests(unittest.TestCase):
                              "scheduled-backups", "sync-devices", "encrypted-sharing",
                              "developer-tools", "dev-vault-profiles", "lock-screen",
                              "unlock-error", "unlock-forgot-dialog", "multi-vault-create",
-                             "multi-vault-switched",
+                             "multi-vault-switched", "item-type-dropdown-open",
+                             "typed-item-expiry-picker",
                          ), 1)])
 
     def test_valid_gallery_evidence_passes(self):

@@ -1,7 +1,7 @@
 package com.passvault.feature.health.ui
 
-import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -212,34 +211,31 @@ internal fun DuplicateGroupDialog(
     onSelectCredential: (CredentialId) -> Unit,
     onReviewFirst: () -> Unit,
 ) {
-    AlertDialog(
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 16.dp)
-            .projectDialogTestTags()
-            .testTag("dialog.duplicateGroup"),
+    PassVaultAdaptiveSheetDialog(
+        modifier = Modifier.testTag("dialog.duplicateGroup"),
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.ui_shared_password)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sm)) {
-                Text(
-                    stringResource(
-                        Res.string.ui_these_logins_use_an_identical_password_change_each_log,
-                    ),
-                )
-                DuplicateGroupCredentialList(group, onSelectCredential)
-            }
-        },
-        confirmButton = {
+        title = stringResource(Res.string.ui_shared_password),
+        confirmInFooter = true,
+        confirmAction = {
             TextButton(onClick = onReviewFirst) {
                 Text(stringResource(Res.string.ui_review_first_login))
             }
         },
-        dismissButton = {
+        dismissAction = {
             TextButton(modifier = Modifier.testTag("dialog.close"), onClick = onDismiss) {
                 Text(stringResource(Res.string.action_close))
             }
         },
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sm)) {
+            Text(
+                stringResource(
+                    Res.string.ui_these_logins_use_an_identical_password_change_each_log,
+                ),
+            )
+            DuplicateGroupCredentialList(group, onSelectCredential)
+        }
+    }
 }
 
 @Composable

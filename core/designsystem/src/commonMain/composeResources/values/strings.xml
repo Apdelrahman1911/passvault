@@ -184,7 +184,7 @@
     <string name="ui_color_rose">Rose</string>
     <string name="ui_color_sage">Sage</string>
     <string name="ui_confirm_master_password">Confirm master password</string>
-    <string name="ui_confirm_new_password">Confirm New Password</string>
+    <string name="ui_confirm_new_password">Confirm password</string>
     <string name="ui_confirm_password">Confirm password</string>
     <string name="ui_continue">Continue</string>
     <string name="ui_copy_health_summary">Copy health summary</string>
@@ -731,7 +731,7 @@
     <string name="exp_benchmark">Benchmark</string>
     <string name="exp_generate_kit">Generate recovery kit</string>
     <string name="exp_verify_kit">Verify recovery kit</string>
-    <string name="exp_waiting">Trusted contact waiting period (days)</string>
+    <string name="exp_waiting">Waiting period (days)</string>
     <string name="exp_approve">Approve emergency request</string>
     <string name="exp_deny">Deny emergency request</string>
     <string name="exp_audit">Security audit log</string>
@@ -824,12 +824,15 @@
     <string name="item_file">Encrypted file</string>
     <string name="item_certificate">Certificate</string>
     <string name="item_expiry">Expiration date (YYYY-MM-DD, UTC)</string>
+    <string name="item_expiry_toggle">Set expiration</string>
+    <string name="item_expiry_date">Expiration date</string>
     <string name="item_history">Item history</string>
     <string name="item_trash">Encrypted trash</string>
     <string name="item_restore">Restore</string>
     <string name="item_to_trash">Move to trash</string>
     <string name="item_trash_notice">Move this item to encrypted trash? You can restore it from Advanced security.</string>
     <string name="item_schedule">Configure scheduled encrypted backup</string>
+    <string name="item_schedule_title">Scheduled backups</string>
     <string name="item_vault_create">Create vault</string>
     <string name="item_vault_rename">Rename vault</string>
     <string name="item_vault_wipe">Permanently delete vault</string>

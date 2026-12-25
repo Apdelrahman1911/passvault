@@ -244,9 +244,9 @@ private fun CredentialDetailTopBar(
                     contentDescription = stringResource(Res.string.ui_edit_credential),
                 )
             }
-            Spacer(modifier = Modifier.width(Spacing.xs))
+            Spacer(modifier = Modifier.width(Spacing.sm))
             AdaptiveIconButton(
-                modifier = Modifier.testTag("credential.delete"),
+                modifier = Modifier.padding(end = Spacing.xs).testTag("credential.delete"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteClick) },
                 enabled = state.isCredentialLoaded && !state.isBusy,
             ) {

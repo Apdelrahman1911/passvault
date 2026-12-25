@@ -2,6 +2,7 @@ package com.passvault.feature.settings.ui
 
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Cloud
@@ -35,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import com.passvault.core.designsystem.components.DockAwareSnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -158,11 +161,18 @@ private fun SettingsTopBar(onEvent: (SettingsViewModel.SettingsEvent) -> Unit) {
 
 @Composable
 private fun LockButton(onEvent: (SettingsViewModel.SettingsEvent) -> Unit) {
-    AdaptiveIconButton(
-        modifier = Modifier.testTag("nav.lock"),
-        onClick = { onEvent(SettingsViewModel.SettingsEvent.OnLockVaultClick) },
+    Surface(
+        modifier = Modifier.padding(end = Spacing.sm),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Icon(Icons.Default.Lock, contentDescription = stringResource(Res.string.ui_lock_vault))
+        AdaptiveIconButton(
+            modifier = Modifier.testTag("nav.lock"),
+            onClick = { onEvent(SettingsViewModel.SettingsEvent.OnLockVaultClick) },
+        ) {
+            Icon(Icons.Default.Lock, contentDescription = stringResource(Res.string.ui_lock_vault))
+        }
     }
 }
 

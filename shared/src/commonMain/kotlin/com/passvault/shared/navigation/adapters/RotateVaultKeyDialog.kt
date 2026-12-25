@@ -3,11 +3,9 @@ package com.passvault.shared.navigation.adapters
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -31,11 +29,12 @@ internal fun RotateVaultKeyDialog(rotate: suspend (SensitiveText, SensitiveText)
     val replacementAccepted = remember(replacement.value) {
         replacement.value.isNotEmpty() && MasterPasswordPolicy.accepts(replacement.value)
     }
-    AlertDialog(
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(stringResource(Res.string.exp_rotate)) },
-        text = { RotatePasswordFields(current, replacement, confirmation, busy) },
-        confirmButton = {
+        title = stringResource(Res.string.exp_rotate),
+        dismissible = !busy,
+        confirmInFooter = true,
+        confirmAction = {
             ItemAction(
                 Res.string.exp_rotate,
                 !busy && current.value.isNotEmpty() && replacementAccepted &&
@@ -58,12 +57,14 @@ internal fun RotateVaultKeyDialog(rotate: suspend (SensitiveText, SensitiveText)
                 }
             }
         },
-        dismissButton = {
+        dismissAction = {
             TextButton(onClick = dismiss, enabled = !busy) {
                 Text(stringResource(Res.string.action_cancel))
             }
         },
-    )
+    ) {
+        RotatePasswordFields(current, replacement, confirmation, busy)
+    }
 }
 
 @Composable
@@ -73,10 +74,7 @@ private fun RotatePasswordFields(
     confirmation: MutableState<String>,
     busy: Boolean,
 ) {
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(Res.string.exp_reauth))
         SecureTextField(
             current.value,

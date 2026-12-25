@@ -49,11 +49,12 @@ internal fun DetailActions(edit: () -> Unit, trash: suspend () -> Unit) {
     AdaptiveIconButton(edit, Modifier.testTag("credential.edit")) {
         Icon(Icons.Default.Edit, stringResource(Res.string.action_edit))
     }
-    Spacer(Modifier.width(4.dp))
+    Spacer(Modifier.width(8.dp))
     ConfirmItemAction(
         Res.string.item_to_trash, Res.string.item_trash_notice, "credential.delete",
         icon = Icons.Default.Delete, compact = true, action = trash,
     )
+    Spacer(Modifier.width(4.dp))
 }
 
 @Composable

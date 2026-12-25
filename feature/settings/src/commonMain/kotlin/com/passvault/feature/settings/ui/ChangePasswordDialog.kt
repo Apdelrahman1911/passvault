@@ -1,23 +1,18 @@
 package com.passvault.feature.settings.ui
 
-import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -58,56 +53,51 @@ internal fun ChangePasswordDialog(
     val focusManager = LocalFocusManager.current
     val newPasswordFocus = remember { FocusRequester() }
     val confirmPasswordFocus = remember { FocusRequester() }
-    AlertDialog(
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 16.dp)
-            .projectDialogTestTags()
-            .testTag("dialog.changePassword"),
+    PassVaultAdaptiveSheetDialog(
+        modifier = Modifier.testTag("dialog.changePassword"),
         onDismissRequest = { if (!isLoading) onDismiss() },
-        title = { Text(stringResource(Res.string.ui_change_master_password)) },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                Text(
-                    stringResource(
-                        Res.string.ui_enter_your_current_password_and_a_new_strong_password,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                CurrentPasswordField(currentPassword, onCurrentPasswordChange, !isLoading) {
-                    newPasswordFocus.requestFocus()
-                }
-                NewPasswordField(
-                    newPassword,
-                    onNewPasswordChange,
-                    passwordStrength,
-                    !isLoading,
-                    newPasswordFocus,
-                ) { confirmPasswordFocus.requestFocus() }
-                ConfirmPasswordField(
-                    confirmPassword,
-                    onConfirmPasswordChange,
-                    !isLoading,
-                    confirmPasswordFocus,
-                ) {
-                    focusManager.clearFocus()
-                    if (canChange && !isLoading) onConfirm()
-                }
-                error?.let {
-                    Text(
-                        text = it.resolve(),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
+        title = stringResource(Res.string.ui_change_master_password),
+        dismissible = !isLoading,
+        confirmInFooter = true,
+        confirmAction = { ChangePasswordConfirmButton(onConfirm, canChange, isLoading) },
+        dismissAction = { ChangePasswordDismissButton(onDismiss, isLoading) },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Text(
+                stringResource(
+                    Res.string.ui_enter_your_current_password_and_a_new_strong_password,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            CurrentPasswordField(currentPassword, onCurrentPasswordChange, !isLoading) {
+                newPasswordFocus.requestFocus()
             }
-        },
-        confirmButton = { ChangePasswordConfirmButton(onConfirm, canChange, isLoading) },
-        dismissButton = { ChangePasswordDismissButton(onDismiss, isLoading) },
-    )
+            NewPasswordField(
+                newPassword,
+                onNewPasswordChange,
+                passwordStrength,
+                !isLoading,
+                newPasswordFocus,
+            ) { confirmPasswordFocus.requestFocus() }
+            ConfirmPasswordField(
+                confirmPassword,
+                onConfirmPasswordChange,
+                !isLoading,
+                confirmPasswordFocus,
+            ) {
+                focusManager.clearFocus()
+                if (canChange && !isLoading) onConfirm()
+            }
+            error?.let {
+                Text(
+                    text = it.resolve(),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+    }
 }
 
 @Composable

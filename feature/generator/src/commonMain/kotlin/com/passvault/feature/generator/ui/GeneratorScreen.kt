@@ -1,8 +1,10 @@
 package com.passvault.feature.generator.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,7 +134,7 @@ private fun GeneratorContent(
             eyebrow = stringResource(Res.string.ui_encrypted_vault),
             title = stringResource(Res.string.ui_password_generator),
         )
-        Spacer(modifier = Modifier.height(Spacing.lg))
+        Spacer(modifier = Modifier.height(Spacing.md))
         val aliases = remember {
             UsernameAndRules { onEvent(GeneratorViewModel.GeneratorEvent.ApplyWebsiteRule(it)) }
         }
@@ -158,7 +160,7 @@ private fun PasswordModeContent(
     state: GeneratorViewModel.GeneratorState,
     onEvent: (GeneratorViewModel.GeneratorEvent) -> Unit,
 ) {
-    Spacer(modifier = Modifier.height(24.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     PasswordDisplay(
         password = state.generatedPassword,
         isGenerating = state.isGenerating,
@@ -166,7 +168,7 @@ private fun PasswordModeContent(
         onRefresh = { onEvent(GeneratorViewModel.GeneratorEvent.OnGenerateClick) },
         modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     if (state.generatedPassword.isNotEmpty()) {
         StrengthMeter(
             strength = state.passwordStrength,
@@ -174,12 +176,12 @@ private fun PasswordModeContent(
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    Spacer(modifier = Modifier.height(24.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     UseGeneratedPasswordButton(
         enabled = state.generatedPassword.isNotEmpty(),
         onClick = { onEvent(GeneratorViewModel.GeneratorEvent.OnUseClick) },
     )
-    Spacer(modifier = Modifier.height(32.dp))
+    Spacer(modifier = Modifier.height(14.dp))
     if (!state.isPassphraseMode && state.websiteRule != null) {
         Text(stringResource(Res.string.exp_rules) + " · " + state.websiteRule.domain)
         Action(Res.string.exp_clear_rule) { onEvent(GeneratorViewModel.GeneratorEvent.ApplyWebsiteRule(null)) }
@@ -265,15 +267,19 @@ private fun UseGeneratedPasswordButton(
         shape = MaterialTheme.shapes.large,
         enabled = enabled,
     ) {
-        Icon(
-            imageVector = Icons.Default.Check,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = stringResource(Res.string.ui_use_this_password),
-            style = MaterialTheme.typography.titleMedium,
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+            )
+            Text(
+                text = stringResource(Res.string.ui_use_this_password),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
     }
 }

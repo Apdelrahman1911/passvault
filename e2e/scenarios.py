@@ -22,15 +22,21 @@ class UI:
 
     def cmd(self, command, **params):
         from agent import ClientError
+        read_only = {"tree.snapshot", "screen.capture", "keyboard.visible"}
         for attempt in range(4):
             try:
                 reply = self.client.command(command, params, uuid.uuid4().hex)
                 break
             except ClientError as error:
-                if error.code == "driver_not_ready" and attempt < 3:
+                retryable = (
+                    error.code == "driver_not_ready"
+                    or (error.code == "backend_failed" and command in read_only)
+                )
+                if retryable and attempt < 3:
                     self.diag.append(f"retry={command} code={error.code}")
                     time.sleep(1.0)
                     continue
+                self.diag.append(f"cmd_error={command} code={error.code}")
                 raise
         if not reply["ok"]:
             err = reply.get("error") or {}
@@ -109,7 +115,10 @@ class UI:
                     self.cmd("element.click", **self.target(btn))
                     time.sleep(0.25)
                 except ClientError as error:
-                    if error.code not in {"stale_snapshot", "element_not_actionable", "element_not_found"}:
+                    # Temporary workaround for ui-test-actions/ui-test-actions#176.
+                    if error.code not in {
+                        "stale_snapshot", "element_not_actionable", "element_not_found", "backend_failed",
+                    }:
                         raise
 
     def wait(self, key, role=None, *, literal=False, substitution=None, enabled=None, timeout=18, unique=True):
@@ -828,14 +837,15 @@ def tap_above_dock(ui, key, role="button", attempts=8):
         vp_h = vp.get("height") or (real_dock_top + 84 if real_dock_top else 844)
         vp_w = vp.get("width") or 390
         dock_top = real_dock_top or int(vp_h * 0.88)
+        safe_top = max(132, int(vp_h * 0.16)) if os.environ.get("PV_ROW") == "ios" else max(84, int(vp_h * 0.10))
         safe_bottom = (real_dock_top - 24) if real_dock_top else (vp_h - 48)
         if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
             cy = bounds["y"] + bounds["height"] / 2
-            if max(64, int(vp_h * 0.08)) < cy < safe_bottom:
+            if safe_top < cy < safe_bottom:
                 ui.diag.append(f"tap={key} cy={int(cy)} dock_top={dock_top} vp_h={vp_h}")
                 ui.cmd("pointer.click", x=int(bounds["x"] + bounds["width"] / 2), y=int(cy))
                 return
-            ui.diag.append(f"dock_clear={key} cy={int(cy)} dock_top={dock_top}")
+            ui.diag.append(f"dock_clear={key} cy={int(cy)} safe_top={safe_top} dock_top={dock_top}")
             from_y, to_y = (int(vp_h * 0.70), int(vp_h * 0.40)) if cy >= safe_bottom else (int(vp_h * 0.35), int(vp_h * 0.65))
         else:
             from_y, to_y = int(vp_h * 0.70), int(vp_h * 0.40)

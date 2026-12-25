@@ -424,7 +424,7 @@ class WorkflowTests(unittest.TestCase):
             if action in {"./.github/actions/apple-linux-setup", "./.github/actions/gradle-offline-repo"}:
                 continue
             self.assertRegex(action, r"^[\w./-]+@[a-f0-9]{40} # v[\d.]+$")
-        self.assertEqual(yaml.count("90ee90a4519805aa5075b50d58a0639474278b28"), 2)
+        self.assertEqual(yaml.count("b0e34eebf6c77f0c501a9a637739b1de0032e3bd"), 2)
         self.assertNotIn("macos-", yaml)
         self.assertIn("ios-backend: ${{ matrix.row == 'ios' && 'x86sim' || 'auto' }}", yaml)
         self.assertIn('path: ${{ env.PV_WORK }}/junit.xml', yaml)

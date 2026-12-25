@@ -360,14 +360,14 @@ jobs:
           "$RUNNER_TEMP/macos-desktop"
 
       - name: Install darwinkit's pinned macOS packaging tools
-        uses: ios-linux/darwinkit/actions/setup-toolchain@17d4155f1be9043c0e4f6b07ebeb45ac95ad543d # v1.1.11
+        uses: ios-linux/darwinkit/actions/setup-toolchain@cc37c50d2b5fa94e712577b8f4c5a5c4c0f994f0 # v1.2.1
         with:
           install_xtool: 'false'
           install_rcodesign: 'false'
           install_packaging_tools: 'true'
 
       - name: Package the UDIF disk image
-        uses: ios-linux/darwinkit/actions/package-macos@17d4155f1be9043c0e4f6b07ebeb45ac95ad543d # v1.1.11
+        uses: ios-linux/darwinkit/actions/package-macos@cc37c50d2b5fa94e712577b8f4c5a5c4c0f994f0 # v1.2.1
         with:
           app_name: PassVault
           bundle_id: com.passvault.desktop

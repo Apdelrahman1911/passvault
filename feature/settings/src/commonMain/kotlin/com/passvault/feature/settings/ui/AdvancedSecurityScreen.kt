@@ -1,5 +1,6 @@
 package com.passvault.feature.settings.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialChoice
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialSectionLabel
@@ -104,10 +106,12 @@ fun AdvancedSecurityScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val colors = MaterialTheme.colorScheme
         OutlinedButton(
             onClick = { onEvent?.invoke(SecurityCommand.OfflineBundle) },
             modifier = Modifier.fillMaxWidth(),
             enabled = onEvent != null,
+            border = BorderStroke(1.dp, if (onEvent != null) colors.outline else colors.outlineVariant),
         ) { Text(stringResource(Res.string.exp_offline)) }
     }
     EditorialSectionLabel(stringResource(Res.string.security_keys))

@@ -82,13 +82,15 @@ fun VaultSwitcherBar(
                 },
             )
         }
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            AdaptiveIconButton(onClick = onLockAll) {
-                Icon(Icons.Default.Lock, stringResource(Res.string.workspace_lock_all), Modifier.size(20.dp))
+        if (canSwitch) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                AdaptiveIconButton(onClick = onLockAll) {
+                    Icon(Icons.Default.Lock, stringResource(Res.string.workspace_lock_all), Modifier.size(20.dp))
+                }
             }
         }
     }

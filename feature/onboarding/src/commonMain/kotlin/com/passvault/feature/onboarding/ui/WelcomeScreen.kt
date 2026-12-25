@@ -233,17 +233,20 @@ private fun WelcomeDetailsContent(
                 .heightIn(min = 56.dp),
             shape = MaterialTheme.shapes.large,
         ) {
-            Text(
-                text = stringResource(Res.string.ui_get_started),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(start = Spacing.sm)
-                    .size(20.dp),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.ui_get_started),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

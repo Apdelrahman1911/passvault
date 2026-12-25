@@ -151,7 +151,7 @@ internal fun BackupPanel(controller: ScheduledBackupController, services: LiveEx
     val task = rememberPanelTask(services)
     var current by remember { mutableStateOf<BackupSchedule?>(null) }
     LoadPanel(task) { current = controller.current() }
-    ExpansionDialog(Res.string.item_schedule, dismiss, task) {
+    ExpansionDialog(Res.string.item_schedule_title, dismiss, task) {
         val schedule = current
         if (schedule != null) {
             BackupSettings(schedule, task) { enabled, cadence, retention, password ->

@@ -2,6 +2,7 @@ package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialIconTile
 import com.passvault.core.designsystem.components.EditorialPageHeader
+import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialStatusBanner
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.domain.item.ItemTemplate
@@ -155,7 +157,12 @@ private fun FormPage(
             stringResource(if (creating) Res.string.typed_add else Res.string.typed_edit),
         ) { EditorialIconTile(form.type.tile) }
         selector()
-        TypedInput(stringResource(Res.string.ui_title), form.title, false) { form.title = it }
+        EditorialPanel(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            TypedInput(stringResource(Res.string.ui_title), form.title, false) { form.title = it }
+        }
         PayloadInputs(form.type, form.fields, form.changes)
         extra()
         FormMetadata(form)

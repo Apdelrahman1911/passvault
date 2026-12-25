@@ -43,6 +43,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.passVaultSliderColors
+import com.passvault.core.designsystem.components.passVaultSwitchColors
 import com.passvault.feature.generator.presentation.GeneratorViewModel
 import kotlin.math.roundToInt
 
@@ -200,6 +202,7 @@ private fun PassphraseOptions(
             valueRange = GeneratorViewModel.MIN_WORD_COUNT.toFloat()..
                 GeneratorViewModel.MAX_WORD_COUNT.toFloat(),
             steps = GeneratorViewModel.MAX_WORD_COUNT - GeneratorViewModel.MIN_WORD_COUNT - 1,
+            colors = passVaultSliderColors(),
             modifier = Modifier.testTag("generator.wordCount").semantics {
                 contentDescription = wordCountDescription
             },
@@ -335,6 +338,7 @@ private fun OptionSwitch(
         AdaptiveSwitch(
             checked = checked,
             onCheckedChange = null,
+            colors = passVaultSwitchColors(),
         )
     }
 }
@@ -354,6 +358,7 @@ private fun PasswordLengthSlider(length: Int, onLengthChange: (Int) -> Unit) {
         onValueChange = { onLengthChange(it.roundToInt()) },
         valueRange = GeneratorViewModel.MIN_PASSWORD_LENGTH.toFloat()..
             GeneratorViewModel.MAX_PASSWORD_LENGTH.toFloat(),
+        colors = passVaultSliderColors(),
         modifier = Modifier.testTag("generator.length").semantics {
             contentDescription = lengthDescription
         },

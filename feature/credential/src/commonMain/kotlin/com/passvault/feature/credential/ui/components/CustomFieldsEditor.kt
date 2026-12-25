@@ -1,7 +1,8 @@
 package com.passvault.feature.credential.ui.components
 
-import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
+import com.passvault.core.designsystem.components.passVaultSwitchColors
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -15,9 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -25,7 +24,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -251,7 +249,11 @@ private fun CustomFieldEditFooter(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AdaptiveSwitch(checked = draft.isSecret, onCheckedChange = null)
+            AdaptiveSwitch(
+                checked = draft.isSecret,
+                onCheckedChange = null,
+                colors = passVaultSwitchColors(),
+            )
             Text(stringResource(Res.string.ui_secret_field))
         }
         Row {
@@ -370,24 +372,11 @@ private fun AddCustomFieldDialog(
         onDismiss()
     }
 
-    AlertDialog(
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 16.dp)
-            .projectDialogTestTags()
-            .testTag("dialog.addField"),
+    PassVaultAdaptiveSheetDialog(
+        modifier = Modifier.testTag("dialog.addField"),
         onDismissRequest = dismiss,
-        title = { Text(stringResource(Res.string.ui_add_custom_field)) },
-        text = {
-            AddCustomFieldFields(
-                name = name,
-                value = value,
-                isSecret = isSecret,
-                onNameChange = { name = it.takeCodePoints(MAX_CUSTOM_FIELD_NAME_LENGTH) },
-                onValueChange = { value = it.takeCodePoints(MAX_CUSTOM_FIELD_VALUE_LENGTH) },
-                onSecretChange = { isSecret = it },
-            )
-        },
-        confirmButton = {
+        title = stringResource(Res.string.ui_add_custom_field),
+        confirmAction = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = {
@@ -395,17 +384,26 @@ private fun AddCustomFieldDialog(
                     name = ""
                     value = ""
                 },
-                enabled = name.isNotBlank()
+                enabled = name.isNotBlank(),
             ) {
                 Text(stringResource(Res.string.action_add))
             }
         },
-        dismissButton = {
+        dismissAction = {
             TextButton(modifier = Modifier.testTag("dialog.cancel"), onClick = dismiss) {
                 Text(stringResource(Res.string.action_cancel))
             }
-        }
-    )
+        },
+    ) {
+        AddCustomFieldFields(
+            name = name,
+            value = value,
+            isSecret = isSecret,
+            onNameChange = { name = it.takeCodePoints(MAX_CUSTOM_FIELD_NAME_LENGTH) },
+            onValueChange = { value = it.takeCodePoints(MAX_CUSTOM_FIELD_VALUE_LENGTH) },
+            onSecretChange = { isSecret = it },
+        )
+    }
 }
 
 @Composable
@@ -417,7 +415,7 @@ private fun AddCustomFieldFields(
     onValueChange: (String) -> Unit,
     onSecretChange: (Boolean) -> Unit,
 ) {
-    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+    Column {
         OutlinedTextField(
             value = name,
             onValueChange = onNameChange,
@@ -461,7 +459,11 @@ private fun AddCustomFieldFields(
                 text = stringResource(Res.string.ui_secret_field_masked),
                 modifier = Modifier.weight(1f),
             )
-            AdaptiveSwitch(checked = isSecret, onCheckedChange = null)
+            AdaptiveSwitch(
+                checked = isSecret,
+                onCheckedChange = null,
+                colors = passVaultSwitchColors(),
+            )
         }
     }
 }

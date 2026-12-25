@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.passVaultSwitchColors
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.domain.item.VaultItemType
 import kotlinx.coroutines.delay
@@ -154,7 +155,7 @@ private fun FieldInput(type: VaultItemType, field: PayloadField, changes: Mutabl
         if (field.key == "hidden") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(label), Modifier.weight(1f))
-                AdaptiveSwitch(value.toBoolean(), { change(it.toString()) })
+                AdaptiveSwitch(value.toBoolean(), { change(it.toString()) }, colors = passVaultSwitchColors())
             }
         } else {
             val range = field.range
