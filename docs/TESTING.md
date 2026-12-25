@@ -98,7 +98,7 @@ The current Room schema is v7. For candidate verification, cover each supported 
 against the exported v7 schema, query-plan expectations, data preservation and injected-failure rollback.
 The 2026-09-03 v1–v5 test results are recorded in the [audit ledger](PRODUCTION_READINESS_AUDIT.md#verification-command-log).
 
-The native UI workflow pins `ui-test-actions` to `v5.7.4` (`9e494aa5b9c696e839c8f62d8c190d3be9f16efd`).
+The native UI workflow pins `ui-test-actions` to `v5.8.2` (`90ee90a4519805aa5075b50d58a0639474278b28`).
 It runs four rows: Android, iOS, Windows and Linux. No row uses a macOS runner. Android installs an APK on a
 disposable emulator. iOS builds the arm64 Simulator app with darwinkit's xtool on `ubuntu-24.04` and installs it on an
 iPhone 17 Pro (iOS 27.2) in x86sim. The session uses the `ios-backend: x86sim` driver. Desktop launches the

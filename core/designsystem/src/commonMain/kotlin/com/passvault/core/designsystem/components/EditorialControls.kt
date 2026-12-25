@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,8 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.passvault.core.designsystem.theme.VaultShapes
 import io.github.nativra.ui.ExperimentalNativraUiApi
-import io.github.nativra.ui.dropdown.AdaptiveDropDown
 import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
 import io.github.nativra.ui.dropdown.AdaptiveDropDownSection
 import io.github.nativra.ui.uikit.UIKitImage
@@ -148,11 +148,18 @@ fun <T> EditorialChoice(
 }
 
 /**
- * Mounts [AdaptiveDropDown] only while [expanded] inside a 1.dp corner anchor so Nativra's
- * UIKitView never punches an opaque cutout over the trigger button on iOS while keeping native
- * UIMenu presentation on iOS and Material 3 DropdownMenu on Android/Desktop.
+ * Renders PassVault's dropdown menus using pure Compose Material 3 [DropdownMenu] on every
+ * platform.
+ *
+ * Nativra's iOS `AdaptiveDropDown` hosts a `UIKitView` (`UIContextMenuInteraction` / `UIMenu`)
+ * which both punches an opaque cutout over the anchor unless shrunk/unmounted and stalls Compose
+ * Multiplatform's `CAMetalLayer` frame presentation after `UIMenu` dismissal until the next UIKit
+ * input event (even when kept mounted with `expanded = false` across dismissal). Using Compose's
+ * [DropdownMenu] directly guarantees immediate frame redraws, zero cutouts, full Light/Dark/RTL
+ * styling, and uniform behavior across Android, iOS, and Desktop.
  */
 @OptIn(ExperimentalNativraUiApi::class)
+@Suppress("UnusedParameter", "UNUSED_PARAMETER")
 @Composable
 fun BoxScope.PassVaultAdaptiveDropDown(
     expanded: Boolean,
@@ -163,15 +170,13 @@ fun BoxScope.PassVaultAdaptiveDropDown(
     iosSections: List<AdaptiveDropDownSection> = emptyList(),
     materialContent: @Composable ColumnScope.() -> Unit,
 ) {
-    if (!expanded) return
-    Box(modifier = Modifier.size(1.dp).align(anchorAlignment)) {
-        AdaptiveDropDown(
-            expanded = true,
-            onDismissRequest = onDismissRequest,
-            iosItems = iosItems,
-            modifier = modifier,
-            iosSections = iosSections,
-            materialContent = materialContent,
-        )
-    }
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        shape = VaultShapes.Menu,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        content = materialContent,
+    )
 }
