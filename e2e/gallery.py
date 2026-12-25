@@ -765,7 +765,9 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                         "07-typed-item-create-form PNG matched 06-credential-create-form or 61-item-type-dropdown-open "
                         "(dropdown dismissal redraw freeze)"
                     )
-                if os.environ["PV_ROW"] in ("android", "ios"):
+                if os.environ["PV_ROW"] in ("android", "ios") and not ui.optional(
+                    "item_expiry_toggle", role="switch", timeout=1, unique=False,
+                ):
                     _scroll_down_page(ui, 1)
                 if ui.optional("item_expiry_toggle", role="switch", timeout=4, unique=False):
                     ui.click("item_expiry_toggle", role="switch", unique=False)

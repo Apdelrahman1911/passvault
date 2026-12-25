@@ -22,15 +22,21 @@ class UI:
 
     def cmd(self, command, **params):
         from agent import ClientError
+        read_only = {"tree.snapshot", "screen.capture", "keyboard.visible"}
         for attempt in range(4):
             try:
                 reply = self.client.command(command, params, uuid.uuid4().hex)
                 break
             except ClientError as error:
-                if error.code == "driver_not_ready" and attempt < 3:
+                retryable = (
+                    error.code == "driver_not_ready"
+                    or (error.code == "backend_failed" and command in read_only)
+                )
+                if retryable and attempt < 3:
                     self.diag.append(f"retry={command} code={error.code}")
                     time.sleep(1.0)
                     continue
+                self.diag.append(f"cmd_error={command} code={error.code}")
                 raise
         if not reply["ok"]:
             err = reply.get("error") or {}

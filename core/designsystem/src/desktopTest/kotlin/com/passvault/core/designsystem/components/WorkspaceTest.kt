@@ -119,9 +119,22 @@ class WorkspaceTest {
     @Test fun accessibleLightControls() = checkControls(false, true, true)
     @Test fun accessibleDarkControls() = checkControls(true, true, true)
 
+    @Test
+    fun singleVaultHidesLockAllButton() = runDesktopComposeUiTest {
+        val active = VaultChoice("test", "Personal", Color.Green, false)
+        setContent {
+            PassVaultTheme {
+                VaultSwitcherBar(listOf(active), active, {}, {})
+            }
+        }
+        onNodeWithText("Personal").assertIsDisplayed()
+        onNodeWithContentDescription("Lock all vaults").assertDoesNotExist()
+    }
+
     private fun checkControls(dark: Boolean, high: Boolean, rtl: Boolean) = runDesktopComposeUiTest {
         var opened = false
         val active = VaultChoice("test", "Personal", Color.Green, false)
+        val secondary = VaultChoice("work", "Work", Color.Blue, false)
         setContent {
             PassVaultTheme(darkTheme = dark, highContrast = high, reducedMotion = high) {
                 val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -130,7 +143,7 @@ class WorkspaceTest {
                     Column {
                         SecurityScoreRing(85)
                         ItemTypeBadge(VaultItemType.Login)
-                        VaultSwitcherBar(listOf(active), active, {}, { palette = true })
+                        VaultSwitcherBar(listOf(active, secondary), active, {}, { palette = true })
                         if (palette) {
                             QuickAccessPalette(listOf(QuickAccessEntry("item", "Record") { opened = true })) {
                                 palette = false
