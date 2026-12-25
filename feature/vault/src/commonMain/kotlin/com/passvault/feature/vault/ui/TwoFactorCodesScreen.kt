@@ -139,7 +139,7 @@ private fun TwoFactorCodesContent(
                 .fillMaxSize(),
             contentPadding = PaddingValues(
                 start = paddingValues.calculateStartPadding(layoutDirection) + ComponentSpacing.screenHorizontal,
-                top = paddingValues.calculateTopPadding(),
+                top = paddingValues.calculateTopPadding() + Spacing.sm,
                 end = paddingValues.calculateEndPadding(layoutDirection) + ComponentSpacing.screenHorizontal,
                 bottom = paddingValues.calculateBottomPadding() + dockAwareBottomPadding(),
             ),

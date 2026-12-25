@@ -408,7 +408,7 @@ private fun CatalogCommandDialog(
         dismiss()
     }
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags(),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp).projectDialogTestTags(),
         onDismissRequest = { if (!state.busy) closeDialog() },
         title = { Text(stringResource(action.title)) },
         text = { CatalogCommandDialogBody(state, target, entries) },

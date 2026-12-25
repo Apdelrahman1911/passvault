@@ -30,6 +30,7 @@ import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -212,7 +213,10 @@ internal fun DuplicateGroupDialog(
     onReviewFirst: () -> Unit,
 ) {
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.duplicateGroup"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.duplicateGroup"),
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.ui_shared_password)) },
         text = {
@@ -222,30 +226,36 @@ internal fun DuplicateGroupDialog(
                         Res.string.ui_these_logins_use_an_identical_password_change_each_log,
                     ),
                 )
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    items(group.credentials, key = { it.credentialId.value }) { credential ->
-                        ListItem(
-                            modifier = Modifier.clickable { onSelectCredential(credential.credentialId) },
-                            headlineContent = {
-                                Text(
-                                    credential.title,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            supportingContent = {
-                                credential.username?.let {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(group.credentials, key = { it.credentialId.value }) { credential ->
+                            ListItem(
+                                modifier = Modifier.clickable { onSelectCredential(credential.credentialId) },
+                                headlineContent = {
                                     Text(
-                                        it,
-                                        maxLines = 1,
+                                        credential.title,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                            },
-                            leadingContent = {
-                                Icon(Icons.Default.Lock, contentDescription = null)
-                            },
-                        )
+                                },
+                                supportingContent = {
+                                    credential.username?.let {
+                                        Text(
+                                            it,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                                leadingContent = {
+                                    Icon(Icons.Default.Lock, contentDescription = null)
+                                },
+                            )
+                        }
                     }
                 }
             }

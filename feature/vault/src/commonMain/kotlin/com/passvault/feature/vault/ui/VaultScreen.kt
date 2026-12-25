@@ -154,7 +154,7 @@ private fun VaultHeaderContainer(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = if (compact) 0.dp else ComponentSpacing.screenVertical,
+                top = if (compact) Spacing.sm else ComponentSpacing.screenVertical,
                 bottom = Spacing.sm,
             ),
         contentAlignment = Alignment.TopCenter,

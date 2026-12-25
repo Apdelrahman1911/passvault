@@ -102,6 +102,11 @@ private fun CredentialCardContent(
                 } else {
                     Icons.Default.FavoriteBorder
                 },
+                tint = if (credential.isFavorite) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 contentDescription = stringResource(
                     if (credential.isFavorite) {
                         Res.string.action_unfavorite
@@ -116,26 +121,12 @@ private fun CredentialCardContent(
 
 @Composable
 private fun CredentialTitle(credential: CredentialSummary.Decrypted) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Text(
-            text = credential.title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (credential.isFavorite) {
-            Icon(
-                imageVector = Icons.Default.Favorite,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
+    Text(
+        text = credential.title,
+        style = MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -150,18 +141,24 @@ private fun CredentialMetadata(credential: CredentialSummary.Decrypted) {
             overflow = TextOverflow.Ellipsis,
         )
     }
-    FlowRow(
-        modifier = Modifier.padding(top = Spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        HealthIndicator(score = credential.passwordHealth.score)
-        if (credential.passwordHealth.isDuplicate) {
-            Text(
-                text = stringResource(Res.string.ui_duplicate),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
-            )
+    val showHealth = credential.passwordHealth.score != PasswordScore.UNKNOWN ||
+        credential.type is CredentialType.Login
+    if (showHealth || credential.passwordHealth.isDuplicate) {
+        FlowRow(
+            modifier = Modifier.padding(top = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            if (showHealth) {
+                HealthIndicator(score = credential.passwordHealth.score)
+            }
+            if (credential.passwordHealth.isDuplicate) {
+                Text(
+                    text = stringResource(Res.string.ui_duplicate),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
         }
     }
 }

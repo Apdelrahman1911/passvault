@@ -371,7 +371,10 @@ private fun AddCustomFieldDialog(
     }
 
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.addField"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.addField"),
         onDismissRequest = dismiss,
         title = { Text(stringResource(Res.string.ui_add_custom_field)) },
         text = {

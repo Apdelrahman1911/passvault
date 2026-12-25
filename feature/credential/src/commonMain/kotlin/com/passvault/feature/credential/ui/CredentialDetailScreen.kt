@@ -244,6 +244,7 @@ private fun CredentialDetailTopBar(
                     contentDescription = stringResource(Res.string.ui_edit_credential),
                 )
             }
+            Spacer(modifier = Modifier.width(Spacing.xs))
             AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.delete"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteClick) },
@@ -252,6 +253,7 @@ private fun CredentialDetailTopBar(
                 Icon(
                     Icons.Default.Delete,
                     contentDescription = stringResource(Res.string.ui_delete_credential),
+                    tint = MaterialTheme.colorScheme.error,
                 )
             }
         },

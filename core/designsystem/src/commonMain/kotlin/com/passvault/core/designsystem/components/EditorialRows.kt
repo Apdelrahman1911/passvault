@@ -195,11 +195,11 @@ fun EditorialActionRow(
     }
 }
 
-/** Hairline divider inset to align with the text column of icon-led rows. */
+/** Hairline divider inset cleanly across grouped editorial navigation and action rows. */
 @Composable
 fun EditorialRowDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
-        modifier = modifier.padding(start = Spacing.smMd + NavigationRowIconSize + Spacing.md, end = Spacing.smMd),
+        modifier = modifier.padding(horizontal = Spacing.md),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
     )
 }

@@ -122,10 +122,18 @@ class SettingsViewModel(
                 currentCoroutineContext().ensureActive()
                 result
                 .onSuccess { metadata ->
-                    _state.update {
-                        it.copy(
-                            vaultCreatedAt = metadata.createdAt.toString(),
+                    val createdAt = formatVaultTimestamp(metadata.createdAt.toString())
+                    val vaultInfoTitle = uiText(Res.string.settings_info_vault_title)
+                    _state.update { current ->
+                        val refreshedMessage = if (current.infoDialogTitle == vaultInfoTitle) {
+                            vaultInfoDialogMessage(createdAt, metadata.entryCount)
+                        } else {
+                            current.infoDialogMessage
+                        }
+                        current.copy(
+                            vaultCreatedAt = createdAt,
                             vaultEntryCount = metadata.entryCount,
+                            infoDialogMessage = refreshedMessage,
                             isLoading = false,
                         )
                     }
@@ -238,18 +246,18 @@ class SettingsViewModel(
             }
             SettingsEvent.OnDismissError -> _state.update { it.copy(errorMessage = null) }
             SettingsEvent.OnDismissStatusMessage -> _state.update { it.copy(statusMessage = null) }
+            SettingsEvent.OnScreenVisible -> loadVaultMetadata()
             SettingsEvent.OnVaultInfoClick -> {
                 _state.update {
                     it.copy(
                         infoDialogTitle = uiText(Res.string.settings_info_vault_title),
-                        infoDialogMessage = uiText(
-                            Res.string.settings_info_vault_message,
-                            it.vaultCreatedAt.takeIf(String::isNotBlank)
-                                ?: uiText(Res.string.ui_unknown),
+                        infoDialogMessage = vaultInfoDialogMessage(
+                            it.vaultCreatedAt,
                             it.vaultEntryCount,
                         ),
                     )
                 }
+                loadVaultMetadata()
             }
             SettingsEvent.OnHelpClick -> {
                 _state.update {
@@ -651,6 +659,7 @@ class SettingsViewModel(
         data object OnChangePasswordCancel : SettingsEvent
         data object OnDismissError : SettingsEvent
         data object OnDismissStatusMessage : SettingsEvent
+        data object OnScreenVisible : SettingsEvent
         data object OnVaultInfoClick : SettingsEvent
         data object OnHelpClick : SettingsEvent
         data object OnPrivacyClick : SettingsEvent
@@ -668,6 +677,22 @@ class SettingsViewModel(
         data object ShowBackupDialog : SettingsEffect
     }
 
+}
+
+private fun vaultInfoDialogMessage(createdAt: String, entryCount: Int): UiText = uiText(
+    Res.string.settings_info_vault_message,
+    createdAt.takeIf(String::isNotBlank) ?: uiText(Res.string.ui_unknown),
+    entryCount,
+)
+
+private fun formatVaultTimestamp(raw: String): String {
+    val trimmed = raw.trim()
+    val tIndex = trimmed.indexOf('T')
+    if (tIndex <= 0 || !trimmed.endsWith("Z")) return trimmed
+    val date = trimmed.substring(0, tIndex)
+    val time = trimmed.substring(tIndex + 1, trimmed.length - 1)
+    val hhmm = if (time.length >= 5) time.substring(0, 5) else time
+    return "$date $hhmm UTC"
 }
 
 private fun SettingsViewModel.SettingsState.beginPasswordChange(): SettingsViewModel.SettingsState = copy(

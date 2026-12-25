@@ -668,6 +668,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             if welcome and welcome.get("enabled") is True:
                 ui.click("ui_get_started")
         ui.wait("ui_master_password", "textbox")
+        _dismiss_keyboard(ui)
+        time.sleep(0.35)
         shot("02-onboarding-create-vault")
         ui.fill("ui_master_password", "x")
         ui.wait("ui_continue", "button", enabled=False)
@@ -680,6 +682,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 ui.click("ui_continue")
         ui.wait("ui_confirm_master_password")
         _dismiss_keyboard(ui)
+        time.sleep(0.35)
         shot("03-onboarding-confirm-password")
         ui.fill("ui_confirm_password", master + "x")
         ui.wait("ui_create_encrypted_vault", "button", enabled=False)
@@ -715,6 +718,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         if not captured_security_overview:
             audit.skip("onboarding", "04-onboarding-security-overview")
         ui.wait("ui_add_credential", "button")
+        ui.wait("empty_state_vault_title", unique=False)
         shot("05-vault-empty")
         evidence.finish()
 
@@ -728,6 +732,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             ui.click("workspace_type_login")
             if ui.optional("workspace_type_note", role=None, timeout=5, unique=False):
                 ui.click("workspace_type_note", role=None, unique=False)
+                ui.wait_absent("ui_username", literal=False)
                 ui.wait("ui_title", "textbox")
                 _dismiss_keyboard(ui)
                 shot("07-typed-item-create-form")
@@ -759,6 +764,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         open_credential_detail(ui, title, username)
         shot("10-credential-detail")
         ui.click("ui_edit_credential")
+        ui.wait("action_save", "button")
         ui.wait("ui_title", "textbox")
         _dismiss_keyboard(ui)
         shot("11-credential-edit")
@@ -890,9 +896,11 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.click("ui_password", role="tab")
         ui.click("ui_new")
         ui.wait("ui_uppercase_a_z")
+        _scroll_top(ui, steps=2)
         shot("23-generator-password")
         ui.click("ui_passphrase", role="tab")
         ui.wait("ui_word_separator", unique=False)
+        _scroll_top(ui, steps=2)
         shot("24-generator-passphrase")
         ui.click("ui_username", role="tab")
         ui.wait("exp_generate", role="button")
@@ -950,9 +958,11 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         _open_appearance(ui)
         ui.click("ui_light", role="radio")
         time.sleep(0.4)
+        _scroll_top(ui, steps=2)
         shot("33-settings-appearance-light")
         ui.click("ui_dark", role="radio")
         time.sleep(0.4)
+        _scroll_top(ui, steps=2)
         shot("34-settings-appearance-dark")
         # Capture Vault home in Dark theme.
         ui.click("ui_go_back")
@@ -968,6 +978,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         after = ui.wait("ui_go_back", "button")["bounds"]["x"]
         if after <= before:
             raise AssertionError("Back control did not mirror")
+        _scroll_top(ui, steps=2)
+        time.sleep(0.3)
         shot("36-settings-arabic-rtl", ltr_back_x=before)
         # Capture Vault home in Arabic RTL.
         ui.click("ui_go_back")

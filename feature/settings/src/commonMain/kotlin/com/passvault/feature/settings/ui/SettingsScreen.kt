@@ -69,6 +69,9 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val errorMessage = state.errorMessage?.resolve()
     val statusMessage = state.statusMessage?.resolve()
+    LaunchedEffect(Unit) {
+        onEvent(SettingsViewModel.SettingsEvent.OnScreenVisible)
+    }
     LaunchedEffect(errorMessage, statusMessage) {
         if (errorMessage != null) {
             snackbarHostState.showSnackbar(

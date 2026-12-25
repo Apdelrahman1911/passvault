@@ -166,8 +166,10 @@ private fun ConfirmationContent(
                 .widthIn(max = ComponentSpacing.formMaxWidth)
                 .fillMaxWidth()
                 .padding(
-                    horizontal = ComponentSpacing.screenHorizontal,
-                    vertical = ComponentSpacing.screenVertical,
+                    start = ComponentSpacing.screenHorizontal,
+                    end = ComponentSpacing.screenHorizontal,
+                    top = ComponentSpacing.screenVertical,
+                    bottom = Spacing.xl,
                 ),
             verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
         ) {

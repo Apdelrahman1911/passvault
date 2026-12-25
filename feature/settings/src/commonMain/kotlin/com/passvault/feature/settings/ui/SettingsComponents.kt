@@ -24,6 +24,29 @@ import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun SettingsPinnedTopBar(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        title = {},
+        modifier = modifier,
+        navigationIcon = {
+            AdaptiveIconButton(modifier = Modifier.padding(start = 8.dp).testTag("nav.back"), onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(Res.string.ui_go_back),
+                )
+            }
+        },
+        actions = actions,
+        colors = passVaultTopAppBarColors(),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun SettingsScrollableTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
