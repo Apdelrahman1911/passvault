@@ -71,6 +71,7 @@ internal class CredentialAttachmentController(
     fun cancel() {
         operationJob?.cancel()
         operationJob = null
+        state.update { it.copy(isAttachmentBusy = false) }
     }
 
     private fun importAttachment() {

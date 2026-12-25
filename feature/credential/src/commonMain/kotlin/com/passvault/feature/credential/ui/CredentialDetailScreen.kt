@@ -4,6 +4,9 @@ package com.passvault.feature.credential.ui
 
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
@@ -669,14 +672,16 @@ private fun TotpCodeValue(
         return
     }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = displayCode,
-            style = MaterialTheme.typography.headlineMedium.merge(TotpCodeStyle).copy(
-                textDirection = TextDirection.Ltr,
-            ),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.testTag("totp.code").weight(1f),
-        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = displayCode,
+                style = MaterialTheme.typography.headlineMedium.merge(TotpCodeStyle).copy(
+                    textDirection = TextDirection.Ltr,
+                ),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.testTag("totp.code").weight(1f),
+            )
+        }
         AdaptiveIconButton(modifier = Modifier.testTag("totp.copy"), onClick = onCopy) {
             Icon(
                 imageVector = Icons.Default.ContentCopy,

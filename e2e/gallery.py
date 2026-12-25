@@ -762,7 +762,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.click("action_back")
         if ui.optional("ui_discard_changes", timeout=5, unique=False):
             shot("13-discard-changes-dialog")
-            ui.click("action_cancel")
+            ui.click("ui_keep_editing")
             ui.wait_absent("ui_discard_changes", literal=False)
         else:
             audit.skip("credential-detail-edit", "13-discard-changes-dialog")
