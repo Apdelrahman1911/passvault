@@ -744,8 +744,6 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             ui.click("workspace_type_login")
             if ui.optional("workspace_type_note", role=None, timeout=5, unique=False):
                 ui.click("workspace_type_note", role=None, unique=False)
-                if os.environ["PV_ROW"] == "ios":
-                    time.sleep(0.45)
                 ui.wait("workspace_type_note", role="button", unique=False)
                 ui.wait_absent("ui_username", literal=False)
                 ui.wait("ui_title", "textbox")
