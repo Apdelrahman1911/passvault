@@ -175,11 +175,11 @@ jobs:
           echo "PASSVAULT_SIGNED_IPA=$out_ipa" >> "$GITHUB_ENV"
           echo "Signed PassVault Debug IPA ($BUNDLE_ID, team $team_id)"
 
-      - name: Check out pinned ui-test-actions (v5.7.4)
+      - name: Check out pinned ui-test-actions (v5.8.2)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ui-test-actions/ui-test-actions
-          ref: 9e494aa5b9c696e839c8f62d8c190d3be9f16efd # v5.7.4
+          ref: 90ee90a4519805aa5075b50d58a0639474278b28 # v5.8.2
           path: .uita
           persist-credentials: false
 

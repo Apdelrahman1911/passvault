@@ -20,9 +20,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +41,12 @@ import io.github.nativra.ui.dropdown.AdaptiveDropDown
 import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
 import io.github.nativra.ui.dropdown.AdaptiveDropDownSection
 import io.github.nativra.ui.uikit.UIKitImage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val DROP_DOWN_ACTION_DELAY_MS = 300L
+private const val DROP_DOWN_DISMISS_SETTLE_MS = 450L
 
 @Composable
 fun EditorialTabs(
@@ -148,9 +156,15 @@ fun <T> EditorialChoice(
 }
 
 /**
- * Mounts [AdaptiveDropDown] only while [expanded] inside a 1.dp corner anchor so Nativra's
- * UIKitView never punches an opaque cutout over the trigger button on iOS while keeping native
- * UIMenu presentation on iOS and Material 3 DropdownMenu on Android/Desktop.
+ * Mounts [AdaptiveDropDown] inside a 1.dp corner anchor so Nativra's UIKitView never punches an
+ * opaque cutout over the trigger button on iOS while keeping native UIMenu presentation on iOS and
+ * Material 3 DropdownMenu on Android/Desktop.
+ *
+ * On iOS, tearing down Nativra's UIKitView synchronously inside UIMenu's UIAction handler (either
+ * by immediately unmounting the anchor or by switching the enclosing screen) can stall Compose's
+ * CAMetalLayer presentation until the next UIKit input event. Keeping the 1.dp anchor mounted with
+ * `expanded = false` through UIMenu dismissal and deferring iOS item callbacks until dismissal
+ * settles guarantees clean frame presentation on every selection and cancel.
  */
 @OptIn(ExperimentalNativraUiApi::class)
 @Composable
@@ -163,15 +177,56 @@ fun BoxScope.PassVaultAdaptiveDropDown(
     iosSections: List<AdaptiveDropDownSection> = emptyList(),
     materialContent: @Composable ColumnScope.() -> Unit,
 ) {
-    if (!expanded) return
+    val scope = rememberCoroutineScope()
+    var keepMounted by remember { mutableStateOf(expanded) }
+    var pendingActionJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            pendingActionJob?.cancel()
+            pendingActionJob = null
+            keepMounted = true
+        } else if (keepMounted) {
+            delay(DROP_DOWN_DISMISS_SETTLE_MS)
+            keepMounted = false
+        }
+    }
+
+    if (!expanded && !keepMounted) return
+
+    val deferIosAction: (() -> Unit) -> Unit = { action ->
+        onDismissRequest()
+        pendingActionJob?.cancel()
+        pendingActionJob = scope.launch {
+            delay(DROP_DOWN_ACTION_DELAY_MS)
+            action()
+        }
+    }
+
     Box(modifier = Modifier.size(1.dp).align(anchorAlignment)) {
         AdaptiveDropDown(
-            expanded = true,
+            expanded = expanded,
             onDismissRequest = onDismissRequest,
-            iosItems = iosItems,
+            iosItems = deferDropDownItems(iosItems, deferIosAction),
             modifier = modifier,
-            iosSections = iosSections,
+            iosSections = deferDropDownSections(iosSections, deferIosAction),
             materialContent = materialContent,
         )
     }
+}
+
+@OptIn(ExperimentalNativraUiApi::class)
+private fun deferDropDownItems(
+    items: List<AdaptiveDropDownItem>,
+    defer: (() -> Unit) -> Unit,
+): List<AdaptiveDropDownItem> = items.map { item ->
+    item.copy(onClick = { defer(item.onClick) })
+}
+
+@OptIn(ExperimentalNativraUiApi::class)
+private fun deferDropDownSections(
+    sections: List<AdaptiveDropDownSection>,
+    defer: (() -> Unit) -> Unit,
+): List<AdaptiveDropDownSection> = sections.map { section ->
+    section.copy(items = deferDropDownItems(section.items, defer))
 }
