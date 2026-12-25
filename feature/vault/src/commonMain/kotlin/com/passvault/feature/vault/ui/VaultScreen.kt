@@ -155,7 +155,7 @@ private fun VaultHeaderContainer(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
                 top = if (compact) Spacing.sm else ComponentSpacing.screenVertical,
-                bottom = Spacing.sm,
+                bottom = if (compact) Spacing.xs else Spacing.sm,
             ),
         contentAlignment = Alignment.TopCenter,
     ) {

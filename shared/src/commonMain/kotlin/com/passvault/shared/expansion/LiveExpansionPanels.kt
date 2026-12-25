@@ -102,8 +102,8 @@ internal fun ExpansionDialog(
         title = { Text(stringResource(title)) },
         text = {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (task.busy) AdaptiveCircularProgressIndicator()
                 task.message?.let { Text(stringResource(it)) }

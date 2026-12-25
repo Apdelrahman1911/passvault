@@ -556,7 +556,10 @@ private fun DeleteCredentialDialog(
         text = messageText,
         iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
         iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
-        modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog." + tag),
         materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
@@ -610,7 +613,10 @@ private fun ConfirmCredentialAction(
         text = stringResource(message),
         iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
         iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
-        modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog." + tag),
         materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),

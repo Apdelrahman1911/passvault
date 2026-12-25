@@ -1,8 +1,10 @@
 package com.passvault.shared.expansion
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +103,14 @@ private fun LiveSyncActionRow(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             enabled = !working && canSyncNow,
+            border = BorderStroke(
+                1.dp,
+                if (!working && canSyncNow) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+            ),
             onClick = onSyncNow,
         ) { Text(stringResource(Res.string.live_sync_now)) }
     }

@@ -131,8 +131,8 @@ private fun CatalogControls(session: CatalogSession) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             choices.singleOrNull { it.id == selected }?.let { active ->
                 VaultSwitcherBar(choices, active, {

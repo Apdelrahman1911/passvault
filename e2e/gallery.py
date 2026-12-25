@@ -668,8 +668,13 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             if welcome and welcome.get("enabled") is True:
                 ui.click("ui_get_started")
         ui.wait("ui_master_password", "textbox")
+        if os.environ["PV_ROW"] == "ios":
+            time.sleep(0.6)
         _dismiss_keyboard(ui)
         time.sleep(0.35)
+        if os.environ["PV_ROW"] == "ios":
+            _dismiss_keyboard(ui)
+            time.sleep(0.35)
         shot("02-onboarding-create-vault")
         ui.fill("ui_master_password", "x")
         ui.wait("ui_continue", "button", enabled=False)
@@ -681,8 +686,13 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             if pending and pending.get("enabled") is True:
                 ui.click("ui_continue")
         ui.wait("ui_confirm_master_password")
+        if os.environ["PV_ROW"] == "ios":
+            time.sleep(0.6)
         _dismiss_keyboard(ui)
         time.sleep(0.35)
+        if os.environ["PV_ROW"] == "ios":
+            _dismiss_keyboard(ui)
+            time.sleep(0.35)
         shot("03-onboarding-confirm-password")
         ui.fill("ui_confirm_password", master + "x")
         ui.wait("ui_create_encrypted_vault", "button", enabled=False)
@@ -732,8 +742,10 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             ui.click("workspace_type_login")
             if ui.optional("workspace_type_note", role=None, timeout=5, unique=False):
                 ui.click("workspace_type_note", role=None, unique=False)
+                ui.wait("workspace_type_note", role="button", unique=False)
                 ui.wait_absent("ui_username", literal=False)
                 ui.wait("ui_title", "textbox")
+                time.sleep(0.35)
                 _dismiss_keyboard(ui)
                 shot("07-typed-item-create-form")
                 ui.fill("ui_title", note_title)

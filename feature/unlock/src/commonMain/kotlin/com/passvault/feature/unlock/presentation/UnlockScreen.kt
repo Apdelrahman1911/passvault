@@ -100,39 +100,49 @@ fun UnlockScreen(
         )
     }
     if (state.showRecoveryInfo) {
-        val okLabel = stringResource(Res.string.ui_ok)
-        val recoveryMessage = stringResource(Res.string.ui_unlock_recovery_warning)
-        AdaptiveAlertDialog(
-            onConfirm = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
-            onDismiss = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
-            confirmText = okLabel,
-            dismissText = "",
-            title = stringResource(Res.string.ui_master_password_recovery),
-            text = recoveryMessage,
-            modifier = Modifier.projectDialogTestTags().testTag("dialog.recovery"),
-            materialIcon = {
-                Icon(
-                    Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            },
-            materialText = {
-                Text(
-                    recoveryMessage,
-                    modifier = Modifier.testTag("unlock.recoveryInfo"),
-                )
-            },
-            materialConfirmButton = {
-                TextButton(
-                    modifier = Modifier.testTag("dialog.close"),
-                    onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
-                ) {
-                    Text(okLabel)
-                }
-            },
-        )
+        UnlockRecoveryDialog(onEvent)
     }
+}
+
+@Composable
+private fun UnlockRecoveryDialog(
+    onEvent: (UnlockViewModel.UnlockEvent) -> Unit,
+) {
+    val okLabel = stringResource(Res.string.ui_ok)
+    val recoveryMessage = stringResource(Res.string.ui_unlock_recovery_warning)
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+        onDismiss = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+        confirmText = okLabel,
+        dismissText = "",
+        title = stringResource(Res.string.ui_master_password_recovery),
+        text = recoveryMessage,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.recovery"),
+        materialIcon = {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        materialText = {
+            Text(
+                recoveryMessage,
+                modifier = Modifier.testTag("unlock.recoveryInfo"),
+            )
+        },
+        materialConfirmButton = {
+            TextButton(
+                modifier = Modifier.testTag("dialog.close"),
+                onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+            ) {
+                Text(okLabel)
+            }
+        },
+    )
 }
 
 @Composable

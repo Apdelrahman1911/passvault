@@ -492,7 +492,10 @@ private fun SecurityDialogs(
             dismissText = "",
             title = stringResource(Res.string.ui_security_setting),
             text = message.resolve(),
-            modifier = Modifier.projectDialogTestTags().testTag("dialog.securityError"),
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .projectDialogTestTags()
+                .testTag("dialog.securityError"),
         )
     }
 }

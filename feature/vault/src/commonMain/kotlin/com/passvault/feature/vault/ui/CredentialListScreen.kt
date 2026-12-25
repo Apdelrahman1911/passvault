@@ -186,7 +186,10 @@ private fun DeleteFolderDialog(
         text = stringResource(Res.string.ui_delete_folder_message),
         iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
         iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteFolder"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.deleteFolder"),
         materialIcon = {
             Icon(
                 Icons.Default.Delete,
@@ -285,8 +288,8 @@ private fun CompactCredentialList(
 @Composable
 private fun CompactListHeader(state: VaultViewModel.VaultState, onEvent: (VaultViewModel.VaultEvent) -> Unit) {
     Column(
-        modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.xs),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        modifier = Modifier.padding(top = 0.dp, bottom = 0.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         LocalVaultCatalogControls.current?.let { catalog ->
             Box(Modifier.padding(horizontal = ComponentSpacing.screenHorizontal)) { catalog() }
@@ -673,8 +676,8 @@ private fun EmptyState(
         .padding(
             start = ComponentSpacing.screenHorizontal,
             end = ComponentSpacing.screenHorizontal,
-            top = if (compact) Spacing.xs else Spacing.lg,
-            bottom = if (compact) Spacing.md else dockAwareBottomPadding(Spacing.lg),
+            top = if (compact) 0.dp else Spacing.lg,
+            bottom = if (compact) Spacing.sm else dockAwareBottomPadding(Spacing.lg),
         )
     Box(
         modifier = containerModifier,
@@ -683,12 +686,15 @@ private fun EmptyState(
         EditorialPanel(
             modifier = Modifier.widthIn(max = 520.dp),
             contentPadding = if (compact) {
-                PaddingValues(horizontal = Spacing.md, vertical = Spacing.smMd)
+                PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
             } else {
                 PaddingValues(Spacing.xl)
             },
+            verticalArrangement = Arrangement.spacedBy(
+                if (compact) Spacing.xs else ComponentSpacing.cardContentSpacing,
+            ),
         ) {
-            EmptyStateIcon(compact = compact)
+            if (!compact) EmptyStateIcon(compact = false)
             EmptyStateCopy(hasCredentials, compact = compact)
             EmptyStateAction(hasCredentials, onAddClick, onClearFilters)
         }

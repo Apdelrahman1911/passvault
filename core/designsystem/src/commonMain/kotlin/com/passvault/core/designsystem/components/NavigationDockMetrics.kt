@@ -25,10 +25,10 @@ object NavigationDockMetrics {
      * (48dp actions + 4dp inset) plus its outer margin, home indicator clearance on compact phones,
      * and generous breathing room so the last row can always be scrolled fully clear of the pill.
      */
-    val ContentClearance: Dp = 144.dp
+    val ContentClearance: Dp = 176.dp
 
     /** Height of the soft background fade that lets content recede behind the dock. */
-    val ScrimHeight: Dp = 96.dp
+    val ScrimHeight: Dp = 108.dp
 
     /** Bottom padding applied to snackbars so they appear cleanly above the floating dock pill. */
     val SnackbarClearance: Dp = 80.dp

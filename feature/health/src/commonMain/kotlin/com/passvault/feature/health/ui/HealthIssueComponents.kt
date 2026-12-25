@@ -226,38 +226,7 @@ internal fun DuplicateGroupDialog(
                         Res.string.ui_these_logins_use_an_identical_password_change_each_log,
                     ),
                 )
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                        items(group.credentials, key = { it.credentialId.value }) { credential ->
-                            ListItem(
-                                modifier = Modifier.clickable { onSelectCredential(credential.credentialId) },
-                                headlineContent = {
-                                    Text(
-                                        credential.title,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                supportingContent = {
-                                    credential.username?.let {
-                                        Text(
-                                            it,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                },
-                                leadingContent = {
-                                    Icon(Icons.Default.Lock, contentDescription = null)
-                                },
-                            )
-                        }
-                    }
-                }
+                DuplicateGroupCredentialList(group, onSelectCredential)
             }
         },
         confirmButton = {
@@ -271,6 +240,45 @@ internal fun DuplicateGroupDialog(
             }
         },
     )
+}
+
+@Composable
+private fun DuplicateGroupCredentialList(
+    group: DuplicateGroup,
+    onSelectCredential: (CredentialId) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+            items(group.credentials, key = { it.credentialId.value }) { credential ->
+                ListItem(
+                    modifier = Modifier.clickable { onSelectCredential(credential.credentialId) },
+                    headlineContent = {
+                        Text(
+                            credential.title,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    supportingContent = {
+                        credential.username?.let {
+                            Text(
+                                it,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    leadingContent = {
+                        Icon(Icons.Default.Lock, contentDescription = null)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
