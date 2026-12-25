@@ -54,19 +54,31 @@ class GalleryEvidenceTests(unittest.TestCase):
     def test_gallery_case_list_and_screens_are_complete_and_ordered(self):
         self.assertEqual(check_result.cases("gallery"), check_result.GALLERY_CASES)
         self.assertEqual(len(check_result.GALLERY_CASES), 10)
-        self.assertEqual(len(check_result.GALLERY_SCREENS), 30)
+        self.assertEqual(len(check_result.GALLERY_SCREENS), 60)
         self.assertEqual(sorted(check_result.GALLERY_SCREENS),
                          [f"{index:02d}-{name}" for index, name in enumerate((
-                             "welcome", "onboarding-create-vault", "vault-empty",
-                             "credential-create-form", "vault-home-populated",
-                             "credential-detail", "credential-edit", "favorites-filtered",
-                             "search-results", "folders-view", "generator", "health-overview",
-                             "health-weak", "health-duplicates", "health-old", "settings-main",
+                             "welcome", "onboarding-create-vault", "onboarding-confirm-password",
+                             "onboarding-security-overview", "vault-empty",
+                             "credential-create-form", "typed-item-create-form",
+                             "typed-item-detail", "vault-home-populated", "credential-detail",
+                             "credential-edit", "add-custom-field-dialog",
+                             "discard-changes-dialog", "credential-detail-totp",
+                             "delete-credential-dialog", "favorites-filtered", "search-results",
+                             "search-no-results", "new-folder-dialog", "folders-view",
+                             "delete-folder-dialog", "two-factor-codes", "generator-password",
+                             "generator-passphrase", "generator-username", "health-overview",
+                             "health-weak", "health-duplicates", "health-duplicate-dialog",
+                             "health-old", "settings-main", "settings-vault-info-dialog",
                              "settings-appearance-light", "settings-appearance-dark",
-                             "settings-arabic-rtl", "backup-restore", "data-management",
-                             "migration-wizard", "security-settings", "advanced-security",
-                             "trash", "sync-devices", "developer-tools", "lock-screen",
-                             "multi-vault-create", "multi-vault-switched",
+                             "vault-home-dark", "settings-arabic-rtl", "vault-home-arabic-rtl",
+                             "backup-create-tab", "backup-restore-tab", "data-management",
+                             "export-vault", "import-vault", "migration-wizard",
+                             "security-settings", "change-password-dialog", "advanced-security",
+                             "trash", "recovery-kit", "emergency-access", "audit-log",
+                             "scheduled-backups", "sync-devices", "encrypted-sharing",
+                             "developer-tools", "dev-vault-profiles", "lock-screen",
+                             "unlock-error", "unlock-forgot-dialog", "multi-vault-create",
+                             "multi-vault-switched",
                          ), 1)])
 
     def test_valid_gallery_evidence_passes(self):
@@ -85,7 +97,7 @@ class GalleryEvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify(evidence, manifest=manifest)
         manifest["screenshots"] = [
-            "01-welcome.png", "19-settings-arabic-rtl.png", "30-multi-vault-switched.png",
+            "01-welcome.png", "36-settings-arabic-rtl.png", "60-multi-vault-switched.png",
         ]
         self.assertTrue(self.verify(evidence, manifest=manifest))
 
@@ -178,9 +190,9 @@ class GalleryAuditTests(unittest.TestCase):
         right_ui = FakeUI(right)
         right_ui.language = "ar"
         left_result = gallery.audit_screen(
-            left_ui, "19-settings-arabic-rtl", png=png_bytes(400, 800), ltr_back_x=12)
+            left_ui, "36-settings-arabic-rtl", png=png_bytes(400, 800), ltr_back_x=12)
         right_result = gallery.audit_screen(
-            right_ui, "19-settings-arabic-rtl", png=png_bytes(400, 800), ltr_back_x=12)
+            right_ui, "36-settings-arabic-rtl", png=png_bytes(400, 800), ltr_back_x=12)
         self.assertFalse(left_result["rtl"]["ok"])
         self.assertIn("rtl_not_mirrored", [issue["kind"] for issue in left_result["issues"]])
         self.assertTrue(right_result["rtl"]["ok"])
@@ -204,7 +216,7 @@ class GalleryAuditTests(unittest.TestCase):
 
 
 class GalleryBuildTests(unittest.TestCase):
-    screens = ["01-welcome", "02-onboarding-create-vault", "19-settings-arabic-rtl"]
+    screens = ["01-welcome", "02-onboarding-create-vault", "36-settings-arabic-rtl"]
 
     def make_input(self, root):
         for index, platform in enumerate(build_gallery_index.PLATFORMS):
@@ -226,14 +238,14 @@ class GalleryBuildTests(unittest.TestCase):
                     "issues": [{"kind": "zero_size", "role": "button"}],
                     "warnings": [{"kind": "missing_bottom_dock"}],
                 }, {
-                    "screen": "19-settings-arabic-rtl", "width": 390, "height": 844,
+                    "screen": "36-settings-arabic-rtl", "width": 390, "height": 844,
                     "node_count": 9, "interactive_count": 3,
                     "issues": [],
                     "warnings": [],
                     "rtl": {"checked": True, "ok": True, "back_x": 300, "midpoint": 200},
                 }],
                 "skipped": [{
-                    "checkpoint": "sync-and-devtools", "screen": "26-sync-devices",
+                    "checkpoint": "sync-and-devtools", "screen": "52-sync-devices",
                     "reason": "skipped_not_present",
                 }],
                 "summary": {"screens": 2, "issues": 1, "warnings": 1, "skipped": 1},
@@ -277,7 +289,7 @@ class GalleryBuildTests(unittest.TestCase):
             self.assertIn("## Automated layout, clipping and RTL audit", markdown)
             self.assertIn("zero_size", markdown)
             self.assertIn("RTL mirrored: yes", markdown)
-            self.assertIn("Skipped `26-sync-devices`", markdown)
+            self.assertIn("Skipped `52-sync-devices`", markdown)
 
             page = (output / "index.html").read_text(encoding="utf-8")
             self.assertIn('data-platform-filter="linux"', page)

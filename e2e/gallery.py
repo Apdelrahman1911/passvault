@@ -270,7 +270,7 @@ def audit_screen(ui, screen_id, png=None, *, ltr_back_x=None):
                     "center_y": round(center_y, 1), "dock_top": int(dock_top),
                 })
 
-    if screen_id == "19-settings-arabic-rtl":
+    if screen_id.endswith("-settings-arabic-rtl"):
         midpoint = (viewport_width or width or 0) / 2.0
         rtl = {
             "checked": True,
@@ -435,33 +435,56 @@ def _open_appearance(ui):
     ui.wait("ui_main_color", unique=False)
 
 
-def _scroll_for_settings_button(ui, key):
+def _scroll_down_page(ui, steps=1):
+    for _ in range(steps):
+        try:
+            if os.environ["PV_ROW"] == "ios":
+                vp = ui.last_snapshot.get("viewport") or {}
+                vp_w = vp.get("width") or 390
+                vp_h = vp.get("height") or 844
+                ui.cmd(
+                    "pointer.drag",
+                    x=int(vp_w // 2),
+                    y=int(vp_h * 0.72),
+                    end_x=int(vp_w // 2),
+                    end_y=int(vp_h * 0.28),
+                    duration_ms=700,
+                )
+            else:
+                ui.cmd("element.scroll", direction="down", distance=0.6)
+        except Exception:
+            break
+        time.sleep(0.35)
+
+
+def _scroll_for_settings_button(ui, key, max_scrolls=4):
     """Find a lower Settings action button, scrolling down on phones if it is below the fold."""
     if ui.optional(key, role="button", timeout=3):
         return True
     if os.environ["PV_ROW"] in ("android", "ios"):
-        for _ in range(2):
-            try:
-                if os.environ["PV_ROW"] == "ios":
-                    vp = ui.last_snapshot.get("viewport") or {}
-                    vp_w = vp.get("width") or 390
-                    vp_h = vp.get("height") or 844
-                    ui.cmd(
-                        "pointer.drag",
-                        x=int(vp_w // 2),
-                        y=int(vp_h * 0.72),
-                        end_x=int(vp_w // 2),
-                        end_y=int(vp_h * 0.28),
-                        duration_ms=700,
-                    )
-                else:
-                    ui.cmd("element.scroll", direction="down", distance=0.6)
-            except Exception:
-                break
-            time.sleep(0.35)
+        for _ in range(max_scrolls):
+            _scroll_down_page(ui, 1)
             if ui.optional(key, role="button", timeout=3):
                 return True
     return False
+
+
+def _capture_expansion_panel(ui, evidence, screenshots, audit, checkpoint, button_key, screen_id):
+    """Open an ExpansionPanel overlay dialog, capture it, and close it cleanly."""
+    if not _scroll_for_settings_button(ui, button_key, max_scrolls=5):
+        audit.skip(checkpoint, screen_id)
+        return False
+    if os.environ["PV_ROW"] in ("android", "ios"):
+        tap_above_dock(ui, button_key)
+    else:
+        ui.click(button_key)
+    if not ui.optional("action_close", role="button", timeout=6):
+        audit.skip(checkpoint, screen_id, reason="panel_did_not_open")
+        return False
+    capture(ui, evidence, screenshots, audit, screen_id)
+    ui.click("action_close")
+    ui.wait_absent("action_close", literal=False)
+    return True
 
 
 def _wait_text(ui, needle, timeout=12):
@@ -560,14 +583,14 @@ def _switch_to_arabic(ui):
 def _multi_vault(ui, evidence, screenshots, audit):
     """Create and switch to a second vault, or record the platform skip cleanly."""
     if not ui.optional("item_vault_create", role="button", timeout=5):
-        audit.skip("lock-and-multivault", "29-multi-vault-create")
-        audit.skip("lock-and-multivault", "30-multi-vault-switched")
+        audit.skip("lock-and-multivault", "59-multi-vault-create")
+        audit.skip("lock-and-multivault", "60-multi-vault-switched")
         return False
     second_name = "Synthetic test vault"
     second_password = strong_secret()
     ui.click("item_vault_create")
     ui.wait("item_vault_name", "textbox")
-    capture(ui, evidence, screenshots, audit, "29-multi-vault-create")
+    capture(ui, evidence, screenshots, audit, "59-multi-vault-create")
     ui.fill("item_vault_name", second_name)
     ui.fill("ui_password", second_password)
     ui.click("item_vault_create")
@@ -592,19 +615,19 @@ def _multi_vault(ui, evidence, screenshots, audit):
     ui.click("ui_unlock_vault")
     ui.wait("ui_add_credential", "button")
     ui.wait("empty_state_vault_title", unique=False)
-    capture(ui, evidence, screenshots, audit, "30-multi-vault-switched")
+    capture(ui, evidence, screenshots, audit, "60-multi-vault-switched")
     return True
 
 
 def exercise_gallery(client, evidence, screenshots, diag=None):
-    """Drive the ordered visual walkthrough and write gallery_audit.json."""
+    """Drive the ordered 60-screen visual walkthrough and write gallery_audit.json."""
     screenshots = Path(screenshots)
     ui = UI(client, diag=diag)
     audit = GalleryAudit(screenshots.parent)
-    app = os.environ["PV_APP"]
     master = strong_secret()
     password = strong_secret()
     title = "Test login " + os.urandom(4).hex()
+    note_title = "Synthetic note " + os.urandom(3).hex()
     username = "tester@example.invalid"
 
     def shot(screen_id, **options):
@@ -634,17 +657,24 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             if pending and pending.get("enabled") is True:
                 ui.click("ui_continue")
         ui.wait("ui_confirm_master_password")
+        _dismiss_keyboard(ui)
+        shot("03-onboarding-confirm-password")
         ui.fill("ui_confirm_password", master + "x")
         ui.wait("ui_create_encrypted_vault", "button", enabled=False)
         ui.fill("ui_confirm_password", master)
         ui.click("ui_create_encrypted_vault")
         deadline = time.monotonic() + 30
         retried = False
+        captured_security_overview = False
         while time.monotonic() < deadline:
             nodes = ui.nodes()
             if resolve(nodes, "ui_add_credential", ui.language, "button"):
                 break
             if resolve(nodes, "ui_security_overview", ui.language):
+                if not captured_security_overview:
+                    _dismiss_keyboard(ui)
+                    shot("04-onboarding-security-overview")
+                    captured_security_overview = True
                 ui.click("ui_continue")
                 break
             if not retried and time.monotonic() > deadline - 26:
@@ -660,14 +690,38 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                     ui.click("ui_create_encrypted_vault")
                     continue
             time.sleep(0.25)
+        if not captured_security_overview:
+            audit.skip("onboarding", "04-onboarding-security-overview")
         ui.wait("ui_add_credential", "button")
-        shot("03-vault-empty")
+        shot("05-vault-empty")
         evidence.finish()
 
         evidence.begin("vault-empty-and-create")
         ui.click("ui_add_credential")
         ui.wait("ui_title", "textbox")
-        shot("04-credential-create-form")
+        _dismiss_keyboard(ui)
+        shot("06-credential-create-form")
+        # Create a typed item (Secure Note) to verify typed creation + detail routes.
+        if ui.optional("workspace_type_login", role="button", timeout=4):
+            ui.click("workspace_type_login")
+            if ui.optional("workspace_type_note", role=None, timeout=5, unique=False):
+                ui.click("workspace_type_note", role=None, unique=False)
+                ui.wait("ui_title", "textbox")
+                _dismiss_keyboard(ui)
+                shot("07-typed-item-create-form")
+                ui.fill("ui_title", note_title)
+                ui.click("action_save")
+                ui.wait("ui_edit_credential", "button")
+                shot("08-typed-item-detail")
+                _to_home_from_detail(ui)
+                ui.click("ui_add_credential")
+                ui.wait("ui_title", "textbox")
+            else:
+                audit.skip("vault-empty-and-create", "07-typed-item-create-form")
+                audit.skip("vault-empty-and-create", "08-typed-item-detail")
+        else:
+            audit.skip("vault-empty-and-create", "07-typed-item-create-form")
+            audit.skip("vault-empty-and-create", "08-typed-item-detail")
         ui.fill("ui_title", title)
         ui.fill("ui_username", username)
         ui.fill("ui_password_optional", password)
@@ -676,23 +730,70 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.wait(username, literal=True, unique=False)
         _to_home_from_detail(ui)
         ui.wait(title, literal=True, unique=False)
-        shot("05-vault-home-populated")
+        shot("09-vault-home-populated")
         evidence.finish()
 
         evidence.begin("credential-detail-edit")
         open_credential_detail(ui, title, username)
-        shot("06-credential-detail")
+        shot("10-credential-detail")
         ui.click("ui_edit_credential")
         ui.wait("ui_title", "textbox")
-        shot("07-credential-edit")
-        ui.click("action_save")
-        ui.wait("ui_edit_credential", "button")
+        _dismiss_keyboard(ui)
+        shot("11-credential-edit")
+        # Capture Add Custom Field dialog.
+        if _scroll_for_settings_button(ui, "ui_add_custom_field", max_scrolls=4):
+            ui.click("ui_add_custom_field")
+            if ui.optional("ui_field_name", role="textbox", timeout=5):
+                _dismiss_keyboard(ui)
+                shot("12-add-custom-field-dialog")
+                ui.click("action_cancel")
+                ui.wait_absent("ui_field_name", literal=False)
+            else:
+                audit.skip("credential-detail-edit", "12-add-custom-field-dialog")
+        else:
+            audit.skip("credential-detail-edit", "12-add-custom-field-dialog")
+        # Add synthetic RFC 6238 TOTP secret, also triggering Discard Changes dialog before saving.
+        for _ in range(3):
+            if resolve(ui.nodes(), "ui_totp_setup_key_or_uri", ui.language, "textbox", unique=False):
+                break
+            _scroll_down_page(ui, 1)
+        ui.fill("ui_totp_setup_key_or_uri", "JBSWY3DPEHPK3PXP")
+        _dismiss_keyboard(ui)
         ui.click("action_back")
+        if ui.optional("ui_discard_changes", timeout=5, unique=False):
+            shot("13-discard-changes-dialog")
+            ui.click("action_cancel")
+            ui.wait_absent("ui_discard_changes", literal=False)
+        else:
+            audit.skip("credential-detail-edit", "13-discard-changes-dialog")
+        ui.click("action_save")
         if os.environ["PV_ROW"] in ("android", "ios"):
-            if not ui.optional("ui_search_credentials", role="button", timeout=4):
-                if resolve(ui.nodes(), "ui_edit_credential", ui.language, "button", unique=False):
-                    ui.click("action_back")
-        ui.wait("ui_search_credentials", "button")
+            time.sleep(1.2)
+            nodes = ui.nodes()
+            pending_save = resolve(nodes, "action_save", ui.language, "button", unique=False)
+            if pending_save and pending_save.get("enabled") is True and not resolve(nodes, "ui_totp_code", ui.language, unique=False):
+                try:
+                    ui.click("action_save")
+                except TimeoutError:
+                    pass
+        ui.wait("ui_edit_credential", "button")
+        ui.wait("ui_totp_code", unique=False)
+        if ui.optional("ui_show_value", role="button", timeout=3, unique=False):
+            ui.click("ui_show_value", unique=False)
+            time.sleep(0.3)
+        shot("14-credential-detail-totp")
+        # Capture Move-to-trash / Delete credential confirmation dialog.
+        if ui.optional("ui_delete_credential", role="button", timeout=4, unique=False):
+            ui.click("ui_delete_credential", unique=False)
+            if ui.optional("action_cancel", role="button", timeout=5):
+                shot("15-delete-credential-dialog")
+                ui.click("action_cancel")
+                ui.wait_absent("action_cancel", literal=False)
+            else:
+                audit.skip("credential-detail-edit", "15-delete-credential-dialog")
+        else:
+            audit.skip("credential-detail-edit", "15-delete-credential-dialog")
+        _to_home_from_detail(ui)
         evidence.finish()
 
         evidence.begin("search-favorites-folders")
@@ -700,24 +801,38 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.wait("action_unfavorite", "button")
         ui.click("nav_favorites")
         ui.wait(title, literal=True, unique=False)
-        shot("08-favorites-filtered")
+        shot("16-favorites-filtered")
         ui.click("ui_all", role=None)
         ui.wait(title, literal=True, unique=False)
         ui.click("ui_search_credentials")
         ui.fill("ui_search_credentials", title)
         ui.wait(title, role="button", literal=True, unique=False)
         _dismiss_keyboard(ui)
-        shot("09-search-results")
+        shot("17-search-results")
+        ui.fill("ui_search_credentials", "zzzz-no-match-9999")
+        time.sleep(0.4)
+        _dismiss_keyboard(ui)
+        shot("18-search-no-results")
         ui.click("ui_close_search")
         return_to_vault_home(ui)
         ui.wait("ui_search_credentials", "button")
         ui.click("ui_new_folder")
+        ui.wait("ui_folder_name", "textbox")
+        _dismiss_keyboard(ui)
+        shot("19-new-folder-dialog")
         folder = "Folder " + os.urandom(2).hex()
         ui.fill("ui_folder_name", folder)
         ui.click("action_create")
         ui.click(folder, role=None, literal=True)
         ui.wait("ui_delete_folder")
-        shot("10-folders-view")
+        shot("20-folders-view")
+        ui.click("ui_delete_folder")
+        if ui.optional("action_cancel", role="button", timeout=5):
+            shot("21-delete-folder-dialog")
+            ui.click("action_cancel")
+            ui.wait_absent("action_cancel", literal=False)
+        else:
+            audit.skip("search-favorites-folders", "21-delete-folder-dialog")
         if os.environ["PV_ROW"] in ("android", "ios"):
             if ui.optional("ui_all_folders", role=None):
                 ui.click("ui_all_folders", role=None)
@@ -726,6 +841,12 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         else:
             ui.click("ui_all_items", role=None)
         ui.wait(title, literal=True, unique=False)
+        # Capture 2FA / TOTP codes hub populated with live verification code.
+        ui.click("ui_two_factor_codes")
+        ui.wait(title, literal=True, unique=False)
+        shot("22-two-factor-codes")
+        return_to_vault_home(ui)
+        ui.wait("ui_search_credentials", "button")
         evidence.finish()
 
         evidence.begin("generator-and-health-tabs")
@@ -739,22 +860,39 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.click("ui_password", role="tab")
         ui.click("ui_new")
         ui.wait("ui_uppercase_a_z")
-        shot("11-generator")
+        shot("23-generator-password")
+        ui.click("ui_passphrase", role="tab")
+        ui.wait("ui_word_separator", unique=False)
+        shot("24-generator-passphrase")
+        ui.click("ui_username", role="tab")
+        ui.wait("exp_generate", role="button")
+        shot("25-generator-username")
+        ui.click("ui_password", role="tab")
         _open_health(ui)
         ui.click("health_tab_overview", role="tab")
         ui.wait("ui_password_health", unique=False)
-        shot("12-health-overview")
+        shot("26-health-overview")
         ui.click("health_tab_weak", role="tab")
         for fixture in health_titles:
             ui.wait(fixture, literal=True, unique=False)
-        shot("13-health-weak")
+        shot("27-health-weak")
         ui.click("health_tab_duplicates", role="tab")
         for fixture in health_titles:
             ui.wait(fixture, literal=True, unique=False)
-        shot("14-health-duplicates")
+        shot("28-health-duplicates")
+        if ui.optional("ui_review", role="button", timeout=4, unique=False):
+            ui.click("ui_review", unique=False)
+            if ui.optional("action_close", role="button", timeout=5):
+                shot("29-health-duplicate-dialog")
+                ui.click("action_close")
+                ui.wait_absent("action_close", literal=False)
+            else:
+                audit.skip("generator-and-health-tabs", "29-health-duplicate-dialog")
+        else:
+            audit.skip("generator-and-health-tabs", "29-health-duplicate-dialog")
         _select_health_tab(ui, "health_tab_old")
         ui.optional("ui_no_old_passwords_found", timeout=5, unique=False)
-        shot("15-health-old")
+        shot("30-health-old")
         ui.click("action_back")
         return_to_vault_home(ui)
         ui.wait("ui_search_credentials", "button")
@@ -764,21 +902,55 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         ui.click("action_settings")
         _wait_settings_root(ui)
         _scroll_top(ui)
-        shot("16-settings-main")
+        shot("31-settings-main")
+        if _scroll_for_settings_button(ui, "ui_vault_info", max_scrolls=4):
+            if os.environ["PV_ROW"] in ("android", "ios"):
+                tap_above_dock(ui, "ui_vault_info")
+            else:
+                ui.click("ui_vault_info")
+            if ui.optional("ui_ok", role="button", timeout=5):
+                shot("32-settings-vault-info-dialog")
+                ui.click("ui_ok")
+                ui.wait_absent("ui_ok", literal=False)
+            else:
+                audit.skip("settings-themes-rtl", "32-settings-vault-info-dialog")
+        else:
+            audit.skip("settings-themes-rtl", "32-settings-vault-info-dialog")
+        _scroll_top(ui)
         _open_appearance(ui)
         ui.click("ui_light", role="radio")
         time.sleep(0.4)
-        shot("17-settings-appearance-light")
+        shot("33-settings-appearance-light")
         ui.click("ui_dark", role="radio")
         time.sleep(0.4)
-        shot("18-settings-appearance-dark")
+        shot("34-settings-appearance-dark")
+        # Capture Vault home in Dark theme.
+        ui.click("ui_go_back")
+        _wait_settings_root(ui)
+        return_to_vault_home(ui)
+        ui.wait("ui_search_credentials", "button")
+        shot("35-vault-home-dark")
+        ui.click("action_settings")
+        _wait_settings_root(ui)
+        _open_appearance(ui)
         before = ui.wait("ui_go_back", "button")["bounds"]["x"]
         _switch_to_arabic(ui)
         after = ui.wait("ui_go_back", "button")["bounds"]["x"]
         if after <= before:
             raise AssertionError("Back control did not mirror")
-        shot("19-settings-arabic-rtl", ltr_back_x=before)
+        shot("36-settings-arabic-rtl", ltr_back_x=before)
+        # Capture Vault home in Arabic RTL.
+        ui.click("ui_go_back")
+        _wait_settings_root(ui)
+        return_to_vault_home(ui)
+        ui.wait("ui_search_credentials", "button")
+        shot("37-vault-home-arabic-rtl")
+        ui.click("action_settings")
+        _wait_settings_root(ui)
+        _open_appearance(ui)
         _switch_to_english(ui)
+        ui.click("ui_light", role="radio")
+        time.sleep(0.3)
         ui.click("ui_go_back")
         _wait_settings_root(ui)
         evidence.finish()
@@ -790,7 +962,10 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 break
             ui.diag.append("retry=ui_backup reason=no_navigation")
         ui.wait("ui_backup_and_restore", unique=False)
-        shot("20-backup-restore")
+        shot("38-backup-create-tab")
+        ui.click("ui_restore_backup", role="tab")
+        ui.wait("ui_choose_encrypted_backup", "button")
+        shot("39-backup-restore-tab")
         ui.click("action_back")
         _wait_settings_root(ui)
         for _ in range(3):
@@ -800,7 +975,22 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             ui.diag.append("retry=ui_data_management reason=no_navigation")
         ui.wait("ui_export_vault", unique=False)
         _scroll_top(ui)
-        shot("21-data-management")
+        shot("40-data-management")
+        # Capture dedicated Export & Import routes reachable from Data Management.
+        ui.click("ui_export_vault")
+        if ui.optional("action_back", role="button", timeout=6):
+            shot("41-export-vault")
+            ui.click("action_back")
+            ui.wait("ui_export_vault", unique=False)
+        else:
+            audit.skip("backup-and-migration", "41-export-vault")
+        ui.click("ui_import_vault")
+        if ui.optional("action_back", role="button", timeout=6):
+            shot("42-import-vault")
+            ui.click("action_back")
+            ui.wait("ui_export_vault", unique=False)
+        else:
+            audit.skip("backup-and-migration", "42-import-vault")
         ui.click("exp_migration")
         if os.environ["PV_ROW"] in ("android", "ios"):
             time.sleep(0.5)
@@ -808,7 +998,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 ui.click("exp_migration")
         ui.wait_absent("ui_export_vault", literal=False)
         ui.wait("exp_migration", unique=False)
-        shot("22-migration-wizard")
+        shot("43-migration-wizard")
         ui.click("ui_go_back")
         ui.wait("ui_export_vault", unique=False)
         ui.click("ui_go_back")
@@ -833,7 +1023,15 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 break
             ui.diag.append("retry=ui_security_settings reason=no_navigation")
         ui.wait("ui_change_master_password", unique=False)
-        shot("23-security-settings")
+        shot("44-security-settings")
+        ui.click("ui_change_master_password")
+        if ui.optional("action_cancel", role="button", timeout=5):
+            _dismiss_keyboard(ui)
+            shot("45-change-password-dialog")
+            ui.click("action_cancel")
+            ui.wait_absent("action_cancel", literal=False)
+        else:
+            audit.skip("security-trash-recovery", "45-change-password-dialog")
         if ui.optional("exp_security", role="button", timeout=5):
             ui.click("exp_security")
             if os.environ["PV_ROW"] in ("android", "ios"):
@@ -841,18 +1039,37 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 if resolve(ui.nodes(), "ui_change_master_password", ui.language, unique=False):
                     ui.click("exp_security")
             ui.wait("exp_breach", unique=False)
-            shot("24-advanced-security")
+            shot("46-advanced-security")
             if ui.optional("item_trash", role="button", timeout=4):
                 open_trash(ui)
                 ui.wait("item_purge_expired", "button", unique=False)
-                shot("25-trash")
+                shot("47-trash")
             else:
-                audit.skip("security-trash-recovery", "25-trash")
+                audit.skip("security-trash-recovery", "47-trash")
+            _capture_expansion_panel(
+                ui, evidence, screenshots, audit,
+                "security-trash-recovery", "settings_recovery_kit", "48-recovery-kit",
+            )
+            _capture_expansion_panel(
+                ui, evidence, screenshots, audit,
+                "security-trash-recovery", "settings_emergency_access", "49-emergency-access",
+            )
+            _capture_expansion_panel(
+                ui, evidence, screenshots, audit,
+                "security-trash-recovery", "settings_open_audit_log", "50-audit-log",
+            )
+            _capture_expansion_panel(
+                ui, evidence, screenshots, audit,
+                "security-trash-recovery", "item_schedule", "51-scheduled-backups",
+            )
             ui.click("ui_go_back")
             ui.wait("ui_change_master_password", unique=False)
         else:
-            audit.skip("security-trash-recovery", "24-advanced-security")
-            audit.skip("security-trash-recovery", "25-trash")
+            for skipped in (
+                "46-advanced-security", "47-trash", "48-recovery-kit",
+                "49-emergency-access", "50-audit-log", "51-scheduled-backups",
+            ):
+                audit.skip("security-trash-recovery", skipped)
         ui.click("ui_go_back")
         _wait_settings_root(ui)
         evidence.finish()
@@ -865,24 +1082,34 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
             else:
                 ui.click("exp_sync")
             ui.wait("exp_devices", unique=False)
-            shot("26-sync-devices")
+            shot("52-sync-devices")
             captured += 1
+            _capture_expansion_panel(
+                ui, evidence, screenshots, audit,
+                "sync-and-devtools", "settings_encrypted_sharing", "53-encrypted-sharing",
+            )
             ui.click("ui_go_back")
             _wait_settings_root(ui)
         else:
-            audit.skip("sync-and-devtools", "26-sync-devices")
+            audit.skip("sync-and-devtools", "52-sync-devices")
+            audit.skip("sync-and-devtools", "53-encrypted-sharing")
         if _scroll_for_settings_button(ui, "exp_dev"):
             if os.environ["PV_ROW"] in ("android", "ios"):
                 tap_above_dock(ui, "exp_dev")
             else:
                 ui.click("exp_dev")
             _wait_text(ui, labels(ui.language)["exp_ssh"])
-            shot("27-developer-tools")
+            shot("54-developer-tools")
             captured += 1
+            _capture_expansion_panel(
+                ui, evidence, screenshots, audit,
+                "sync-and-devtools", "settings_dev_vault_profiles", "55-dev-vault-profiles",
+            )
             ui.click("ui_go_back")
             _wait_settings_root(ui)
         else:
-            audit.skip("sync-and-devtools", "27-developer-tools")
+            audit.skip("sync-and-devtools", "54-developer-tools")
+            audit.skip("sync-and-devtools", "55-dev-vault-profiles")
         evidence.finish("pass" if captured else "unsupported")
 
         evidence.begin("lock-and-multivault")
@@ -894,7 +1121,25 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 break
             ui.diag.append("retry=ui_lock_vault reason=still_unlocked")
         ui.wait("ui_master_password", "textbox")
-        shot("28-lock-screen")
+        _dismiss_keyboard(ui)
+        shot("56-lock-screen")
+        # Trigger wrong-password error banner on Unlock screen.
+        ui.fill("ui_master_password", master + "wrong")
+        ui.click("ui_unlock_vault")
+        time.sleep(1.0)
+        _dismiss_keyboard(ui)
+        shot("57-unlock-error")
+        # Capture Forgot password / recovery info dialog on Unlock screen.
+        if ui.optional("ui_forgot_password", role="button", timeout=4):
+            ui.click("ui_forgot_password")
+            if ui.optional("ui_ok", role="button", timeout=5):
+                shot("58-unlock-forgot-dialog")
+                ui.click("ui_ok")
+                ui.wait_absent("ui_ok", literal=False)
+            else:
+                audit.skip("lock-and-multivault", "58-unlock-forgot-dialog")
+        else:
+            audit.skip("lock-and-multivault", "58-unlock-forgot-dialog")
         ui.fill("ui_master_password", master)
         ui.click("ui_unlock_vault")
         ui.wait("ui_add_credential", "button")
