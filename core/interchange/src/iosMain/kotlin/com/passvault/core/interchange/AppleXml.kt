@@ -27,6 +27,7 @@ private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
         }
     }
 
+    @kotlinx.cinterop.ObjCSignatureOverride
     override fun parser(parser: NSXMLParser, didEndElement: String, namespaceURI: String?, qualifiedName: String?) {
         stack.removeLast()
     }
@@ -58,6 +59,7 @@ private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
         parser.abortParsing()
     }
 
+    @kotlinx.cinterop.ObjCSignatureOverride
     override fun parser(
         parser: NSXMLParser,
         foundExternalEntityDeclarationWithName: String,

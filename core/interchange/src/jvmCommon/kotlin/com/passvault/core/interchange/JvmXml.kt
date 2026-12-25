@@ -21,8 +21,8 @@ internal actual fun xmlTree(text: String): XmlNode {
         setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
     }
     val saxParser = factory.newSAXParser()
-    runCatching { saxParser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-    runCatching { saxParser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+    runCatching { saxParser.setProperty("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+    runCatching { saxParser.setProperty("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
     val parser = saxParser.xmlReader
     parser.contentHandler = object : DefaultHandler() {
         override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
