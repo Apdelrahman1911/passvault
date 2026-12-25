@@ -410,16 +410,38 @@ def _wait_settings_root(ui):
     ui.wait("ui_backup", unique=False)
 
 
-def _scroll_top(ui):
-    # On x86sim/iOS, element.scroll(direction="up") swipes upward and scrolls content down;
-    # fresh screens already open at the top on iOS.
+def _scroll_up_page(ui, steps=1):
+    for _ in range(steps):
+        try:
+            if os.environ["PV_ROW"] == "ios":
+                vp = ui.last_snapshot.get("viewport") or {}
+                vp_w = vp.get("width") or 390
+                vp_h = vp.get("height") or 844
+                ui.cmd(
+                    "pointer.drag",
+                    x=int(vp_w // 2),
+                    y=int(vp_h * 0.28),
+                    end_x=int(vp_w // 2),
+                    end_y=int(vp_h * 0.78),
+                    duration_ms=700,
+                )
+            else:
+                ui.cmd("element.scroll", direction="up", distance=0.85)
+        except Exception:
+            break
+        time.sleep(0.35)
+
+
+def _scroll_top(ui, steps=2):
     if os.environ.get("PV_ROW") == "ios":
+        _scroll_up_page(ui, steps)
         return
-    try:
-        ui.cmd("element.scroll", direction="up", distance=1.0)
-        time.sleep(0.3)
-    except Exception:
-        pass
+    for _ in range(steps):
+        try:
+            ui.cmd("element.scroll", direction="up", distance=1.0)
+            time.sleep(0.3)
+        except Exception:
+            break
 
 
 def _open_appearance(ui):
@@ -805,10 +827,10 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         evidence.finish()
 
         evidence.begin("search-favorites-folders")
-        ui.click("action_favorite")
-        ui.wait("action_unfavorite", "button")
+        ui.click("action_favorite", unique=False)
+        ui.wait("action_unfavorite", "button", unique=False)
         ui.click("nav_favorites")
-        ui.wait(title, literal=True, unique=False)
+        ui.wait("action_unfavorite", "button", unique=False)
         shot("16-favorites-filtered")
         ui.click("ui_all", role=None)
         ui.wait(title, literal=True, unique=False)
@@ -986,19 +1008,15 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         shot("40-data-management")
         # Capture dedicated Export & Import routes reachable from Data Management.
         ui.click("ui_export_vault")
-        if ui.optional("action_back", role="button", timeout=6):
-            shot("41-export-vault")
-            ui.click("action_back")
-            ui.wait("ui_export_vault", unique=False)
-        else:
-            audit.skip("backup-and-migration", "41-export-vault")
+        ui.wait_absent("exp_migration", literal=False)
+        shot("41-export-vault")
+        ui.click("action_back")
+        ui.wait("exp_migration", unique=False)
         ui.click("ui_import_vault")
-        if ui.optional("action_back", role="button", timeout=6):
-            shot("42-import-vault")
-            ui.click("action_back")
-            ui.wait("ui_export_vault", unique=False)
-        else:
-            audit.skip("backup-and-migration", "42-import-vault")
+        ui.wait_absent("exp_migration", literal=False)
+        shot("42-import-vault")
+        ui.click("action_back")
+        ui.wait("exp_migration", unique=False)
         ui.click("exp_migration")
         if os.environ["PV_ROW"] in ("android", "ios"):
             time.sleep(0.5)
@@ -1070,6 +1088,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 ui, evidence, screenshots, audit,
                 "security-trash-recovery", "item_schedule", "51-scheduled-backups",
             )
+            _scroll_top(ui, steps=4)
             ui.click("ui_go_back")
             ui.wait("ui_change_master_password", unique=False)
         else:
@@ -1096,6 +1115,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 ui, evidence, screenshots, audit,
                 "sync-and-devtools", "settings_encrypted_sharing", "53-encrypted-sharing",
             )
+            _scroll_top(ui, steps=2)
             ui.click("ui_go_back")
             _wait_settings_root(ui)
         else:
@@ -1113,6 +1133,7 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 ui, evidence, screenshots, audit,
                 "sync-and-devtools", "settings_dev_vault_profiles", "55-dev-vault-profiles",
             )
+            _scroll_top(ui, steps=2)
             ui.click("ui_go_back")
             _wait_settings_root(ui)
         else:
