@@ -5,11 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +28,7 @@ import com.passvault.core.designsystem.components.EditorialChoice
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialRowDivider
 import com.passvault.core.designsystem.components.EditorialSectionLabel
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -136,29 +134,28 @@ fun DeveloperToolsScreen(
 @Composable
 private fun EndpointDialog(consent: EndpointConsent, actions: DeveloperActions?, state: DeveloperState) {
     consent.pending?.let { endpoint ->
-        AlertDialog(
+        PassVaultAdaptiveSheetDialog(
             onDismissRequest = { consent.request(null) },
-            title = { Text(stringResource(endpoint.title)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(Res.string.exp_disclosure))
-                    GrantList(state.grants[endpoint].orEmpty())
-                    ToolStatus(Res.string.exp_audit, state.auditActive)
-                    SettingsToggleRow(
-                        label = stringResource(Res.string.exp_ack),
-                        checked = consent.acknowledged,
-                        role = Role.Checkbox,
-                        enabled = actions != null,
-                        modifier = Modifier.testTag("dev.ack"),
-                        onCheckedChange = consent::acknowledge,
-                    )
+            title = stringResource(endpoint.title),
+            confirmAction = {
+                Action(Res.string.exp_confirm, consent.acknowledged && state.auditActive) {
+                    consent.confirm(actions)
                 }
             },
-            confirmButton = {
-                Action(Res.string.exp_confirm, consent.acknowledged && state.auditActive) { consent.confirm(actions) }
-            },
-            dismissButton = { Action(Res.string.exp_cancel) { consent.request(null) } },
-        )
+            dismissAction = { Action(Res.string.exp_cancel) { consent.request(null) } },
+        ) {
+            Text(stringResource(Res.string.exp_disclosure))
+            GrantList(state.grants[endpoint].orEmpty())
+            ToolStatus(Res.string.exp_audit, state.auditActive)
+            SettingsToggleRow(
+                label = stringResource(Res.string.exp_ack),
+                checked = consent.acknowledged,
+                role = Role.Checkbox,
+                enabled = actions != null,
+                modifier = Modifier.testTag("dev.ack"),
+                onCheckedChange = consent::acknowledge,
+            )
+        }
     }
 }
 

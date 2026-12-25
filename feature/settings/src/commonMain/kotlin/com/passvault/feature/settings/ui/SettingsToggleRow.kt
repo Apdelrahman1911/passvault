@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.passVaultSwitchColors
 import io.github.nativra.ui.toggle.AdaptiveSwitch
 
 @Composable
@@ -46,7 +47,12 @@ internal fun SettingsToggleRow(
         if (role == Role.Checkbox) {
             Checkbox(checked, onCheckedChange = null, enabled = enabled)
         } else {
-            AdaptiveSwitch(checked, onCheckedChange = null, enabled = enabled)
+            AdaptiveSwitch(
+                checked = checked,
+                onCheckedChange = null,
+                enabled = enabled,
+                colors = passVaultSwitchColors(),
+            )
         }
     }
 }

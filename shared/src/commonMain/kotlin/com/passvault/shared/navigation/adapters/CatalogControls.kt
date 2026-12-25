@@ -1,8 +1,6 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +16,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import io.github.nativra.ui.ExperimentalNativraUiApi
 import io.github.nativra.ui.button.AdaptiveIconButton
 import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
@@ -407,12 +405,12 @@ private fun CatalogCommandDialog(
         state.password = ""
         dismiss()
     }
-    AlertDialog(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp).projectDialogTestTags(),
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = { if (!state.busy) closeDialog() },
-        title = { Text(stringResource(action.title)) },
-        text = { CatalogCommandDialogBody(state, target, entries) },
-        confirmButton = {
+        title = stringResource(action.title),
+        dismissible = !state.busy,
+        confirmInFooter = true,
+        confirmAction = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.busy) {
                     AdaptiveCircularProgressIndicator(
@@ -436,10 +434,12 @@ private fun CatalogCommandDialog(
                 ) { Text(stringResource(action.title)) }
             }
         },
-        dismissButton = {
+        dismissAction = {
             TextButton(closeDialog, enabled = !state.busy) { Text(stringResource(Res.string.action_cancel)) }
         },
-    )
+    ) {
+        CatalogCommandDialogBody(state, target, entries)
+    }
 }
 
 @Composable
@@ -449,10 +449,7 @@ private fun CatalogCommandDialogBody(
     entries: List<VaultCatalogEntry>,
 ) {
     val submitError = state.submitError
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.action != CatalogCommand.Create) {
             entries.singleOrNull { it.id == target }?.let { Text(it.name) }
         }

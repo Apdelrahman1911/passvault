@@ -6,16 +6,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import io.github.nativra.ui.dialog.AdaptiveAlertDialog
+import io.github.nativra.ui.dialog.uikit.AlertDialogIosActionStyle
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -259,35 +257,36 @@ internal fun RestoreConfirmationDialog(
     if (!state.showRestoreConfirmation) return
     val preview = state.importPreview ?: return
     val warning = restoreFreshnessWarning(preview.freshness.status)
-    AlertDialog(
+    val baseMessage = stringResource(Res.string.ui_restore_backup_confirmation_message)
+    val fullMessage = if (warning != null) "$baseMessage\n\n${stringResource(warning)}" else baseMessage
+    val confirmLabel = stringResource(
+        if (warning == null) Res.string.ui_restore_and_lock else Res.string.backup_confirm_rollback,
+    )
+    val cancelLabel = stringResource(Res.string.action_cancel)
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(BackupViewModel.BackupEvent.OnRestoreConfirmClick) },
+        onDismiss = { onEvent(BackupViewModel.BackupEvent.OnRestoreCancelClick) },
+        confirmText = confirmLabel,
+        dismissText = cancelLabel,
+        title = stringResource(Res.string.ui_replace_the_current_vault),
+        text = fullMessage,
+        iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
+        iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
         modifier = Modifier.projectDialogTestTags().testTag("dialog.restore"),
-        onDismissRequest = { onEvent(BackupViewModel.BackupEvent.OnRestoreCancelClick) },
-        icon = { Icon(Icons.Default.Lock, contentDescription = null) },
-        title = { Text(stringResource(Res.string.ui_replace_the_current_vault)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(Res.string.ui_restore_backup_confirmation_message))
-                warning?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
+        materialConfirmButton = {
             Button(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = { onEvent(BackupViewModel.BackupEvent.OnRestoreConfirmClick) },
             ) {
-                val label = if (warning == null) Res.string.ui_restore_and_lock else Res.string.backup_confirm_rollback
-                Text(stringResource(label))
+                Text(confirmLabel)
             }
         },
-        dismissButton = {
+        materialDismissButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(BackupViewModel.BackupEvent.OnRestoreCancelClick) },
             ) {
-                Text(stringResource(Res.string.action_cancel))
+                Text(cancelLabel)
             }
         },
     )

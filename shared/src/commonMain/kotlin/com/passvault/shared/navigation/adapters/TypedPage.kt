@@ -96,6 +96,23 @@ internal val VaultItemType.section
         else -> label
     }
 
+internal val VaultItemType.iosSymbol: String
+    get() = when (this) {
+        VaultItemType.LOGIN -> "lock"
+        VaultItemType.CREDIT_CARD, VaultItemType.DEBIT_CARD -> "creditcard"
+        VaultItemType.SECURE_NOTE -> "doc.text"
+        VaultItemType.IDENTITY, VaultItemType.PASSPORT, VaultItemType.DRIVERS_LICENSE -> "person.text.rectangle"
+        VaultItemType.SSH_KEY, VaultItemType.API_KEY, VaultItemType.LICENSE_KEY -> "key"
+        VaultItemType.WIFI_CREDENTIAL -> "wifi"
+        VaultItemType.DATABASE_CREDENTIAL -> "cylinder"
+        VaultItemType.SERVER_CREDENTIAL -> "server.rack"
+        VaultItemType.RECOVERY_CODES -> "key.horizontal"
+        VaultItemType.BANK_ACCOUNT -> "building.columns"
+        VaultItemType.ENCRYPTED_FILE -> "paperclip"
+        VaultItemType.CERTIFICATE -> "checkmark.seal"
+        VaultItemType.CUSTOM_TEMPLATE -> "square.grid.2x2"
+    }
+
 @OptIn(ExperimentalNativraUiApi::class)
 @Composable
 internal fun ItemTypeSelector(type: VaultItemType, enabled: Boolean, select: (VaultItemType) -> Unit) {
@@ -103,7 +120,7 @@ internal fun ItemTypeSelector(type: VaultItemType, enabled: Boolean, select: (Va
     val iosItems = VaultItemType.entries.map { option ->
         AdaptiveDropDownItem(
             title = stringResource(option.label),
-            iosIcon = if (type == option) UIKitImage.SystemName("checkmark") else UIKitImage.Vector(option.tile),
+            iosIcon = UIKitImage.SystemName(if (type == option) "checkmark" else option.iosSymbol),
             onClick = {
                 menu = false
                 select(option)

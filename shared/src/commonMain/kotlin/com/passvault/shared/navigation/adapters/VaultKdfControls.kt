@@ -5,8 +5,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -14,8 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -119,39 +117,35 @@ private fun ConfirmKdfProfile(
 ) {
     var password by remember(profile) { mutableStateOf("") }
     var allowDowngrade by remember(profile) { mutableStateOf(false) }
-    AlertDialog(
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(presets.getValue(profile))) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                SecureTextField(
-                    password,
-                    { password = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = stringResource(Res.string.ui_master_password),
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(allowDowngrade, role = Role.Checkbox, onValueChange = { allowDowngrade = it }),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Checkbox(allowDowngrade, onCheckedChange = null)
-                    Text(stringResource(Res.string.kdf_allow_downgrade))
-                }
-            }
-        },
-        confirmButton = {
+        title = stringResource(presets.getValue(profile)),
+        confirmAction = {
             TextButton(enabled = password.isNotEmpty(), onClick = {
                 confirm(password, allowDowngrade)
                 password = ""
             }) { Text(stringResource(Res.string.exp_confirm)) }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(Res.string.exp_cancel)) } },
-    )
+        dismissAction = { TextButton(onClick = dismiss) { Text(stringResource(Res.string.exp_cancel)) } },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SecureTextField(
+                password,
+                { password = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(Res.string.ui_master_password),
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(allowDowngrade, role = Role.Checkbox, onValueChange = { allowDowngrade = it }),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Checkbox(allowDowngrade, onCheckedChange = null)
+                Text(stringResource(Res.string.kdf_allow_downgrade))
+            }
+        }
+    }
 }

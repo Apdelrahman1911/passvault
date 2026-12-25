@@ -3,6 +3,7 @@
 package com.passvault.feature.credential.ui
 
 import com.passvault.core.designsystem.components.dockAwareBottomPadding
+import com.passvault.core.designsystem.components.passVaultSwitchColors
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.FilterChip
@@ -413,7 +414,11 @@ private fun FavoriteToggle(
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(stringResource(Res.string.action_favorite), modifier = Modifier.weight(1f))
-        AdaptiveSwitch(checked = isFavorite, onCheckedChange = null)
+        AdaptiveSwitch(
+            checked = isFavorite,
+            onCheckedChange = null,
+            colors = passVaultSwitchColors(),
+        )
     }
 }
 

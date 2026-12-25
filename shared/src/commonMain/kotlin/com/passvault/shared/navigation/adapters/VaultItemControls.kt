@@ -17,28 +17,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.toggleable
 import com.passvault.core.designsystem.components.EditorialRowDivider
 import com.passvault.core.designsystem.components.EditorialBadge
 import com.passvault.core.designsystem.components.EditorialIconTile
 import com.passvault.core.designsystem.components.EditorialPanel
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
+import com.passvault.core.designsystem.components.PassVaultCompactDatePicker
+import com.passvault.core.designsystem.components.passVaultSwitchColors
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import io.github.nativra.ui.button.AdaptiveIconButton
-import io.github.nativra.ui.datepicker.AdaptiveCompactDatePicker
-import io.github.nativra.ui.datepicker.rememberAdaptiveDatePickerState
 import io.github.nativra.ui.dialog.AdaptiveAlertDialog
 import io.github.nativra.ui.dialog.uikit.AlertDialogIosActionStyle
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
+import io.github.nativra.ui.toggle.AdaptiveSwitch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -72,6 +74,7 @@ import com.passvault.shared.di.VaultItemAccess
 import com.passvault.shared.di.summaries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 import kotlin.time.Instant
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -146,40 +149,87 @@ internal fun ItemAction(
 internal fun dateValue(date: String) = if (date.length == 10)
     runCatching { Instant.parse(date + "T00:00:00Z").toEpochMilliseconds() }.getOrNull() else null
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val MILLIS_PER_DAY = 86_400_000L
+private const val DEFAULT_EXPIRY_OFFSET_DAYS = 90L
+
+private fun defaultExpiryUtcMillis(): Long {
+    val todayDay = Clock.System.now().toEpochMilliseconds() / MILLIS_PER_DAY
+    return (todayDay + DEFAULT_EXPIRY_OFFSET_DAYS) * MILLIS_PER_DAY
+}
+
 @Composable
 internal fun ExpiryField(date: String, change: (String) -> Unit) {
-    val pickerState = rememberAdaptiveDatePickerState(initialSelectedDateMillis = dateValue(date))
-    LaunchedEffect(pickerState.selectedDateMillis) {
-        val selected = pickerState.selectedDateMillis ?: return@LaunchedEffect
-        val formatted = Instant.fromEpochMilliseconds(selected).toString().take(10)
-        if (formatted != date) change(formatted)
-    }
-    LaunchedEffect(date) {
-        if (date.isEmpty()) {
-            if (pickerState.selectedDateMillis != null) {
-                pickerState.selectedDateMillis = null
-            }
-        } else {
-            val parsed = dateValue(date)
-            if (parsed != null && pickerState.selectedDateMillis != parsed) {
-                pickerState.selectedDateMillis = parsed
-            }
-        }
-    }
+    val hasExpiry = date.isNotEmpty()
+    val selectedMillis = dateValue(date) ?: defaultExpiryUtcMillis()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(date, change, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(stringResource(Res.string.item_expiry)) },
-            isError = date.isNotEmpty() && dateValue(date) == null,
-            supportingText = {
-                if (date.isNotEmpty() && dateValue(date) == null) Text(stringResource(Res.string.item_invalid_date))
+        ExpiryToggleRow(
+            checked = hasExpiry,
+            onToggle = { enabled ->
+                change(
+                    if (enabled) {
+                        Instant.fromEpochMilliseconds(defaultExpiryUtcMillis()).toString().take(10)
+                    } else {
+                        ""
+                    },
+                )
             },
         )
-        AdaptiveCompactDatePicker(
-            state = pickerState,
-            materialPlaceholder = stringResource(Res.string.item_expiry),
-            materialConfirmText = stringResource(Res.string.ui_ok),
-            materialDismissText = stringResource(Res.string.action_cancel),
+        if (hasExpiry) {
+            EditorialRowDivider()
+            ExpiryDatePickerRow(
+                selectedMillis = selectedMillis,
+                onDateSelected = { picked ->
+                    val formatted = Instant.fromEpochMilliseconds(picked).toString().take(10)
+                    if (formatted != date) change(formatted)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpiryToggleRow(checked: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .testTag("typed.expiry.toggle")
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onToggle),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(Res.string.item_expiry_toggle),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        AdaptiveSwitch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = passVaultSwitchColors(),
+        )
+    }
+}
+
+@Composable
+private fun ExpiryDatePickerRow(selectedMillis: Long, onDateSelected: (Long) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(Res.string.item_expiry_date),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        PassVaultCompactDatePicker(
+            selectedDateMillis = selectedMillis,
+            onDateSelected = onDateSelected,
+            placeholder = stringResource(Res.string.item_expiry_date),
+            confirmText = stringResource(Res.string.ui_ok),
+            dismissText = stringResource(Res.string.action_cancel),
         )
     }
 }
@@ -497,14 +547,10 @@ internal fun LegacyExpiryAction(access: VaultItemAccess, id: CredentialId, expir
     EditorialActionRow(Icons.Default.Event, stringResource(Res.string.item_expiry), { open = true })
     if (open) {
         var date by remember(expiresAt) { mutableStateOf(expiresAt.dateText()) }
-        AlertDialog(
+        PassVaultAdaptiveSheetDialog(
             onDismissRequest = { open = false },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ExpiryField(date) { date = it }
-                }
-            },
-            confirmButton = {
+            title = stringResource(Res.string.typed_expiry),
+            confirmAction = {
                 ItemAction(Res.string.action_save, date.isEmpty() || dateValue(date) != null) {
                     val expiry = if (date == expiresAt.dateText()) expiresAt else dateValue(date)
                     access.saveLegacyExpiry(id, expiry)
@@ -512,8 +558,12 @@ internal fun LegacyExpiryAction(access: VaultItemAccess, id: CredentialId, expir
                     saved()
                 }
             },
-            dismissButton = { TextButton({ open = false }) { Text(stringResource(Res.string.action_cancel)) } },
-        )
+            dismissAction = {
+                TextButton({ open = false }) { Text(stringResource(Res.string.action_cancel)) }
+            },
+        ) {
+            ExpiryField(date) { date = it }
+        }
     }
 }
 

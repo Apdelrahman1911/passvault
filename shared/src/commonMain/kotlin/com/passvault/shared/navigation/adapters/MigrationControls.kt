@@ -12,13 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -299,24 +297,10 @@ private fun MigrationPromptDialog(request: MigrationPrompt, actions: SharedMigra
             }
         }
     }
-    AlertDialog(
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = dismiss,
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                warnings?.let { Text(stringResource(Res.string.migration_loss_count, it)) }
-                if (request.needsMapping) OutlinedTextField(
-                    columns, { columns = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(Res.string.migration_csv_columns)) },
-                    isError = mapping == null,
-                )
-                MigrationPasswords(request, password, { password = it }, archive, { archive = it })
-            }
-        },
-        confirmButton = {
+        title = stringResource(Res.string.exp_import),
+        confirmAction = {
             TextButton(
                 enabled = mapping != null && (!request.needsPassword || password.isNotEmpty()) &&
                     (!needsArchive || archive.isNotEmpty() && archive != password),
@@ -328,8 +312,19 @@ private fun MigrationPromptDialog(request: MigrationPrompt, actions: SharedMigra
                 },
             ) { Text(stringResource(Res.string.exp_confirm)) }
         },
-        dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.exp_cancel)) } },
-    )
+        dismissAction = { TextButton(dismiss) { Text(stringResource(Res.string.exp_cancel)) } },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            warnings?.let { Text(stringResource(Res.string.migration_loss_count, it)) }
+            if (request.needsMapping) OutlinedTextField(
+                columns, { columns = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(Res.string.migration_csv_columns)) },
+                isError = mapping == null,
+            )
+            MigrationPasswords(request, password, { password = it }, archive, { archive = it })
+        }
+    }
 }
 
 @Composable

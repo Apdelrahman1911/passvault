@@ -5,11 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -26,9 +21,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import com.passvault.core.designsystem.components.SecureTextField
 import com.passvault.core.designsystem.generated.resources.*
-import com.passvault.core.designsystem.platform.projectDialogTestTags
 import com.passvault.core.designsystem.theme.VaultShapes
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.shared.navigation.adapters.ExpansionPanel
@@ -96,26 +91,25 @@ internal fun ExpansionDialog(
     dismissible: Boolean = !task.busy,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    AlertDialog(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp).projectDialogTestTags(),
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = { if (dismissible) dismiss() },
-        title = { Text(stringResource(title)) },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (task.busy) AdaptiveCircularProgressIndicator()
-                task.message?.let { Text(stringResource(it)) }
-                content()
-            }
-        },
-        confirmButton = {
+        title = stringResource(title),
+        dismissible = dismissible,
+        confirmAction = {
             TextButton(onClick = dismiss, enabled = dismissible) {
                 Text(stringResource(Res.string.action_close))
             }
         },
-    )
+    ) {
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (task.busy) AdaptiveCircularProgressIndicator()
+            task.message?.let { Text(stringResource(it)) }
+            content()
+        }
+    }
 }
 
 @Composable

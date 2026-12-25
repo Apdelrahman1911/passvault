@@ -35,6 +35,7 @@ else:
         "ui_create_backup": ("backup.export",), "ui_restore_backup": ("backup.import",),
         "action_export": ("backup.export",), "action_import": ("backup.import",),
         "workspace_type_login": ("secret.type",),
+        "item_expiry_toggle": ("typed.expiry.toggle",),
         "ui_auto_lock": ("settings.autoLock",), "ui_lock_vault": ("nav.lock",),
         "ui_light": ("settings.theme.light",), "ui_dark": ("settings.theme.dark",),
         "ui_system_default": ("settings.theme.system",),

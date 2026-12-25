@@ -1,10 +1,11 @@
 package com.passvault.shared.expansion
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.domain.model.SensitiveText
 import kotlinx.coroutines.CompletableDeferred
@@ -38,16 +39,24 @@ internal fun ExpansionAuthenticationPrompt(authentication: ExpansionAuthenticati
     val request by (authentication ?: return).pending.collectAsState()
     val response = request ?: return
     val password = rememberSecretInput()
-    AlertDialog(
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = { response.complete(null) },
-        title = { Text(stringResource(Res.string.exp_reauth)) },
-        text = { password.Field(Res.string.ui_master_password) },
-        confirmButton = {
-            PanelButton(Res.string.exp_confirm, password.text.isNotEmpty()) {
-                val submitted = password.take()
-                if (!response.complete(submitted)) submitted.clear()
+        title = stringResource(Res.string.exp_reauth),
+        confirmAction = {
+            TextButton(
+                enabled = password.text.isNotEmpty(),
+                onClick = {
+                    val submitted = password.take()
+                    if (!response.complete(submitted)) submitted.clear()
+                },
+            ) { Text(stringResource(Res.string.exp_confirm)) }
+        },
+        dismissAction = {
+            TextButton(onClick = { response.complete(null) }) {
+                Text(stringResource(Res.string.exp_cancel))
             }
         },
-        dismissButton = { PanelButton(Res.string.exp_cancel) { response.complete(null) } },
-    )
+    ) {
+        password.Field(Res.string.ui_master_password)
+    }
 }

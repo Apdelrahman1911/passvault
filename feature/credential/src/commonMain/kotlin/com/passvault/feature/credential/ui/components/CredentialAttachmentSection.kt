@@ -18,7 +18,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
-import androidx.compose.material3.AlertDialog
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -246,25 +246,13 @@ private fun AttachmentRenameDialog(
     onEvent: (CredentialViewModel.CredentialEvent) -> Unit,
 ) {
     if (state.attachmentRenameTarget == null) return
-    AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.renameAttachment"),
+    PassVaultAdaptiveSheetDialog(
+        modifier = Modifier.testTag("dialog.renameAttachment"),
         onDismissRequest = {
             onEvent(CredentialViewModel.CredentialEvent.OnAttachmentRenameCancel)
         },
-        title = { Text(stringResource(Res.string.ui_attachment_rename_title)) },
-        text = {
-            OutlinedTextField(
-                modifier = Modifier.testTag("attachment.name"),
-                value = state.attachmentRenameInput,
-                onValueChange = {
-                    onEvent(CredentialViewModel.CredentialEvent.OnAttachmentRenameChanged(it))
-                },
-                label = { Text(stringResource(Res.string.ui_filename)) },
-                singleLine = true,
-                enabled = !state.isBusy,
-            )
-        },
-        confirmButton = {
+        title = stringResource(Res.string.ui_attachment_rename_title),
+        confirmAction = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
                 onClick = {
@@ -275,7 +263,7 @@ private fun AttachmentRenameDialog(
                 Text(stringResource(Res.string.ui_rename_attachment))
             }
         },
-        dismissButton = {
+        dismissAction = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = {
@@ -286,7 +274,18 @@ private fun AttachmentRenameDialog(
                 Text(stringResource(Res.string.action_cancel))
             }
         },
-    )
+    ) {
+        OutlinedTextField(
+            modifier = Modifier.testTag("attachment.name").fillMaxWidth(),
+            value = state.attachmentRenameInput,
+            onValueChange = {
+                onEvent(CredentialViewModel.CredentialEvent.OnAttachmentRenameChanged(it))
+            },
+            label = { Text(stringResource(Res.string.ui_filename)) },
+            singleLine = true,
+            enabled = !state.isBusy,
+        )
+    }
 }
 
 @Composable

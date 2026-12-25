@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -39,6 +36,7 @@ import com.passvault.core.designsystem.components.EditorialChoice
 import com.passvault.core.designsystem.components.EditorialIconTile
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialSectionLabel
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.UiText
 import com.passvault.core.designsystem.text.resolve
@@ -305,32 +303,28 @@ private fun MigrationStatus(state: MigrationState) {
 
 @Composable
 private fun ExportRiskDialog(wizard: MigrationWizard, state: MigrationState) {
-    AlertDialog(
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = { wizard.confirm(false) },
-        title = { Text(stringResource(Res.string.exp_export)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+        title = stringResource(Res.string.exp_export),
+        confirmAction = { Action(Res.string.exp_confirm, state.acknowledged && wizard.available, wizard::export) },
+        dismissAction = { Action(Res.string.exp_cancel) { wizard.confirm(false) } },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(state.exportFormat.title)
+            Text(stringResource(Res.string.exp_risk))
+            wizard.exportFormatDetails?.let { Text(it.resolve()) }
+            Row(
+                Modifier.testTag("migration.ack").fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(
+                        value = state.acknowledged,
+                        role = Role.Checkbox,
+                        onValueChange = wizard::acknowledge,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(state.exportFormat.title)
-                Text(stringResource(Res.string.exp_risk))
-                wizard.exportFormatDetails?.let { Text(it.resolve()) }
-                Row(
-                    Modifier.testTag("migration.ack").fillMaxWidth().heightIn(min = 48.dp)
-                        .toggleable(
-                            value = state.acknowledged,
-                            role = Role.Checkbox,
-                            onValueChange = wizard::acknowledge,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(state.acknowledged, onCheckedChange = null, modifier = Modifier.padding(8.dp))
-                    Text(stringResource(Res.string.exp_ack))
-                }
+                Checkbox(state.acknowledged, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                Text(stringResource(Res.string.exp_ack))
             }
-        },
-        confirmButton = { Action(Res.string.exp_confirm, state.acknowledged && wizard.available, wizard::export) },
-        dismissButton = { Action(Res.string.exp_cancel) { wizard.confirm(false) } },
-    )
+        }
+    }
 }

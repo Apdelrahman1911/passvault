@@ -1,10 +1,11 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material3.AlertDialog
 import com.passvault.core.designsystem.components.EditorialRowDivider
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,6 +16,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.domain.model.AttachmentAvailability
 import com.passvault.core.domain.model.AttachmentMetadata
@@ -80,20 +82,21 @@ private fun TypedAttachmentActions(
     }
     if (rename) {
         var name by remember { mutableStateOf(row.fileName) }
-        AlertDialog(
+        PassVaultAdaptiveSheetDialog(
             onDismissRequest = { rename = false },
-            title = { Text(stringResource(Res.string.ui_attachment_rename_title)) },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-            confirmButton = {
+            title = stringResource(Res.string.ui_attachment_rename_title),
+            confirmAction = {
                 ItemAction(Res.string.action_save, name.isNotBlank()) {
                     files.rename(id, row.id, name)
                     rename = false
                     reload()
                 }
             },
-            dismissButton = {
+            dismissAction = {
                 TextButton({ rename = false }) { Text(stringResource(Res.string.action_cancel)) }
             },
-        )
+        ) {
+            OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        }
     }
 }

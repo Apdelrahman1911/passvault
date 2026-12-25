@@ -35,10 +35,10 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import io.github.nativra.ui.ExperimentalNativraUiApi
 import io.github.nativra.ui.button.AdaptiveButton
 import io.github.nativra.ui.dialog.AdaptiveAlertDialog
@@ -125,27 +125,12 @@ private fun NewFolderDialog(
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
     val folderError = state.folderError?.resolve()
-    AlertDialog(
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 16.dp)
-            .projectDialogTestTags()
-            .testTag("dialog.createFolder"),
+    PassVaultAdaptiveSheetDialog(
+        modifier = Modifier.testTag("dialog.createFolder"),
         onDismissRequest = { onEvent(VaultViewModel.VaultEvent.OnDismissNewFolder) },
-        title = { Text(stringResource(Res.string.ui_new_folder)) },
-        text = {
-            OutlinedTextField(
-                modifier = Modifier.testTag("vault.folder.name"),
-                value = state.newFolderName,
-                onValueChange = {
-                    onEvent(VaultViewModel.VaultEvent.OnNewFolderNameChanged(it))
-                },
-                label = { Text(stringResource(Res.string.ui_folder_name)) },
-                singleLine = true,
-                isError = folderError != null,
-                supportingText = folderError?.let { error -> { Text(error) } },
-            )
-        },
-        confirmButton = {
+        title = stringResource(Res.string.ui_new_folder),
+        dismissible = !state.isCreatingFolder,
+        confirmAction = {
             FolderDialogButton(
                 text = Res.string.action_create,
                 isWorking = state.isCreatingFolder,
@@ -153,7 +138,7 @@ private fun NewFolderDialog(
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnCreateFolderClick) },
             )
         },
-        dismissButton = {
+        dismissAction = {
             TextButton(
                 modifier = Modifier.testTag("dialog.cancel"),
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnDismissNewFolder) },
@@ -162,7 +147,19 @@ private fun NewFolderDialog(
                 Text(stringResource(Res.string.action_cancel))
             }
         },
-    )
+    ) {
+        OutlinedTextField(
+            modifier = Modifier.testTag("vault.folder.name").fillMaxWidth(),
+            value = state.newFolderName,
+            onValueChange = {
+                onEvent(VaultViewModel.VaultEvent.OnNewFolderNameChanged(it))
+            },
+            label = { Text(stringResource(Res.string.ui_folder_name)) },
+            singleLine = true,
+            isError = folderError != null,
+            supportingText = folderError?.let { error -> { Text(error) } },
+        )
+    }
 }
 
 @Composable

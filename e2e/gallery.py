@@ -743,6 +743,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
         if ui.optional("workspace_type_login", role="button", timeout=4):
             ui.click("workspace_type_login")
             if ui.optional("workspace_type_note", role=None, timeout=5, unique=False):
+                time.sleep(0.25)
+                shot("61-item-type-dropdown-open")
                 ui.click("workspace_type_note", role=None, unique=False)
                 ui.wait("workspace_type_note", role="button", unique=False)
                 ui.wait_absent("ui_username", literal=False)
@@ -755,6 +757,18 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                         "07-typed-item-create-form PNG matched 06-credential-create-form "
                         "(dropdown dismissal redraw freeze)"
                     )
+                if os.environ["PV_ROW"] in ("android", "ios"):
+                    _scroll_down_page(ui, 1)
+                if ui.optional("item_expiry_toggle", role="switch", timeout=4, unique=False):
+                    ui.click("item_expiry_toggle", role="switch", unique=False)
+                    time.sleep(0.35)
+                    shot("62-typed-item-expiry-picker")
+                    ui.click("item_expiry_toggle", role="switch", unique=False)
+                    time.sleep(0.25)
+                else:
+                    audit.skip("vault-empty-and-create", "62-typed-item-expiry-picker")
+                if os.environ["PV_ROW"] in ("android", "ios"):
+                    _scroll_up_page(ui, 1)
                 ui.fill("ui_title", note_title)
                 ui.click("action_save")
                 ui.wait("ui_edit_credential", "button")
@@ -763,10 +777,14 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                 ui.click("ui_add_credential")
                 ui.wait("ui_title", "textbox")
             else:
+                audit.skip("vault-empty-and-create", "61-item-type-dropdown-open")
                 audit.skip("vault-empty-and-create", "07-typed-item-create-form")
+                audit.skip("vault-empty-and-create", "62-typed-item-expiry-picker")
                 audit.skip("vault-empty-and-create", "08-typed-item-detail")
         else:
+            audit.skip("vault-empty-and-create", "61-item-type-dropdown-open")
             audit.skip("vault-empty-and-create", "07-typed-item-create-form")
+            audit.skip("vault-empty-and-create", "62-typed-item-expiry-picker")
             audit.skip("vault-empty-and-create", "08-typed-item-detail")
         ui.fill("ui_title", title)
         ui.fill("ui_username", username)

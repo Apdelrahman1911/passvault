@@ -32,10 +32,10 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
 import io.github.nativra.ui.button.AdaptiveButton
-import io.github.nativra.ui.button.AdaptiveIconButton
 import io.github.nativra.ui.dialog.AdaptiveAlertDialog
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -353,12 +353,13 @@ private fun UnlockErrorBanner(
             inlineAction = true,
             action = if (state.isLockedOut) null else {
                 {
-                    AdaptiveIconButton(
+                    IconButton(
                         onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissError) },
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(Res.string.ui_dismiss),
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
                 }

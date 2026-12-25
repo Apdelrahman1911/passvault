@@ -40,6 +40,8 @@ import androidx.compose.material3.Text
 import io.github.nativra.ui.button.AdaptiveButton
 import io.github.nativra.ui.dialog.AdaptiveAlertDialog
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
+import com.passvault.core.designsystem.components.passVaultSliderColors
+import com.passvault.core.designsystem.components.passVaultSwitchColors
 import io.github.nativra.ui.slider.AdaptiveSlider
 import io.github.nativra.ui.toggle.AdaptiveSwitch
 import androidx.compose.runtime.Composable
@@ -216,6 +218,7 @@ private fun BiometricCard(
                     },
                     enabled = state.isBiometricEnabled ||
                         state.biometricAvailability == BiometricAvailability.AVAILABLE,
+                    colors = passVaultSwitchColors(),
                     modifier = Modifier.testTag("settings.biometric").semantics { stateDescription = status },
                 )
             }
@@ -280,6 +283,7 @@ private fun AutoLockCard(
                 AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES.toFloat(),
             steps = AppSettings.MAX_AUTO_LOCK_TIMEOUT_MINUTES -
                 AppSettings.MIN_AUTO_LOCK_TIMEOUT_MINUTES - 1,
+            colors = passVaultSliderColors(),
             modifier = Modifier
                 .testTag("settings.autoLock")
                 .stepSliderKeys(
@@ -337,6 +341,7 @@ private fun ClipboardCard(
             },
             valueRange = AppSettings.MIN_CLIPBOARD_CLEAR_SECONDS.toFloat()..
                 AppSettings.MAX_CLIPBOARD_CLEAR_SECONDS.toFloat(),
+            colors = passVaultSliderColors(),
             modifier = Modifier
                 .testTag("settings.clipboard")
                 .stepSliderKeys(

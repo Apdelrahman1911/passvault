@@ -79,6 +79,8 @@ GALLERY_SCREENS = {
     "58-unlock-forgot-dialog",
     "59-multi-vault-create",
     "60-multi-vault-switched",
+    "61-item-type-dropdown-open",
+    "62-typed-item-expiry-picker",
 }
 OPTIONAL = {"trash-restore", "trash-purge", "multi-vault"}
 GALLERY_OPTIONAL = {"security-trash-recovery", "sync-and-devtools", "lock-and-multivault"}

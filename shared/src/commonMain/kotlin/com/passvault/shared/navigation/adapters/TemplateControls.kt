@@ -3,16 +3,14 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
+import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import io.github.nativra.ui.ExperimentalNativraUiApi
 import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
 import io.github.nativra.ui.uikit.UIKitImage
@@ -67,24 +65,12 @@ private fun TemplateEditor(
             }
         }
     }
-    AlertDialog(
+    PassVaultAdaptiveSheetDialog(
         onDismissRequest = dismiss,
-        title = {
-            val title = if (original == null) Res.string.item_new_template else Res.string.item_edit_template
-            Text(stringResource(title))
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, label = { Text(stringResource(Res.string.ui_title)) })
-                fields.forEach { field ->
-                    key(field.id) { TemplateFieldEditor(field) { fields.remove(field) } }
-                }
-                TextButton({ fields += TemplateInput(Uuid.random().toString()) }) {
-                    Text(stringResource(Res.string.action_add))
-                }
-            }
-        },
-        confirmButton = {
+        title = stringResource(
+            if (original == null) Res.string.item_new_template else Res.string.item_edit_template,
+        ),
+        confirmAction = {
             ItemAction(Res.string.action_save, name.isNotBlank() && fields.all { it.label.isNotBlank() }) {
                 val draft = ItemTemplate(
                     original?.id.orEmpty(), original?.revision.orEmpty(), SensitiveText.from(name),
@@ -99,8 +85,21 @@ private fun TemplateEditor(
                 }
             }
         },
-        dismissButton = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } },
-    )
+        dismissAction = { TextButton(dismiss) { Text(stringResource(Res.string.action_cancel)) } },
+    ) {
+        OutlinedTextField(
+            name,
+            { name = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(Res.string.ui_title)) },
+        )
+        fields.forEach { field ->
+            key(field.id) { TemplateFieldEditor(field) { fields.remove(field) } }
+        }
+        TextButton({ fields += TemplateInput(Uuid.random().toString()) }) {
+            Text(stringResource(Res.string.action_add))
+        }
+    }
 }
 
 @OptIn(ExperimentalNativraUiApi::class)
