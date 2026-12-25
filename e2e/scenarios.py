@@ -837,7 +837,7 @@ def tap_above_dock(ui, key, role="button", attempts=8):
         vp_h = vp.get("height") or (real_dock_top + 84 if real_dock_top else 844)
         vp_w = vp.get("width") or 390
         dock_top = real_dock_top or int(vp_h * 0.88)
-        safe_top = max(132, int(vp_h * 0.16)) if os.environ["PV_ROW"] == "ios" else max(84, int(vp_h * 0.10))
+        safe_top = max(132, int(vp_h * 0.16)) if os.environ.get("PV_ROW") == "ios" else max(84, int(vp_h * 0.10))
         safe_bottom = (real_dock_top - 24) if real_dock_top else (vp_h - 48)
         if bounds and (bounds.get("width") or 0) > 0 and (bounds.get("height") or 0) > 0:
             cy = bounds["y"] + bounds["height"] / 2
