@@ -24,6 +24,7 @@ import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
 import io.github.nativra.ui.dropdown.AdaptiveDropDownSection
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import io.github.nativra.ui.uikit.UIKitImage
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -420,7 +421,7 @@ private fun CatalogCommandDialog(
                         strokeWidth = 2.dp,
                     )
                 }
-                TextButton(
+                Button(
                     modifier = action.confirmTag(),
                     enabled = state.formValid && !state.busy,
                     onClick = {
