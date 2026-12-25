@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
@@ -41,14 +42,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialPageHeader
 import com.passvault.core.designsystem.components.EditorialPanel
@@ -138,7 +139,7 @@ private fun TwoFactorCodesContent(
                 .fillMaxSize(),
             contentPadding = PaddingValues(
                 start = paddingValues.calculateStartPadding(layoutDirection) + ComponentSpacing.screenHorizontal,
-                top = paddingValues.calculateTopPadding(),
+                top = paddingValues.calculateTopPadding() + Spacing.sm,
                 end = paddingValues.calculateEndPadding(layoutDirection) + ComponentSpacing.screenHorizontal,
                 bottom = paddingValues.calculateBottomPadding() + dockAwareBottomPadding(),
             ),
@@ -175,7 +176,7 @@ private fun TwoFactorCodesHeader(
         title = stringResource(Res.string.ui_two_factor_codes),
         actions = {
             AdaptiveIconButton(
-                modifier = Modifier.testTag("totp.retry"),
+                modifier = Modifier.testTag("totp.refresh"),
                 onClick = { onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnRefresh) },
                 enabled = !isLoading,
             ) {
@@ -226,6 +227,9 @@ private fun FailedTwoFactorCodesPanel(
             TextButton(
                 modifier = Modifier.testTag("totp.retry"),
                 onClick = { onEvent(TwoFactorCodesViewModel.TwoFactorCodesEvent.OnRefresh) },
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
             ) {
                 Text(stringResource(Res.string.action_retry))
             }
@@ -300,12 +304,19 @@ private fun TwoFactorCodeHeader(item: TwoFactorCodesViewModel.TwoFactorCodeItem)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = item.title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             item.accountSubtitle()?.let { subtitle ->
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -325,13 +336,13 @@ private fun TwoFactorCodeValue(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(
-                text = formatTotpCode(item.code),
-                style = com.passvault.core.designsystem.theme.PassVaultTextStyles.MonospaceLarge,
-                modifier = Modifier.testTag("totp.code").weight(1f),
-            )
-        }
+        Text(
+            text = formatTotpCode(item.code),
+            style = com.passvault.core.designsystem.theme.PassVaultTextStyles.MonospaceLarge.copy(
+                textDirection = TextDirection.Ltr,
+            ),
+            modifier = Modifier.testTag("totp.code").weight(1f),
+        )
         Spacer(modifier = Modifier.width(Spacing.sm))
         AdaptiveIconButton(
             modifier = Modifier.testTag("totp.copy"),

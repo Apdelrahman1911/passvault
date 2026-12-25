@@ -100,8 +100,8 @@ fun WelcomeScreen(
                             modifier = Modifier
                                 .widthIn(max = 640.dp)
                                 .fillMaxWidth()
-                                .padding(vertical = Spacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.smMd),
+                                .padding(top = Spacing.sm, bottom = Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                         ) {
                             WelcomeHero(compact = true)
                             WelcomeDetails(onEvent = onEvent, compact = true)
@@ -121,17 +121,17 @@ private fun WelcomeHero(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compact) 300.dp else 380.dp),
+            .heightIn(min = if (compact) 184.dp else 380.dp),
         color = MaterialTheme.colorScheme.editorialSurface,
         contentColor = MaterialTheme.colorScheme.onEditorialSurface,
         shape = MaterialTheme.shapes.extraLarge,
     ) {
         Column(
-            modifier = Modifier.padding(if (compact) Spacing.lg else Spacing.xl),
+            modifier = Modifier.padding(if (compact) Spacing.md else Spacing.xl),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Surface(
-                modifier = Modifier.size(58.dp),
+                modifier = Modifier.size(if (compact) 48.dp else 58.dp),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.onEditorialSurface,
                 contentColor = MaterialTheme.colorScheme.editorialSurface,
@@ -140,12 +140,12 @@ private fun WelcomeHero(
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(if (compact) 24.dp else 28.dp),
                     )
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.smMd)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) Spacing.xs else Spacing.smMd)) {
                 Text(
                     text = stringResource(Res.string.ui_passvault),
                     style = MaterialTheme.typography.labelLarge,
@@ -153,14 +153,22 @@ private fun WelcomeHero(
                 )
                 Text(
                     text = stringResource(Res.string.ui_welcome_to_passvault),
-                    style = MaterialTheme.typography.displaySmall,
+                    style = if (compact) {
+                        MaterialTheme.typography.headlineMedium
+                    } else {
+                        MaterialTheme.typography.displaySmall
+                    },
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
                     text = stringResource(
                         Res.string.ui_a_calm_local_first_password_manager_for_credentials_no,
                     ),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (compact) {
+                        MaterialTheme.typography.bodyMedium
+                    } else {
+                        MaterialTheme.typography.bodyLarge
+                    },
                     color = MaterialTheme.colorScheme.onEditorialSurface.copy(alpha = 0.76f),
                 )
             }

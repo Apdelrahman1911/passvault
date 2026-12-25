@@ -15,6 +15,7 @@ import com.passvault.core.passkeys.RegistrationOptions
 import com.passvault.core.passkeys.SigningKey
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -51,8 +52,13 @@ internal class DesktopPasskeys(
         val options = Json.parseToJsonElement(details).jsonObject
         val host = URI(origin).host
         val rp = request.requiredString("rpId")
-        val optionRp = if (create) options["rp"]?.jsonObject?.get("id") else options["rpId"]
-        require(rp == (optionRp?.jsonPrimitive?.content ?: host))
+        val optionRp = if (create) {
+            options["rp"]?.takeUnless { it is JsonNull }?.jsonObject?.get("id")
+        } else {
+            options["rpId"]
+        }
+        val optionRpValue = optionRp?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
+        require(rp == (optionRpValue ?: host))
         val id = request.getValue("requestId").jsonPrimitive
         val requestId = requireNotNull(id.longOrNull)
         require(!id.isString && requestId in 0..9_007_199_254_740_991)
@@ -83,10 +89,12 @@ internal class DesktopPasskeys(
             val id = parameter.getValue("alg").jsonPrimitive
             Algorithm.entries.firstOrNull { algorithm -> !id.isString && id.longOrNull == algorithm.coseId.toLong() }
         }
-        val selection = options["authenticatorSelection"]?.jsonObject
-        val attachment = selection?.get("authenticatorAttachment")?.jsonPrimitive?.content
+        val selection = options["authenticatorSelection"]?.takeUnless { it is JsonNull }?.jsonObject
+        val attachment = selection?.get("authenticatorAttachment")
+            ?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
         require(attachment == null || attachment == "platform")
-        val resident = selection?.get("residentKey")?.jsonPrimitive?.content
+        val resident = selection?.get("residentKey")
+            ?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
         val discoverable = resident != "discouraged"
         val registered = try {
             service.register(
@@ -147,9 +155,9 @@ internal class DesktopPasskeys(
     }
 
     private fun descriptors(options: JsonObject, name: String): List<ByteArray> {
-        val entries = options[name] as? JsonArray ?: return emptyList<ByteArray>().also {
-            require(name !in options)
-        }
+        val raw = options[name]
+        if (raw == null || raw is JsonNull) return emptyList()
+        val entries = raw as? JsonArray ?: throw IllegalArgumentException("Invalid $name")
         require(entries.size <= 128)
         return entries.map {
             val entry = it.jsonObject

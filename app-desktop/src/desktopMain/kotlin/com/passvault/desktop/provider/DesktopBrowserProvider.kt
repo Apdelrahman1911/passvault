@@ -12,6 +12,7 @@ import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.passkeys.EncryptedVaultPasskeyStore
 import com.passvault.core.security.ClipboardService
 import com.passvault.desktop.DesktopDialogText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -109,7 +110,9 @@ internal class DesktopBrowserProvider(
         while (true) {
             runInterruptible {
                 endpoint.serveOne { peer, _ ->
-                    runCatching { servePeer(peer, owner, timer) }
+                    runCatching { servePeer(peer, owner, timer) }.onFailure { error ->
+                        if (error is CancellationException || error is InterruptedException) throw error
+                    }
                 }
             }
         }

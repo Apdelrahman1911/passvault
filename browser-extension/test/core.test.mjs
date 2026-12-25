@@ -30,6 +30,8 @@ test('canonical origins preserve exact host while normalizing IDNA and effective
 })
 test('passkeys require supported API and label-boundary RP', () => {
     assert.ok(validRp('https://bank.example.co.uk', 'example.co.uk'))
+    assert.ok(validRp('https://sub.attacker.s3.amazonaws.com', 'attacker.s3.amazonaws.com'))
+    assert.equal(validRp('https://attacker.s3.amazonaws.com', 'amazonaws.com'), false)
     for (const rp of ['co.uk', 'bank.co.uk', 'uk', 'example.co.uk:443', 'github.io', 'example.co.uk/path'])
         assert.equal(validRp(site, rp), false)
     assert.throws(() => brokerCeremony({ origin: site, rpId: 'example.co.uk' }, false, {}))

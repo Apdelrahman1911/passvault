@@ -71,6 +71,7 @@ internal class CredentialAttachmentController(
     fun cancel() {
         operationJob?.cancel()
         operationJob = null
+        state.update { it.copy(isAttachmentBusy = false) }
     }
 
     private fun importAttachment() {
@@ -241,7 +242,8 @@ internal class CredentialAttachmentController(
         operation: AttachmentOperation,
         block: suspend () -> Unit,
     ) {
-        operationJob = scope.launch {
+        var launchedJob: Job? = null
+        launchedJob = scope.launch {
             try {
                 block()
             } catch (cancel: CancellationException) {
@@ -250,9 +252,12 @@ internal class CredentialAttachmentController(
                 currentCoroutineContext().ensureActive()
                 setFailure(error, operation)
             } finally {
-                finishOperation()
+                if (operationJob === launchedJob) {
+                    finishOperation()
+                }
             }
         }
+        operationJob = launchedJob
     }
 
     private fun beginOperation(): Boolean {

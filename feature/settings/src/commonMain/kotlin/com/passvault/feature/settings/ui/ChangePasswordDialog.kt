@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -59,12 +59,15 @@ internal fun ChangePasswordDialog(
     val newPasswordFocus = remember { FocusRequester() }
     val confirmPasswordFocus = remember { FocusRequester() }
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.changePassword"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.changePassword"),
         onDismissRequest = { if (!isLoading) onDismiss() },
         title = { Text(stringResource(Res.string.ui_change_master_password)) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 440.dp).imePadding().verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 Text(

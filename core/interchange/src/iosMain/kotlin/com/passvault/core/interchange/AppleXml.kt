@@ -27,6 +27,7 @@ private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
         }
     }
 
+    @kotlinx.cinterop.ObjCSignatureOverride
     override fun parser(parser: NSXMLParser, didEndElement: String, namespaceURI: String?, qualifiedName: String?) {
         stack.removeLast()
     }
@@ -37,6 +38,11 @@ private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
     }
 
     override fun parser(parser: NSXMLParser, foundCDATA: NSData) {
+        if (stack.last().text.length.toULong() + foundCDATA.length > 1_048_576uL) {
+            decodingFailed = true
+            parser.abortParsing()
+            return
+        }
         val bytes = foundCDATA.toBytes()
         val decoded = try {
             bytes.decodeToString(throwOnInvalidSequence = true)
@@ -46,6 +52,22 @@ private class XmlDelegate : NSObject(), NSXMLParserDelegateProtocol {
             return
         }
         parser(parser, foundCharacters = decoded)
+    }
+
+    override fun parser(parser: NSXMLParser, foundInternalEntityDeclarationWithName: String, value: String?) {
+        decodingFailed = true
+        parser.abortParsing()
+    }
+
+    @kotlinx.cinterop.ObjCSignatureOverride
+    override fun parser(
+        parser: NSXMLParser,
+        foundExternalEntityDeclarationWithName: String,
+        publicID: String?,
+        systemID: String?,
+    ) {
+        decodingFailed = true
+        parser.abortParsing()
     }
 }
 

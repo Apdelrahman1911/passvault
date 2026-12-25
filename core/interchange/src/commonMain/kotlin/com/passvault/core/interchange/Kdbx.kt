@@ -130,18 +130,52 @@ internal fun openKdbx(bytes: ByteArray, password: ByteArray): ImportPlan {
     val header = bytes.copyOf(source.offset)
     val hash = sha256(header)
     if (!old) require(equalBytes(source.take(32), hash))
-    val input = sha256(sha256(password))
-    val key = if (old) aesKdf(input, fields.getValue(5), buffer(fields.getValue(6)).long)
-        else derive(input, fields.getValue(11))
-    val material = fields.getValue(4) + key
-    val encrypted = if (old) source.take(source.remaining()) else {
-        val base = sha512(material + 1.toByte())
-        verifyTag(base, -1, header, source.take(32))
-        authenticatedBlocks(source, base)
+    val firstHash = sha256(password)
+    val input = try {
+        sha256(firstHash)
+    } finally {
+        firstHash.fill(0)
     }
-    val plain = decryptPayload(fields, sha256(material), encrypted)
-    val payload = if (old) hashedBlocks(plain, fields.getValue(9)) else plain
-    return readInner(payload, fields, old, hash)
+    var key: ByteArray? = null
+    var material: ByteArray? = null
+    var cipherKey: ByteArray? = null
+    var plain: ByteArray? = null
+    var payload: ByteArray? = null
+    return try {
+        val derived = if (old) aesKdf(input, fields.getValue(5), buffer(fields.getValue(6)).long)
+            else derive(input, fields.getValue(11))
+        key = derived
+        val combined = fields.getValue(4) + derived
+        material = combined
+        val encrypted = if (old) source.take(source.remaining()) else {
+            val baseInput = combined + 1.toByte()
+            val base = try {
+                sha512(baseInput)
+            } finally {
+                baseInput.fill(0)
+            }
+            try {
+                verifyTag(base, -1, header, source.take(32))
+                authenticatedBlocks(source, base)
+            } finally {
+                base.fill(0)
+            }
+        }
+        val payloadKey = sha256(combined)
+        cipherKey = payloadKey
+        val decrypted = decryptPayload(fields, payloadKey, encrypted)
+        plain = decrypted
+        val innerPayload = if (old) hashedBlocks(decrypted, fields.getValue(9)) else decrypted
+        payload = innerPayload
+        readInner(innerPayload, fields, old, hash)
+    } finally {
+        input.fill(0)
+        key?.fill(0)
+        material?.fill(0)
+        cipherKey?.fill(0)
+        plain?.fill(0)
+        payload?.fill(0)
+    }
 }
 
 private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Boolean, hash: ByteArray): ImportPlan {
@@ -151,19 +185,44 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
         1 -> GzipSource(Buffer().write(payload)).bounded(limit)
         else -> error("Unsupported compression")
     }
-    val reader = buffer(unpacked)
-    val attachments = mutableListOf<String>()
-    val inner = if (old) fields else reader.fields(false, attachments)
-    val id = buffer(inner.getValue(if (old) 10 else 1)).int
-    val seed = inner.getValue(if (old) 8 else 2)
-    val stream: (ByteArray) -> ByteArray = when (id) {
-        0 -> { raw -> raw }
-        2 -> StreamCipher(sha256(seed), "e830094b97205d2a".hexToByteArray(), true)::apply
-        3 -> sha512(seed).let { StreamCipher(it.copyOf(32), it.copyOfRange(32, 44), false)::apply }
-        else -> error("Unsupported protected stream")
+    var cipher: StreamCipher? = null
+    return try {
+        val reader = buffer(unpacked)
+        val attachments = mutableListOf<String>()
+        val inner = if (old) fields else reader.fields(false, attachments)
+        val id = buffer(inner.getValue(if (old) 10 else 1)).int
+        val seed = inner.getValue(if (old) 8 else 2)
+        val stream: (ByteArray) -> ByteArray = when (id) {
+            0 -> { raw -> raw }
+            2 -> {
+                val key = sha256(seed)
+                try {
+                    StreamCipher(key, "e830094b97205d2a".hexToByteArray(), true).also { cipher = it }::apply
+                } finally {
+                    key.fill(0)
+                }
+            }
+            3 -> {
+                val digest = sha512(seed)
+                try {
+                    StreamCipher(digest.copyOf(32), digest.copyOfRange(32, 44), false).also { cipher = it }::apply
+                } finally {
+                    digest.fill(0)
+                }
+            }
+            else -> error("Unsupported protected stream")
+        }
+        val xmlBytes = reader.take(reader.remaining())
+        val xml = try {
+            xmlBytes.decodeToString(throwOnInvalidSequence = true)
+        } finally {
+            xmlBytes.fill(0)
+        }
+        keepassXml(xml, hash, stream, attachments)
+    } finally {
+        cipher?.clear()
+        if (unpacked !== payload) unpacked.fill(0)
     }
-    val xml = reader.take(reader.remaining()).decodeToString(throwOnInvalidSequence = true)
-    return keepassXml(xml, hash, stream, attachments)
 }
 
 private fun decryptPayload(fields: Map<Int, ByteArray>, key: ByteArray, encrypted: ByteArray): ByteArray =

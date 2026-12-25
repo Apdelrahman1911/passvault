@@ -1003,12 +1003,14 @@ class VaultBackupService(
             activateStreamingRestore(
                 referencedAttachmentPaths = emptySet(),
                 replaceVault = {
-                    if (passkeyAdapter == null) {
+                    val db = database
+                    if (db == null) {
                         backupDao.replaceVault(entities)
                     } else {
-                        requireNotNull(database).useWriterConnection { writer ->
+                        db.useWriterConnection { writer ->
                             writer.immediateTransaction {
-                                passkeyAdapter.clearPortableRecords()
+                                passkeyAdapter?.clearPortableRecords()
+                                com.passvault.core.database.item.SyncCheckpointTable.clear(writer)
                                 backupDao.replaceVault(entities)
                             }
                         }

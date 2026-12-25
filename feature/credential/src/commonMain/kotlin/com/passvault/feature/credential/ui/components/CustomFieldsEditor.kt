@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.SecureTextField
 import com.passvault.core.domain.model.CustomField
@@ -64,7 +65,8 @@ fun CustomFieldsEditor(
     Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(Res.string.ui_custom_fields),
@@ -286,6 +288,7 @@ private fun CustomFieldDisplayCard(
                 .fillMaxWidth()
                 .padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             CustomFieldDisplayValue(field, Modifier.weight(1f))
             Row {
@@ -314,6 +317,8 @@ private fun CustomFieldDisplayValue(field: CustomField, modifier: Modifier) {
                 text = field.name,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             if (field.isSecret) {
                 Spacer(modifier = Modifier.width(4.dp))
@@ -366,7 +371,10 @@ private fun AddCustomFieldDialog(
     }
 
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.addField"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.addField"),
         onDismissRequest = dismiss,
         title = { Text(stringResource(Res.string.ui_add_custom_field)) },
         text = {

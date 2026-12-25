@@ -23,12 +23,14 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -211,7 +213,10 @@ internal fun DuplicateGroupDialog(
     onReviewFirst: () -> Unit,
 ) {
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.duplicateGroup"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.duplicateGroup"),
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.ui_shared_password)) },
         text = {
@@ -221,32 +226,7 @@ internal fun DuplicateGroupDialog(
                         Res.string.ui_these_logins_use_an_identical_password_change_each_log,
                     ),
                 )
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    items(group.credentials, key = { it.credentialId.value }) { credential ->
-                        ListItem(
-                            modifier = Modifier.clickable { onSelectCredential(credential.credentialId) },
-                            headlineContent = {
-                                Text(
-                                    credential.title,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            supportingContent = {
-                                credential.username?.let {
-                                    Text(
-                                        it,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            },
-                            leadingContent = {
-                                Icon(Icons.Default.Lock, contentDescription = null)
-                            },
-                        )
-                    }
-                }
+                DuplicateGroupCredentialList(group, onSelectCredential)
             }
         },
         confirmButton = {
@@ -260,6 +240,45 @@ internal fun DuplicateGroupDialog(
             }
         },
     )
+}
+
+@Composable
+private fun DuplicateGroupCredentialList(
+    group: DuplicateGroup,
+    onSelectCredential: (CredentialId) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+            items(group.credentials, key = { it.credentialId.value }) { credential ->
+                ListItem(
+                    modifier = Modifier.clickable { onSelectCredential(credential.credentialId) },
+                    headlineContent = {
+                        Text(
+                            credential.title,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    supportingContent = {
+                        credential.username?.let {
+                            Text(
+                                it,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    leadingContent = {
+                        Icon(Icons.Default.Lock, contentDescription = null)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -296,7 +315,10 @@ internal fun HealthEmptyState(title: String, message: String) {
 internal fun ErrorBanner(message: String, onRetry: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
     ) {
         Row(
             modifier = Modifier.padding(ComponentSpacing.cardPadding),
@@ -309,7 +331,13 @@ internal fun ErrorBanner(message: String, onRetry: () -> Unit) {
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            TextButton(modifier = Modifier.testTag("health.retry"), onClick = onRetry) {
+            TextButton(
+                modifier = Modifier.testTag("health.retry"),
+                onClick = onRetry,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
                 Text(stringResource(Res.string.action_retry))
             }
         }

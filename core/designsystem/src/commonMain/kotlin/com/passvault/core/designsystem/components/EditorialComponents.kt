@@ -146,6 +146,7 @@ fun EditorialStatusBanner(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    inlineAction: Boolean = false,
     action: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Surface(
@@ -157,7 +158,7 @@ fun EditorialStatusBanner(
         contentColor = contentColor,
     ) {
         Column(
-            modifier = Modifier.padding(Spacing.mdLg),
+            modifier = Modifier.padding(if (inlineAction) Spacing.md else Spacing.mdLg),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Row(
@@ -180,8 +181,14 @@ fun EditorialStatusBanner(
                         color = contentColor,
                     )
                 }
+                if (inlineAction && action != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = action,
+                    )
+                }
             }
-            if (action != null) {
+            if (!inlineAction && action != null) {
                 Row(
                     modifier = Modifier.align(Alignment.End),
                     content = action,

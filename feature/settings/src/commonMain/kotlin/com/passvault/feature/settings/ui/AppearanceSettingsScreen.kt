@@ -96,6 +96,11 @@ fun AppearanceSettingsScreen(
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            SettingsPinnedTopBar(
+                onBack = { onEvent(SettingsViewModel.SettingsEvent.OnBackClick) },
+            )
+        },
         snackbarHost = { DockAwareSnackbarHost(snackbarHostState) },
     ) { paddingValues ->
         Box(
@@ -127,14 +132,11 @@ private fun AppearanceContent(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = ComponentSpacing.screenVertical,
+                top = Spacing.xs,
                 bottom = dockAwareBottomPadding(),
             ),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
     ) {
-        SettingsScrollableTopBar(
-            onBack = { onEvent(SettingsViewModel.SettingsEvent.OnBackClick) },
-        )
         EditorialPageHeader(
             eyebrow = stringResource(Res.string.action_settings),
             title = stringResource(Res.string.ui_appearance),

@@ -95,6 +95,11 @@ fun SecuritySettingsScreen(
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            SettingsPinnedTopBar(
+                onBack = { onEvent(SettingsViewModel.SettingsEvent.OnBackClick) },
+            )
+        },
         snackbarHost = { DockAwareSnackbarHost(snackbarHostState) },
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -124,14 +129,11 @@ private fun SecuritySettingsContent(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = ComponentSpacing.screenVertical,
+                top = Spacing.xs,
                 bottom = dockAwareBottomPadding(),
             ),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
     ) {
-        SettingsScrollableTopBar(
-            onBack = { onEvent(SettingsViewModel.SettingsEvent.OnBackClick) },
-        )
         EditorialPageHeader(
             eyebrow = stringResource(Res.string.action_settings),
             title = stringResource(Res.string.ui_security_settings),
@@ -490,7 +492,10 @@ private fun SecurityDialogs(
             dismissText = "",
             title = stringResource(Res.string.ui_security_setting),
             text = message.resolve(),
-            modifier = Modifier.projectDialogTestTags().testTag("dialog.securityError"),
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .projectDialogTestTags()
+                .testTag("dialog.securityError"),
         )
     }
 }

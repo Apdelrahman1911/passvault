@@ -22,13 +22,13 @@ import com.passvault.core.designsystem.tokens.ComponentSpacing
 object NavigationDockMetrics {
     /**
      * Bottom content clearance for scrollable screens shown above the floating dock: the dock pill
-     * (48dp actions + 4dp inset) plus its 8dp outer margin and generous breathing room, so the last
-     * row can always be scrolled fully clear of the pill.
+     * (48dp actions + 4dp inset) plus its outer margin, home indicator clearance on compact phones,
+     * and generous breathing room so the last row can always be scrolled fully clear of the pill.
      */
-    val ContentClearance: Dp = 112.dp
+    val ContentClearance: Dp = 176.dp
 
     /** Height of the soft background fade that lets content recede behind the dock. */
-    val ScrimHeight: Dp = 96.dp
+    val ScrimHeight: Dp = 108.dp
 
     /** Bottom padding applied to snackbars so they appear cleanly above the floating dock pill. */
     val SnackbarClearance: Dp = 80.dp
@@ -80,8 +80,9 @@ fun NavigationDockScrim(modifier: Modifier = Modifier) {
             .background(
                 Brush.verticalGradient(
                     0f to background.copy(alpha = 0f),
-                    0.55f to background.copy(alpha = 0.78f),
-                    1f to background.copy(alpha = 0.96f),
+                    0.45f to background.copy(alpha = 0.85f),
+                    0.75f to background,
+                    1f to background,
                 ),
             )
             .navigationBarsPadding()

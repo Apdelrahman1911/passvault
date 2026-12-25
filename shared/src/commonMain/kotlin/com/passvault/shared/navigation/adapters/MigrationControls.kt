@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
@@ -300,10 +302,14 @@ private fun MigrationPromptDialog(request: MigrationPrompt, actions: SharedMigra
     AlertDialog(
         onDismissRequest = dismiss,
         text = {
-            Column {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 warnings?.let { Text(stringResource(Res.string.migration_loss_count, it)) }
                 if (request.needsMapping) OutlinedTextField(
                     columns, { columns = it },
+                    modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(Res.string.migration_csv_columns)) },
                     isError = mapping == null,
                 )
@@ -337,10 +343,10 @@ private fun MigrationPasswords(
     val archiveLabel = stringResource(Res.string.migration_archive_password)
     if (request.needsPassword) {
         val label = if (request.export) stringResource(Res.string.ui_master_password) else archiveLabel
-        SecureTextField(password, onPassword, label = label)
+        SecureTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), label = label)
     }
     if (request.export && request.format.encrypted) {
-        SecureTextField(archive, onArchive, label = archiveLabel)
+        SecureTextField(archive, onArchive, modifier = Modifier.fillMaxWidth(), label = archiveLabel)
     }
 }
 

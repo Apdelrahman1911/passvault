@@ -8,11 +8,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +49,7 @@ import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
 import com.passvault.core.designsystem.platform.scaffoldLazyViewport
 import com.passvault.core.designsystem.text.resolve
 import com.passvault.core.designsystem.tokens.ComponentSpacing
+import com.passvault.core.designsystem.tokens.Spacing
 import com.passvault.feature.health.presentation.HealthBreachSource
 import com.passvault.feature.health.presentation.HealthRemediation
 import com.passvault.feature.health.presentation.HealthViewModel
@@ -394,8 +397,9 @@ private fun HealthActions(
             contentDescription = stringResource(Res.string.ui_copy_health_summary),
         )
     }
+    Spacer(modifier = Modifier.width(Spacing.xs))
     AdaptiveIconButton(
-        modifier = Modifier.testTag("health.retry"),
+        modifier = Modifier.testTag("health.refresh"),
         onClick = { onEvent(HealthViewModel.HealthEvent.OnRefreshScan) },
         enabled = !state.isLoading,
     ) {

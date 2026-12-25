@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -44,9 +47,11 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -100,7 +105,7 @@ fun VaultScreen(
                 state = state,
                 compact = compact,
                 onEvent = onEvent,
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(padding).imePadding(),
             )
         }
     }
@@ -149,8 +154,8 @@ private fun VaultHeaderContainer(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = if (compact) 0.dp else ComponentSpacing.screenVertical,
-                bottom = Spacing.sm,
+                top = if (compact) Spacing.sm else ComponentSpacing.screenVertical,
+                bottom = if (compact) Spacing.xs else Spacing.sm,
             ),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -321,10 +326,11 @@ internal fun VaultSearchHeader(
     modifier: Modifier,
 ) {
     val searchLabel = stringResource(Res.string.ui_search_credentials)
+    val focusManager = LocalFocusManager.current
     TextField(
         value = query,
         onValueChange = onQueryChanged,
-        placeholder = { Text(searchLabel) },
+        placeholder = { Text(searchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
             AdaptiveIconButton(modifier = Modifier.testTag("vault.searchClose"), onClick = onDismiss) {
@@ -335,6 +341,8 @@ internal fun VaultSearchHeader(
             }
         },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         shape = MaterialTheme.shapes.extraLarge,
         modifier = modifier
             .testTag("vault.query")
@@ -397,6 +405,8 @@ private fun VaultHeaderActions(
         Text(
             stringResource(Res.string.ui_add_credential),
             modifier = Modifier.padding(start = Spacing.sm),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
     HeaderAction(

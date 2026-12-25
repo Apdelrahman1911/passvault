@@ -1,6 +1,8 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -129,8 +131,8 @@ private fun CatalogControls(session: CatalogSession) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             choices.singleOrNull { it.id == selected }?.let { active ->
                 VaultSwitcherBar(choices, active, {
@@ -406,7 +408,7 @@ private fun CatalogCommandDialog(
         dismiss()
     }
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags(),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp).projectDialogTestTags(),
         onDismissRequest = { if (!state.busy) closeDialog() },
         title = { Text(stringResource(action.title)) },
         text = { CatalogCommandDialogBody(state, target, entries) },
@@ -447,7 +449,10 @@ private fun CatalogCommandDialogBody(
     entries: List<VaultCatalogEntry>,
 ) {
     val submitError = state.submitError
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         if (state.action != CatalogCommand.Create) {
             entries.singleOrNull { it.id == target }?.let { Text(it.name) }
         }

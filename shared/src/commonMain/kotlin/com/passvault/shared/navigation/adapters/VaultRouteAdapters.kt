@@ -1,17 +1,24 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import com.passvault.core.designsystem.generated.resources.error_vault_load
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import com.passvault.core.designsystem.generated.resources.action_back
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,26 +141,31 @@ private fun CredentialDetailEntry(context: RouteAdapterContext, route: VaultRout
         onSplitWidthsChanged = { rail, list -> saveWorkspaceWidths(WorkspaceWidths(rail.value, list.value)) },
         onEvent = context.vaultViewModel::onEvent,
         detail = {
-            if (failed) {
-                Text(stringResource(Res.string.error_vault_load))
-                ItemAction(Res.string.action_retry) { retry++ }
-            } else if (typed == true) {
-                TypedDetailEntry(context, token, items, id, copied)
-            } else if (typed == false) {
-                val expiry = vault.credentials.firstOrNull { it.id == id }?.expiresAt?.toEpochMilliseconds()
-                CredentialDetailScreen(
-                    encryptedTrash = true,
-                    itemActions = {
-                        LegacyItemActions(items, id, expiry, copied, { viewModel.loadCredential(id) }) {
-                            context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
-                        }
-                    },
-                    modifier = Modifier.testTag("screen.vault.credential-detail"),
-                    state = state,
-                    credentialId = id,
-                    onEvent = viewModel::onEvent,
-                    onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
+            when {
+                failed -> VaultLoadErrorPane(
+                    onRetry = { retry++ },
+                    onBack = { context.backCoordinator.requestBack() },
                 )
+                typed == true -> TypedDetailEntry(context, token, items, id, copied)
+                typed == false -> {
+                    val expiry = vault.credentials.firstOrNull { it.id == id }?.expiresAt?.toEpochMilliseconds()
+                    CredentialDetailScreen(
+                        encryptedTrash = true,
+                        itemActions = {
+                            LegacyItemActions(items, id, expiry, copied, { viewModel.loadCredential(id) }) {
+                                context.vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                            }
+                        },
+                        modifier = Modifier.testTag("screen.vault.credential-detail"),
+                        state = state,
+                        credentialId = id,
+                        onEvent = viewModel::onEvent,
+                        onNavigateToEdit = { id -> context.push(VaultRoute.CredentialEdit(id.value), token) },
+                    )
+                }
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AdaptiveCircularProgressIndicator()
+                }
             }
         },
     )
@@ -283,13 +295,10 @@ private fun CredentialEditEntry(context: RouteAdapterContext, route: VaultRoute.
     when {
         failed -> {
             RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
-            Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(stringResource(Res.string.error_vault_load))
-                ItemAction(Res.string.action_retry) { retry++ }
-            }
+            VaultLoadErrorPane(
+                onRetry = { retry++ },
+                onBack = { context.backCoordinator.requestBack() },
+            )
         }
         typed == true -> {
             RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
@@ -301,8 +310,26 @@ private fun CredentialEditEntry(context: RouteAdapterContext, route: VaultRoute.
         typed == false -> LegacyCredentialEditEntry(context, route)
         else -> {
             RegisterBackDisposition(context.backCoordinator, token, BackDisposition.PopNow)
-            AdaptiveCircularProgressIndicator()
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AdaptiveCircularProgressIndicator()
+            }
         }
+    }
+}
+
+@Composable
+private fun VaultLoadErrorPane(onRetry: () -> Unit, onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(stringResource(Res.string.error_vault_load))
+        ItemAction(Res.string.action_retry) { onRetry() }
+        TextButton(onClick = onBack) { Text(stringResource(Res.string.action_back)) }
     }
 }
 
@@ -418,7 +445,8 @@ internal fun credentialBackDisposition(state: CredentialViewModel.CredentialStat
     state.isBusy -> BackDisposition.Blocked
     state.showTotpScanner || state.showTotpReplaceConfirmation || state.showTotpRemoveConfirmation ||
         state.showDeleteConfirmation || state.attachmentRenameTarget != null ||
-        state.attachmentDeleteTarget != null || state.showDiscardConfirmation || state.isDirty ->
+        state.attachmentDeleteTarget != null || state.showDiscardConfirmation ||
+        state.isDirty || state.totpSetupInput.isNotBlank() ->
         BackDisposition.HandleInPlace
     else -> BackDisposition.PopNow
 }

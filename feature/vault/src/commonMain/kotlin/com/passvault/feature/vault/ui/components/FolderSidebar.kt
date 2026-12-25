@@ -74,7 +74,7 @@ fun FolderSidebar(
                             isSelected = folder.id == selectedFolderId,
                             onClick = { onFolderSelected(folder.id) },
                             onDelete = { onDeleteFolder(folder.id) },
-                            modifier = Modifier.testTag("vault.folder.row.${folder.id.value}").fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
@@ -173,7 +173,7 @@ private fun FolderItem(
                     )
                 }
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.testTag("vault.folder.row.${folder.id.value}").weight(1f),
             shape = MaterialTheme.shapes.large,
         )
         if (isSelected) {

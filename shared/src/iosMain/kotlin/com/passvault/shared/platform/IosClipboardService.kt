@@ -94,7 +94,7 @@ class IosClipboardService(
     }
 
     private suspend fun clearIfOwned(expectedChangeCount: Long) {
-        withContext(Dispatchers.Main) {
+        withContext(NonCancellable + Dispatchers.Main) {
             if (UIPasteboard.generalPasteboard.changeCount == expectedChangeCount) {
                 UIPasteboard.generalPasteboard.setItems(
                     emptyList<Any>(),

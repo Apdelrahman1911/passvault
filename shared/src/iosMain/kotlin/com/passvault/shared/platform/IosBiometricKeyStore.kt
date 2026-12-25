@@ -54,6 +54,8 @@ import platform.CoreFoundation.CFTypeRefVar
 import platform.CoreFoundation.kCFBooleanFalse
 import platform.CoreFoundation.kCFBooleanTrue
 import platform.CoreFoundation.kCFStringEncodingUTF8
+import platform.CoreFoundation.kCFTypeDictionaryKeyCallBacks
+import platform.CoreFoundation.kCFTypeDictionaryValueCallBacks
 import platform.Foundation.NSError
 import platform.Foundation.NSUserDefaults
 import platform.LocalAuthentication.LAContext
@@ -153,7 +155,7 @@ class IosBiometricKeyStore : BiometricKeyStore, BiometricPromptController {
 
     override suspend fun contains(vaultId: String): Boolean = mutex.withLock {
         withContext(Dispatchers.Default) {
-            enrollmentState.contains(vaultId).getOrThrow()
+            enrollmentState.contains(vaultId).getOrDefault(false)
         }
     }
 
@@ -508,7 +510,12 @@ class IosBiometricKeyStore : BiometricKeyStore, BiometricPromptController {
     private fun serviceQuery(
         service: platform.CoreFoundation.CFStringRef,
     ): platform.CoreFoundation.CFMutableDictionaryRef? {
-        val query = CFDictionaryCreateMutable(null, 0, null, null) ?: return null
+        val query = CFDictionaryCreateMutable(
+            null,
+            0,
+            kCFTypeDictionaryKeyCallBacks.ptr,
+            kCFTypeDictionaryValueCallBacks.ptr,
+        ) ?: return null
         CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword)
         CFDictionarySetValue(query, kSecAttrService, service)
         CFDictionarySetValue(query, kSecAttrSynchronizable, kCFBooleanFalse)

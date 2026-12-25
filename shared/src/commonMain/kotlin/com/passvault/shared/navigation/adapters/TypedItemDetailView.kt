@@ -3,9 +3,11 @@ package com.passvault.shared.navigation.adapters
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -47,6 +49,7 @@ internal fun DetailActions(edit: () -> Unit, trash: suspend () -> Unit) {
     AdaptiveIconButton(edit, Modifier.testTag("credential.edit")) {
         Icon(Icons.Default.Edit, stringResource(Res.string.action_edit))
     }
+    Spacer(Modifier.width(4.dp))
     ConfirmItemAction(
         Res.string.item_to_trash, Res.string.item_trash_notice, "credential.delete",
         icon = Icons.Default.Delete, compact = true, action = trash,

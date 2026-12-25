@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -105,6 +106,7 @@ private fun HealthTabButton(
     Surface(
         modifier = modifier.testTag(tab.testTag())
             .defaultMinSize(minHeight = ComponentSpacing.touchTargetMin)
+            .clip(MaterialTheme.shapes.large)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         color = containerColor,
         contentColor = contentColor,
@@ -112,12 +114,13 @@ private fun HealthTabButton(
     ) {
         Row(
             modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(tab.icon(), contentDescription = null, modifier = Modifier.size(20.dp))
             Text(
                 tab.displayName.resolve(),
+                modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

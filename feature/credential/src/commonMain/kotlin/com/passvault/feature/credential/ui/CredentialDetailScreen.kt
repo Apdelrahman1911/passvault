@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.core.designsystem.components.EditorialActionRow
@@ -243,6 +244,7 @@ private fun CredentialDetailTopBar(
                     contentDescription = stringResource(Res.string.ui_edit_credential),
                 )
             }
+            Spacer(modifier = Modifier.width(Spacing.xs))
             AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.delete"),
                 onClick = { onEvent(CredentialViewModel.CredentialEvent.OnDeleteClick) },
@@ -251,6 +253,7 @@ private fun CredentialDetailTopBar(
                 Icon(
                     Icons.Default.Delete,
                     contentDescription = stringResource(Res.string.ui_delete_credential),
+                    tint = MaterialTheme.colorScheme.error,
                 )
             }
         },
@@ -553,7 +556,10 @@ private fun DeleteCredentialDialog(
         text = messageText,
         iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
         iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
-        modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog." + tag),
         materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
@@ -607,7 +613,10 @@ private fun ConfirmCredentialAction(
         text = stringResource(message),
         iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
         iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
-        modifier = Modifier.projectDialogTestTags().testTag("dialog." + tag),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog." + tag),
         materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),
@@ -674,7 +683,9 @@ private fun TotpCodeValue(
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
                 text = displayCode,
-                style = MaterialTheme.typography.headlineMedium.merge(TotpCodeStyle),
+                style = MaterialTheme.typography.headlineMedium.merge(TotpCodeStyle).copy(
+                    textDirection = TextDirection.Ltr,
+                ),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.testTag("totp.code").weight(1f),
             )
@@ -910,25 +921,17 @@ private fun CredentialFieldValueRow(
                 Modifier
             },
         )
-        val displayValue: @Composable () -> Unit = {
-            Text(
-                text = if (visible) value else "•".repeat(HIDDEN_VALUE_BULLET_COUNT),
-                // Revealed secrets use tabular monospace so similar glyphs stay distinguishable; masks keep wide dots.
-                style = when {
-                    !isPassword -> MaterialTheme.typography.bodyLarge
-                    visible -> MaterialTheme.typography.bodyLarge.merge(PassVaultTextStyles.SecureText)
-                    else -> MaterialTheme.typography.bodyLarge.copy(letterSpacing = 2.sp)
-                },
-                modifier = valueModifier,
-            )
+        val baseStyle = when {
+            !isPassword -> MaterialTheme.typography.bodyLarge
+            visible -> MaterialTheme.typography.bodyLarge.merge(PassVaultTextStyles.SecureText)
+            else -> MaterialTheme.typography.bodyLarge.copy(letterSpacing = 2.sp)
         }
-        if (forceLtr) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                displayValue()
-            }
-        } else {
-            displayValue()
-        }
+        Text(
+            text = if (visible) value else "•".repeat(HIDDEN_VALUE_BULLET_COUNT),
+            // Revealed secrets use tabular monospace so similar glyphs stay distinguishable; masks keep wide dots.
+            style = if (forceLtr) baseStyle.copy(textDirection = TextDirection.Ltr) else baseStyle,
+            modifier = valueModifier,
+        )
         if (isPassword) {
             AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.reveal"),

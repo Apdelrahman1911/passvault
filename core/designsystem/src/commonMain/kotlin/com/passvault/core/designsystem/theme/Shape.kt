@@ -42,9 +42,9 @@ object VaultShapes {
     )
 
     /**
-     * Input fields - subtle rounding
+     * Input fields - matches Material 3 OutlinedTextField default (extraSmall = 8dp)
      */
-    val InputField = RoundedCornerShape(16.dp)
+    val InputField = RoundedCornerShape(8.dp)
 
     /**
      * Buttons - medium rounding

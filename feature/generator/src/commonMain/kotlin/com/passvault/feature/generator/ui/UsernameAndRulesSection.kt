@@ -9,21 +9,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.nativra.ui.button.AdaptiveIconButton
 import com.passvault.core.crypto.LibsodiumCryptoEngine
@@ -164,14 +163,15 @@ fun UsernameAndRulesSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        SelectionContainer(Modifier.weight(1f)) {
-                            Text(
-                                alias.result,
+                    SelectionContainer(Modifier.weight(1f)) {
+                        Text(
+                            alias.result,
+                            style = LocalTextStyle.current.copy(
                                 fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.testTag("generator.alias.output"),
-                            )
-                        }
+                                textDirection = TextDirection.Ltr,
+                            ),
+                            modifier = Modifier.testTag("generator.alias.output"),
+                        )
                     }
                     if (onCopyAlias != null) {
                         AdaptiveIconButton(

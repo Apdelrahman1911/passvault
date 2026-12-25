@@ -10,6 +10,7 @@ import com.passvault.core.domain.model.VaultSessionState
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.domain.repository.lockWithBoundedRetry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -29,6 +30,7 @@ internal class CredentialUnlockWindow(
     private val observer = AndroidScreenOffObserver(context)
     private val mutex = Mutex()
     private var generation: String? = null
+    private var timeoutJob: Job? = null
 
     suspend fun unlock(activity: Activity): String? {
         val secret = if (ensureVaultReady()) {
@@ -38,13 +40,16 @@ internal class CredentialUnlockWindow(
         } ?: return null
         return try {
             mutex.withLock {
+                timeoutJob?.cancel()
+                timeoutJob = null
+                observer.stop()
                 val session = vault.unlock(secret).getOrThrow().value
                 generation = session
                 if (!observer.start { scope.launch { end(session) } }) {
                     revoke()
                     null
                 } else {
-                    scope.launch { delay(30_000); end(session) }
+                    timeoutJob = scope.launch { delay(30_000); end(session) }
                     session
                 }
             }
@@ -58,6 +63,8 @@ internal class CredentialUnlockWindow(
     }
 
     private suspend fun revoke() {
+        timeoutJob?.cancel()
+        timeoutJob = null
         val state = vault.getSessionState().first() as? VaultSessionState.Unlocked
         if (state != null && state.sessionId.value == generation) vault.lockWithBoundedRetry()
         generation = null

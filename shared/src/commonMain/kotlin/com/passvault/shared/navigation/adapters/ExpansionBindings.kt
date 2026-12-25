@@ -5,15 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Devices
@@ -21,7 +20,11 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.MoveDown
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
 import io.github.nativra.ui.button.AdaptiveIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -44,6 +47,9 @@ import com.passvault.core.designsystem.components.EditorialNavigationGroup
 import com.passvault.core.designsystem.components.EditorialNavigationRow
 import com.passvault.core.designsystem.components.EditorialPageHeader
 import com.passvault.core.designsystem.components.dockAwareBottomPadding
+import com.passvault.core.designsystem.platform.passVaultTopAppBarColors
+import com.passvault.core.designsystem.platform.scaffoldVerticalScroll
+import com.passvault.core.designsystem.tokens.Spacing
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -216,39 +222,59 @@ private fun ExpansionPageContent(
     }
 }
 
-/** Same chrome as other Settings pages: a mirrored back icon button, an editorial title and a readable column. */
+/** Settings chrome: pinned mirrored back button, editorial header, and readable column. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExpansionPageScaffold(
     page: ExpansionPage,
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // Scroll the full window but keep the readable content column at the same width as other Settings pages.
-    Box(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Column(
-            Modifier
-                .align(Alignment.TopCenter)
-                .widthIn(max = 760.dp)
-                .fillMaxWidth()
-                .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = dockAwareBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            AdaptiveIconButton(modifier = Modifier.testTag("nav.back"), onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.ui_go_back))
-            }
-            EditorialPageHeader(
-                eyebrow = stringResource(Res.string.action_settings),
-                title = stringResource(page.title),
-                subtitle = stringResource(page.summary),
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    AdaptiveIconButton(
+                        modifier = Modifier.padding(start = 8.dp).testTag("nav.back"),
+                        onClick = onBack,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(Res.string.ui_go_back),
+                        )
+                    }
+                },
+                colors = passVaultTopAppBarColors(),
             )
-            content()
+        },
+    ) { paddingValues ->
+        Box(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 760.dp)
+                    .fillMaxWidth()
+                    .scaffoldVerticalScroll(rememberScrollState(), paddingValues)
+                    .padding(
+                        start = 20.dp,
+                        top = 4.dp,
+                        end = 20.dp,
+                        bottom = dockAwareBottomPadding(Spacing.xl),
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                EditorialPageHeader(
+                    eyebrow = stringResource(Res.string.action_settings),
+                    title = stringResource(page.title),
+                    subtitle = stringResource(page.summary),
+                )
+                content()
+                Spacer(Modifier.height(Spacing.xl))
+            }
         }
     }
 }

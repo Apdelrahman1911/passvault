@@ -19,6 +19,7 @@ import android.service.credentials.CreateEntry
 import android.service.credentials.CredentialEntry
 import android.service.credentials.CredentialProviderService
 import androidx.annotation.RequiresApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,8 +36,8 @@ class PassVaultCredentialProviderService : CredentialProviderService() {
         request: BeginGetCredentialRequest, cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
     ) {
-        scope.launch {
-            runCatching {
+        val job = scope.launch {
+            try {
                 cancellationSignal.throwIfCanceled()
                 val response = BeginGetCredentialResponse.Builder()
                 val backend = vault
@@ -45,11 +46,14 @@ class PassVaultCredentialProviderService : CredentialProviderService() {
                     addGetEntries(response, backend, caller, request)
                 }
                 cancellationSignal.throwIfCanceled()
-                response.build()
-            }.fold(callback::onResult) {
+                callback.onResult(response.build())
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
                 callback.onError(GetCredentialException(GetCredentialException.TYPE_INTERRUPTED))
             }
         }
+        cancellationSignal.setOnCancelListener { job.cancel() }
     }
 
     private suspend fun addGetEntries(
@@ -78,8 +82,8 @@ class PassVaultCredentialProviderService : CredentialProviderService() {
         request: BeginCreateCredentialRequest, cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>,
     ) {
-        scope.launch {
-            runCatching {
+        val job = scope.launch {
+            try {
                 cancellationSignal.throwIfCanceled()
                 val response = BeginCreateCredentialResponse.Builder()
                 vault?.let { backend ->
@@ -89,11 +93,14 @@ class PassVaultCredentialProviderService : CredentialProviderService() {
                     }
                 }
                 cancellationSignal.throwIfCanceled()
-                response.build()
-            }.fold(callback::onResult) {
+                callback.onResult(response.build())
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
                 callback.onError(CreateCredentialException(CreateCredentialException.TYPE_INTERRUPTED))
             }
         }
+        cancellationSignal.setOnCancelListener { job.cancel() }
     }
 
     private fun verifyOptional(info: CallingAppInfo?, backend: CredentialVault) =

@@ -100,33 +100,49 @@ fun UnlockScreen(
         )
     }
     if (state.showRecoveryInfo) {
-        val okLabel = stringResource(Res.string.ui_ok)
-        val recoveryMessage = stringResource(Res.string.ui_unlock_recovery_warning)
-        AdaptiveAlertDialog(
-            onConfirm = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
-            onDismiss = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
-            confirmText = okLabel,
-            dismissText = "",
-            title = stringResource(Res.string.ui_master_password_recovery),
-            text = recoveryMessage,
-            modifier = Modifier.projectDialogTestTags().testTag("dialog.recovery"),
-            materialIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-            materialText = {
-                Text(
-                    recoveryMessage,
-                    modifier = Modifier.testTag("unlock.recoveryInfo"),
-                )
-            },
-            materialConfirmButton = {
-                TextButton(
-                    modifier = Modifier.testTag("dialog.close"),
-                    onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
-                ) {
-                    Text(okLabel)
-                }
-            },
-        )
+        UnlockRecoveryDialog(onEvent)
     }
+}
+
+@Composable
+private fun UnlockRecoveryDialog(
+    onEvent: (UnlockViewModel.UnlockEvent) -> Unit,
+) {
+    val okLabel = stringResource(Res.string.ui_ok)
+    val recoveryMessage = stringResource(Res.string.ui_unlock_recovery_warning)
+    AdaptiveAlertDialog(
+        onConfirm = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+        onDismiss = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+        confirmText = okLabel,
+        dismissText = "",
+        title = stringResource(Res.string.ui_master_password_recovery),
+        text = recoveryMessage,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.recovery"),
+        materialIcon = {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        materialText = {
+            Text(
+                recoveryMessage,
+                modifier = Modifier.testTag("unlock.recoveryInfo"),
+            )
+        },
+        materialConfirmButton = {
+            TextButton(
+                modifier = Modifier.testTag("dialog.close"),
+                onClick = { onEvent(UnlockViewModel.UnlockEvent.OnDismissRecoveryInfo) },
+            ) {
+                Text(okLabel)
+            }
+        },
+    )
 }
 
 @Composable
@@ -216,17 +232,17 @@ private fun LockedVaultVisual(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compact) 210.dp else 400.dp),
+            .heightIn(min = if (compact) 148.dp else 400.dp),
         shape = com.passvault.core.designsystem.theme.VaultShapes.Dialog,
         color = MaterialTheme.colorScheme.editorialSurface,
         contentColor = MaterialTheme.colorScheme.onEditorialSurface,
     ) {
         Column(
-            modifier = Modifier.padding(if (compact) Spacing.lg else Spacing.xl),
+            modifier = Modifier.padding(if (compact) Spacing.md else Spacing.xl),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Surface(
-                modifier = Modifier.size(if (compact) 52.dp else 64.dp),
+                modifier = Modifier.size(if (compact) 44.dp else 64.dp),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.onEditorialSurface,
                 contentColor = MaterialTheme.colorScheme.editorialSurface,
@@ -235,7 +251,7 @@ private fun LockedVaultVisual(
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = null,
-                        modifier = Modifier.size(if (compact) 26.dp else 30.dp),
+                        modifier = Modifier.size(if (compact) 22.dp else 30.dp),
                     )
                 }
             }
@@ -328,12 +344,13 @@ private fun UnlockErrorBanner(
 ) {
     state.errorMessage?.let { message ->
         EditorialStatusBanner(
-        modifier = Modifier.testTag(if (state.isLockedOut) "unlock.cooldown" else "unlock.error"),
+            modifier = Modifier.testTag(if (state.isLockedOut) "unlock.cooldown" else "unlock.error"),
             icon = Icons.Default.Warning,
-            title = stringResource(Res.string.ui_vault_locked),
+            title = stringResource(Res.string.error_state_title),
             message = message.resolve(),
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            inlineAction = true,
             action = if (state.isLockedOut) null else {
                 {
                     AdaptiveIconButton(

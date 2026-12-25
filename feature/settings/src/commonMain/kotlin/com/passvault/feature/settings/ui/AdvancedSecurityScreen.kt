@@ -119,10 +119,10 @@ fun AdvancedSecurityScreen(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
         )
-        if (kdfControls != null) kdfControls() else {
-            ProfileSelector(state.profile, onEvent)
-            Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
-            state.benchmarkMillis?.let { Text(it.toString() + " ms") }
+        if (kdfControls != null) {
+            kdfControls()
+        } else {
+            LegacyKdfControls(state, onEvent)
         }
         val rotate = onRotateVaultKey ?: onEvent?.let { handle ->
             { handle(SecurityCommand.ReauthenticateAndRotate) }
@@ -143,6 +143,19 @@ fun AdvancedSecurityScreen(
         }
         onOpenAuditLog?.let { Action(Res.string.settings_open_audit_log, click = it) }
         onOpenScheduledBackups?.let { Action(Res.string.item_schedule, click = it) }
+    }
+}
+
+@Composable
+private fun LegacyKdfControls(
+    state: AdvancedSecurityState,
+    onEvent: ((SecurityCommand) -> Unit)?,
+) {
+    ProfileSelector(state.profile, onEvent)
+    Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
+    state.benchmarkMillis?.let { millis ->
+        val label = stringResource(state.profile?.title ?: Res.string.exp_benchmark)
+        Text(stringResource(Res.string.kdf_measurement, label, millis))
     }
 }
 

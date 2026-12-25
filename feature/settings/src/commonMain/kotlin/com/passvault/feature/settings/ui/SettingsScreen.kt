@@ -69,6 +69,9 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val errorMessage = state.errorMessage?.resolve()
     val statusMessage = state.statusMessage?.resolve()
+    LaunchedEffect(Unit) {
+        onEvent(SettingsViewModel.SettingsEvent.OnScreenVisible)
+    }
     LaunchedEffect(errorMessage, statusMessage) {
         if (errorMessage != null) {
             snackbarHostState.showSnackbar(
@@ -318,7 +321,10 @@ private fun SettingsInfoDialog(
         dismissText = "",
         title = title.resolve(),
         text = message.resolve(),
-        modifier = Modifier.projectDialogTestTags().testTag("settings.dataInfo"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("settings.dataInfo"),
         materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.close"),

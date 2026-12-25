@@ -33,8 +33,15 @@ class LocalSyncSession(private val engine: SyncEngine, private val store: LocalV
             if (result.conflicts.isNotEmpty()) return result
             val nextCheckpoint = requireNotNull(result.checkpoint)
             if (store.commit(snapshot.generation, nextCheckpoint, result.items)) return result
-            publishedCheckpoint = nextCheckpoint
-            publishedBaseHash = snapshot.checkpoint?.headHash
+            // Only carry nextCheckpoint across retries when Attempt 1 pulled no uncommitted remote
+            // changes; otherwise a missing uncommitted remote item would look like a local deletion.
+            if (nextCheckpoint.base == snapshot.items) {
+                publishedCheckpoint = nextCheckpoint
+                publishedBaseHash = snapshot.checkpoint?.headHash
+            } else {
+                publishedCheckpoint = null
+                publishedBaseHash = null
+            }
         }
         error("Vault advanced during all local transaction attempts")
     }

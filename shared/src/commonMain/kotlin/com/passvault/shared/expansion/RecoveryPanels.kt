@@ -1,10 +1,14 @@
 package com.passvault.shared.expansion
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -160,6 +164,7 @@ private fun EmergencyEnrollment(
     var key by remember { mutableStateOf("") }
     var days by remember { mutableStateOf("7") }
     PanelInput(key, { key = it.take(256) }, Res.string.item_public_key)
+    Spacer(Modifier.height(4.dp))
     PanelInput(days, { days = it.take(2) }, Res.string.exp_waiting)
     PanelButton(Res.string.live_emergency_enroll, !task.busy && key.isNotBlank() && days.toIntOrNull() in 1..30) {
         val waiting = requireNotNull(days.toIntOrNull())

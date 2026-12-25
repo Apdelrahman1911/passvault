@@ -21,8 +21,11 @@ import com.passvault.feature.backup.BackupFile
 import com.passvault.feature.backup.BackupFileStore
 import com.passvault.feature.backup.BackupFileSelectionCancelled
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -208,7 +211,8 @@ class BackupViewModel(
                 successMessage = null,
             )
         }
-        exportJob = viewModelScope.launch {
+        var launchedJob: Job? = null
+        launchedJob = viewModelScope.launch {
             operationMutex.withLock {
                 try {
                     val file = createBackupFile(
@@ -237,17 +241,21 @@ class BackupViewModel(
                     currentCoroutineContext().ensureActive()
                     _state.update { it.withExportFailure(failure) }
                 } finally {
-                    _state.update { it.copy(isExporting = false) }
+                    if (exportJob === launchedJob) {
+                        _state.update { it.copy(isExporting = false) }
+                    }
                 }
             }
         }
+        exportJob = launchedJob
     }
 
     private fun chooseImportFile() {
         if (_state.value.hasActiveOperation) return
         filePickerJob?.cancel()
         _state.update { it.copy(isSelectingImportFile = true, importError = null) }
-        filePickerJob = viewModelScope.launch {
+        var launchedJob: Job? = null
+        launchedJob = viewModelScope.launch {
             var unclaimedFile: BackupFile? = null
             try {
                 val result = fileStore.open()
@@ -289,9 +297,12 @@ class BackupViewModel(
                         discardIgnoringFailure(fileStore, file)
                     }
                 }
-                _state.update { it.copy(isSelectingImportFile = false) }
+                if (filePickerJob === launchedJob) {
+                    _state.update { it.copy(isSelectingImportFile = false) }
+                }
             }
         }
+        filePickerJob = launchedJob
     }
 
     private fun previewImportIfPossible() {
@@ -366,7 +377,8 @@ class BackupViewModel(
     private fun launchImport(file: BackupFile, password: String) {
         importJob?.cancel()
         _state.update { it.restoreStarted() }
-        importJob = viewModelScope.launch {
+        var launchedJob: Job? = null
+        launchedJob = viewModelScope.launch {
             operationMutex.withLock {
                 var restoreCompleted = false
                 try {
@@ -417,10 +429,13 @@ class BackupViewModel(
                             discardIgnoringFailure(fileStore, file)
                         }
                     }
-                    _state.update { it.copy(isImporting = false) }
+                    if (importJob === launchedJob) {
+                        _state.update { it.copy(isImporting = false) }
+                    }
                 }
             }
         }
+        importJob = launchedJob
     }
 
     private fun cancelOperation() {
@@ -443,6 +458,19 @@ class BackupViewModel(
                 importProgress = 0,
             )
         }
+    }
+
+    override fun onCleared() {
+        val snapshot = _state.value
+        if (snapshot.selectedImportFile != null) {
+            discardSelectedImportFile(
+                CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                fileStore,
+                snapshot,
+            )
+        }
+        cancelOperation()
+        super.onCleared()
     }
 
     fun clearForLock() {

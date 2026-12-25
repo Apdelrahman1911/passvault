@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialPageHeader
 import com.passvault.core.designsystem.components.EditorialPanel
@@ -263,7 +264,13 @@ private fun MasterPasswordInput(
         onValueChange = onPasswordChanged,
         modifier = Modifier.testTag("onboard.password").fillMaxWidth().focusRequester(focusRequester),
         label = { Text(stringResource(Res.string.ui_master_password)) },
-        placeholder = { Text(stringResource(Res.string.ui_use_a_unique_passphrase)) },
+        placeholder = {
+            Text(
+                stringResource(Res.string.ui_use_a_unique_passphrase),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         visualTransformation = if (passwordVisible) {
             VisualTransformation.None
         } else {
@@ -340,7 +347,7 @@ private fun PasswordStrengthBar(
     modifier: Modifier = Modifier,
 ) {
     val (color, progress) = when (strength) {
-        PasswordStrength.TOO_SHORT -> MaterialTheme.colorScheme.outline to 0.1f
+        PasswordStrength.TOO_SHORT -> MaterialTheme.colorScheme.onSurfaceVariant to 0.1f
         PasswordStrength.VERY_WEAK -> MaterialTheme.colorScheme.error to 0.2f
         PasswordStrength.WEAK -> MaterialTheme.colorScheme.error to 0.4f
         PasswordStrength.FAIR -> MaterialTheme.colorScheme.tertiary to 0.6f

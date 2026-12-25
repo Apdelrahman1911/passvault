@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
@@ -34,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -66,9 +65,13 @@ fun DataSettingsScreen(
     expansionLinks: (@Composable () -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) {
+        viewModel.onEvent(SettingsViewModel.SettingsEvent.OnScreenVisible)
+    }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        topBar = { SettingsPinnedTopBar(onBack = onNavigateBack) },
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             DataSettingsContent(
@@ -77,7 +80,6 @@ fun DataSettingsScreen(
                 onExport = onNavigateToExport,
                 onImport = onNavigateToImport,
                 onBackup = onNavigateToBackup,
-                onBack = onNavigateBack,
                 onDismissError = { viewModel.onEvent(SettingsViewModel.SettingsEvent.OnDismissError) },
                 modifier = Modifier.scaffoldVerticalScroll(rememberScrollState(), paddingValues),
             )
@@ -92,7 +94,6 @@ private fun DataSettingsContent(
     onExport: () -> Unit,
     onImport: () -> Unit,
     onBackup: () -> Unit,
-    onBack: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -104,12 +105,11 @@ private fun DataSettingsContent(
             .padding(
                 start = ComponentSpacing.screenHorizontal,
                 end = ComponentSpacing.screenHorizontal,
-                top = ComponentSpacing.screenVertical,
+                top = Spacing.xs,
                 bottom = dockAwareBottomPadding(),
             ),
         verticalArrangement = Arrangement.spacedBy(ComponentSpacing.sectionSpacing),
     ) {
-        SettingsScrollableTopBar(onBack = onBack)
         EditorialPageHeader(
             eyebrow = stringResource(Res.string.action_settings),
             title = stringResource(Res.string.ui_data_management),
@@ -120,7 +120,7 @@ private fun DataSettingsContent(
             title = stringResource(Res.string.ui_export_vault),
             description = stringResource(Res.string.ui_backup_your_passwords_to_a_file),
             actionLabel = stringResource(Res.string.action_export),
-            actionIcon = Icons.Default.FileDownload,
+            actionIcon = Icons.Default.Upload,
             onClick = onExport,
             actionModifier = Modifier.testTag("backup.export"),
         )
@@ -129,7 +129,7 @@ private fun DataSettingsContent(
             title = stringResource(Res.string.ui_import_vault),
             description = stringResource(Res.string.ui_restore_from_a_backup_file),
             actionLabel = stringResource(Res.string.action_import),
-            actionIcon = Icons.Default.FileUpload,
+            actionIcon = Icons.Default.Download,
             onClick = onImport,
             actionModifier = Modifier.testTag("backup.import"),
             outlined = true,

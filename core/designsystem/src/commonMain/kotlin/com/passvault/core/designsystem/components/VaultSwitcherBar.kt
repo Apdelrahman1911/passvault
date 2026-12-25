@@ -135,8 +135,8 @@ private fun androidx.compose.foundation.layout.BoxScope.VaultSwitcherDropdown(
 private fun VaultSwitcherPillContent(active: VaultChoice, vaultCount: Int, canSwitch: Boolean) {
     Row(
         Modifier
-            .heightIn(min = 44.dp)
-            .padding(start = 10.dp, end = if (canSwitch) 6.dp else 10.dp, top = 8.dp, bottom = 8.dp),
+            .heightIn(min = 40.dp)
+            .padding(start = 10.dp, end = if (canSwitch) 6.dp else 10.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -462,7 +462,10 @@ private fun DiscardChangesDialog(
         text = stringResource(Res.string.ui_your_unsaved_changes_will_be_removed),
         iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
         iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.discard"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.discard"),
         materialConfirmButton = {
             TextButton(
                 modifier = Modifier.testTag("dialog.confirm"),

@@ -126,7 +126,10 @@ private fun NewFolderDialog(
 ) {
     val folderError = state.folderError?.resolve()
     AlertDialog(
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.createFolder"),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.createFolder"),
         onDismissRequest = { onEvent(VaultViewModel.VaultEvent.OnDismissNewFolder) },
         title = { Text(stringResource(Res.string.ui_new_folder)) },
         text = {
@@ -183,13 +186,23 @@ private fun DeleteFolderDialog(
         text = stringResource(Res.string.ui_delete_folder_message),
         iosConfirmButtonStyle = AlertDialogIosActionStyle.Destructive,
         iosDismissButtonStyle = AlertDialogIosActionStyle.Cancel,
-        modifier = Modifier.projectDialogTestTags().testTag("dialog.deleteFolder"),
-        materialIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .projectDialogTestTags()
+            .testTag("dialog.deleteFolder"),
+        materialIcon = {
+            Icon(
+                Icons.Default.Delete,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+        },
         materialConfirmButton = {
             FolderDialogButton(
                 text = Res.string.action_delete,
                 isWorking = isDeleting,
                 enabled = !isDeleting,
+                destructive = true,
                 onClick = { onEvent(VaultViewModel.VaultEvent.OnConfirmDeleteFolder) },
             )
         },
@@ -210,13 +223,19 @@ private fun FolderDialogButton(
     text: org.jetbrains.compose.resources.StringResource,
     isWorking: Boolean,
     enabled: Boolean,
+    destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
     TextButton(modifier = Modifier.testTag("dialog.confirm"), onClick = onClick, enabled = enabled) {
         if (isWorking) {
             AdaptiveCircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         } else {
-            Text(stringResource(text))
+            val color = if (destructive) {
+                MaterialTheme.colorScheme.error
+            } else {
+                androidx.compose.ui.graphics.Color.Unspecified
+            }
+            Text(text = stringResource(text), color = color)
         }
     }
 }
@@ -269,8 +288,8 @@ private fun CompactCredentialList(
 @Composable
 private fun CompactListHeader(state: VaultViewModel.VaultState, onEvent: (VaultViewModel.VaultEvent) -> Unit) {
     Column(
-        modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.xs),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        modifier = Modifier.padding(top = 0.dp, bottom = 0.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         LocalVaultCatalogControls.current?.let { catalog ->
             Box(Modifier.padding(horizontal = ComponentSpacing.screenHorizontal)) { catalog() }
@@ -321,45 +340,45 @@ private fun CompactFolderFilters(
     state: VaultViewModel.VaultState,
     onEvent: (VaultViewModel.VaultEvent) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        LazyRow(
-            modifier = Modifier.testTag("vault.folder.row"),
-            contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            item {
-                FolderFilterChip(
-                    modifier = Modifier.testTag("vault.folder.all"),
-                    label = stringResource(Res.string.ui_all_folders),
-                    selected = state.selectedFolderId == null,
-                    onClick = { onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null)) },
-                )
-            }
-            items(state.folders, key = { it.id.value }) { folder ->
-                FolderFilterChip(
-                    modifier = Modifier.testTag("vault.folder.row.${folder.id.value}"),
-                    label = folder.name,
-                    selected = state.selectedFolderId == folder.id,
-                    onClick = {
-                        onEvent(VaultViewModel.VaultEvent.OnFolderSelected(folder.id.value))
-                    },
-                )
-            }
-            item {
-                AssistChip(
-                    modifier = Modifier.testTag("vault.folder.add"),
-                    onClick = { onEvent(VaultViewModel.VaultEvent.OnNewFolderClick) },
-                    label = { Text(stringResource(Res.string.ui_new_folder)) },
-                )
-            }
+    val selectedFolderId = state.selectedFolderId
+    val canDeleteSelectedFolder =
+        selectedFolderId != null && state.folders.any { it.id == selectedFolderId }
+    LazyRow(
+        modifier = Modifier.testTag("vault.folder.row"),
+        contentPadding = PaddingValues(horizontal = ComponentSpacing.screenHorizontal),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        item {
+            FolderFilterChip(
+                modifier = Modifier.testTag("vault.folder.all"),
+                label = stringResource(Res.string.ui_all_folders),
+                selected = state.selectedFolderId == null,
+                onClick = { onEvent(VaultViewModel.VaultEvent.OnFolderSelected(null)) },
+            )
         }
-        val selectedFolderId = state.selectedFolderId
-        if (selectedFolderId != null && state.folders.any { it.id == selectedFolderId }) {
-            Row(modifier = Modifier.padding(horizontal = ComponentSpacing.screenHorizontal)) {
+        items(state.folders, key = { it.id.value }) { folder ->
+            FolderFilterChip(
+                modifier = Modifier.testTag("vault.folder.row.${folder.id.value}"),
+                label = folder.name,
+                selected = state.selectedFolderId == folder.id,
+                onClick = {
+                    onEvent(VaultViewModel.VaultEvent.OnFolderSelected(folder.id.value))
+                },
+            )
+        }
+        if (canDeleteSelectedFolder && selectedFolderId != null) {
+            item(key = "delete-folder") {
                 SelectedFolderDeleteChip {
                     onEvent(VaultViewModel.VaultEvent.OnDeleteFolderClick(selectedFolderId))
                 }
             }
+        }
+        item {
+            AssistChip(
+                modifier = Modifier.testTag("vault.folder.add"),
+                onClick = { onEvent(VaultViewModel.VaultEvent.OnNewFolderClick) },
+                label = { Text(stringResource(Res.string.ui_new_folder)) },
+            )
         }
     }
 }
@@ -657,8 +676,8 @@ private fun EmptyState(
         .padding(
             start = ComponentSpacing.screenHorizontal,
             end = ComponentSpacing.screenHorizontal,
-            top = if (compact) Spacing.xs else Spacing.lg,
-            bottom = if (compact) Spacing.md else dockAwareBottomPadding(Spacing.lg),
+            top = if (compact) 0.dp else Spacing.lg,
+            bottom = if (compact) Spacing.sm else dockAwareBottomPadding(Spacing.lg),
         )
     Box(
         modifier = containerModifier,
@@ -667,12 +686,15 @@ private fun EmptyState(
         EditorialPanel(
             modifier = Modifier.widthIn(max = 520.dp),
             contentPadding = if (compact) {
-                PaddingValues(horizontal = Spacing.md, vertical = Spacing.smMd)
+                PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
             } else {
                 PaddingValues(Spacing.xl)
             },
+            verticalArrangement = Arrangement.spacedBy(
+                if (compact) Spacing.xs else ComponentSpacing.cardContentSpacing,
+            ),
         ) {
-            EmptyStateIcon(compact = compact)
+            if (!compact) EmptyStateIcon(compact = false)
             EmptyStateCopy(hasCredentials, compact = compact)
             EmptyStateAction(hasCredentials, onAddClick, onClearFilters)
         }

@@ -1,16 +1,21 @@
 package com.passvault.shared.expansion
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.SecureTextField
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.platform.projectDialogTestTags
+import com.passvault.core.designsystem.theme.VaultShapes
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.shared.navigation.adapters.ExpansionPanel
 import kotlinx.coroutines.CancellationException
@@ -90,31 +97,48 @@ internal fun ExpansionDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialog(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp).projectDialogTestTags(),
         onDismissRequest = { if (dismissible) dismiss() },
         title = { Text(stringResource(title)) },
         text = {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (task.busy) AdaptiveCircularProgressIndicator()
                 task.message?.let { Text(stringResource(it)) }
                 content()
             }
         },
-        confirmButton = { PanelButton(Res.string.action_close, enabled = dismissible, onClick = dismiss) },
+        confirmButton = {
+            TextButton(onClick = dismiss, enabled = dismissible) {
+                Text(stringResource(Res.string.action_close))
+            }
+        },
     )
 }
 
 @Composable
 internal fun PanelButton(label: StringResource, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled) { Text(stringResource(label)) }
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        border = BorderStroke(
+            1.dp,
+            if (enabled) {
+                MaterialTheme.colorScheme.outline
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
+    ) { Text(stringResource(label)) }
 }
 
 @Composable
 internal fun PanelInput(value: String, change: (String) -> Unit, label: StringResource, multiLine: Boolean = false) {
     OutlinedTextField(
         value, change, modifier = Modifier.fillMaxWidth(), singleLine = !multiLine, maxLines = 6,
+        shape = VaultShapes.InputField,
         label = { Text(stringResource(label)) },
     )
 }
