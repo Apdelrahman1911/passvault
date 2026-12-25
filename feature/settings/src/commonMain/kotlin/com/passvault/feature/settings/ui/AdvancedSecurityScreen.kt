@@ -122,7 +122,10 @@ fun AdvancedSecurityScreen(
         if (kdfControls != null) kdfControls() else {
             ProfileSelector(state.profile, onEvent)
             Action(Res.string.exp_benchmark, onEvent != null) { onEvent?.invoke(SecurityCommand.Benchmark) }
-            state.benchmarkMillis?.let { Text(it.toString() + " ms") }
+            state.benchmarkMillis?.let { millis ->
+                val label = stringResource(state.profile?.title ?: Res.string.exp_benchmark)
+                Text(stringResource(Res.string.kdf_measurement, label, millis))
+            }
         }
         val rotate = onRotateVaultKey ?: onEvent?.let { handle ->
             { handle(SecurityCommand.ReauthenticateAndRotate) }

@@ -340,7 +340,7 @@ private fun PasswordStrengthBar(
     modifier: Modifier = Modifier,
 ) {
     val (color, progress) = when (strength) {
-        PasswordStrength.TOO_SHORT -> MaterialTheme.colorScheme.outline to 0.1f
+        PasswordStrength.TOO_SHORT -> MaterialTheme.colorScheme.onSurfaceVariant to 0.1f
         PasswordStrength.VERY_WEAK -> MaterialTheme.colorScheme.error to 0.2f
         PasswordStrength.WEAK -> MaterialTheme.colorScheme.error to 0.4f
         PasswordStrength.FAIR -> MaterialTheme.colorScheme.tertiary to 0.6f

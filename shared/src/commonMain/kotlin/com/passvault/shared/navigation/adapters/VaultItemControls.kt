@@ -6,12 +6,19 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import com.passvault.core.designsystem.components.EditorialRowDivider
 import com.passvault.core.designsystem.components.EditorialBadge
 import com.passvault.core.designsystem.components.EditorialIconTile
@@ -111,16 +118,29 @@ internal fun ItemAction(
         }
         return
     }
-    if (tonal) {
-        FilledTonalButton(
-            onClick = click, enabled = enabled && !busy, modifier = modifier,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        ) { Text(stringResource(label)) }
-    } else {
-        TextButton(modifier = modifier, enabled = enabled && !busy, onClick = click) { Text(stringResource(label)) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (tonal) {
+            FilledTonalButton(
+                onClick = click, enabled = enabled && !busy, modifier = modifier,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) { Text(stringResource(label)) }
+        } else {
+            TextButton(modifier = modifier, enabled = enabled && !busy, onClick = click) {
+                Text(stringResource(label))
+            }
+        }
+        if (busy) AdaptiveCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        if (failed) {
+            Text(
+                stringResource(Res.string.error_credential_invalid_data),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
-    if (busy) AdaptiveCircularProgressIndicator(Modifier.padding(4.dp))
-    if (failed) Text(stringResource(Res.string.error_credential_invalid_data))
 }
 
 internal fun dateValue(date: String) = if (date.length == 10)
@@ -479,7 +499,11 @@ internal fun LegacyExpiryAction(access: VaultItemAccess, id: CredentialId, expir
         var date by remember(expiresAt) { mutableStateOf(expiresAt.dateText()) }
         AlertDialog(
             onDismissRequest = { open = false },
-            text = { ExpiryField(date) { date = it } },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ExpiryField(date) { date = it }
+                }
+            },
             confirmButton = {
                 ItemAction(Res.string.action_save, date.isEmpty() || dateValue(date) != null) {
                     val expiry = if (date == expiresAt.dateText()) expiresAt else dateValue(date)
@@ -511,10 +535,22 @@ internal fun TypedItemEditor(access: VaultItemAccess, id: CredentialId, dismiss:
     DisposableEffect(id) { onDispose { item?.clearSensitiveValues() } }
     when {
         failed -> {
-            Text(stringResource(Res.string.error_vault_load))
-            ItemAction(Res.string.action_retry) { retry++ }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(Res.string.error_vault_load))
+                ItemAction(Res.string.action_retry) { retry++ }
+                TextButton(onClick = dismiss) { Text(stringResource(Res.string.action_back)) }
+            }
         }
-        item == null -> AdaptiveCircularProgressIndicator()
+        item == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AdaptiveCircularProgressIndicator()
+        }
         else -> {
             val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
             if (lifecycle == Lifecycle.State.RESUMED) item?.let { EditItem(access, it, dismiss, saved) }

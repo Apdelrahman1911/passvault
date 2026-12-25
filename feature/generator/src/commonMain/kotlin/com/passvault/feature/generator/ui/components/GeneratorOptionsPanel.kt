@@ -232,13 +232,21 @@ private fun SeparatorOptions(
     ) {
         listOf("-", "_", " ", ".").forEach { separator ->
             FilterChip(
-                modifier = Modifier.testTag("generator.separator"),
+                modifier = Modifier.testTag("generator.separator.${separatorTagKey(separator)}"),
                 selected = selectedSeparator == separator,
                 onClick = { onSeparatorChange(separator) },
                 label = { Text(separatorLabel(separator)) },
             )
         }
     }
+}
+
+private fun separatorTagKey(separator: String): String = when (separator) {
+    "-" -> "hyphen"
+    "_" -> "underscore"
+    " " -> "space"
+    "." -> "dot"
+    else -> separator
 }
 
 @Composable

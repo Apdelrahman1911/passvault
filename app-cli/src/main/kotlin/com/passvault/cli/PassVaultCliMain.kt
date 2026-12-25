@@ -241,16 +241,23 @@ class PassVaultCli(
         val length = options["--length"]?.toInt() ?: if (phrase) 16 else 24
         require(length in 8..128)
         if (phrase) require(length >= 16)
-        val value = if (phrase) {
-            val random = SecureRandom()
-            List(length) { words[random.nextInt(words.size)] }.joinToString("-")
-        } else {
-            runBlocking {
-                SecurePasswordGenerator(DesktopCryptoEngine()).generate(PasswordGenerationOptions(length)).getOrThrow()
+        if ("--reveal" !in args) return report(JsonPrimitive("[redacted]"), json)
+        return reveal(json) {
+            if (phrase) {
+                val random = SecureRandom()
+                val joined = List(length) {
+                    adjectives[random.nextInt(adjectives.size)] + nouns[random.nextInt(nouns.size)]
+                }.joinToString("-")
+                joined.toCharArray()
+            } else {
+                runBlocking {
+                    SecurePasswordGenerator(DesktopCryptoEngine())
+                        .generate(PasswordGenerationOptions(length))
+                        .getOrThrow()
+                        .toCharArray()
+                }
             }
         }
-        if ("--reveal" in args) return reveal(json) { value.toCharArray() }
-        return report(JsonPrimitive("[redacted]"), json)
     }
 
     private fun report(data: JsonElement, json: Boolean): Int {
@@ -270,7 +277,18 @@ class PassVaultCli(
     }
 
     private companion object {
-        val words = "amber ash birch cedar clay cloud coral dune fern flint frost jade lake leaf moss pine".split(' ')
+        val adjectives = listOf(
+            "amber", "azure", "brave", "breezy", "bright", "calm", "clever", "coral",
+            "crisp", "eager", "emerald", "gentle", "golden", "happy", "honest", "ivory",
+            "jolly", "kind", "lively", "lunar", "mellow", "misty", "noble", "quiet",
+            "rapid", "rosy", "silver", "steady", "sunny", "swift", "vivid", "warm",
+        )
+        val nouns = listOf(
+            "acorn", "anchor", "badger", "beacon", "birch", "canyon", "cedar", "comet",
+            "dolphin", "ember", "falcon", "fern", "glacier", "harbor", "heron", "island",
+            "jasmine", "lantern", "maple", "meadow", "meteor", "ocean", "orchid", "pebble",
+            "pine", "river", "robin", "summit", "thunder", "willow", "zephyr", "zinnia",
+        )
     }
 }
 

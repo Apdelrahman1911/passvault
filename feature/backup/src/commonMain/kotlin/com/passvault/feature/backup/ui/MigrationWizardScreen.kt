@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
@@ -307,7 +309,10 @@ private fun ExportRiskDialog(wizard: MigrationWizard, state: MigrationState) {
         onDismissRequest = { wizard.confirm(false) },
         title = { Text(stringResource(Res.string.exp_export)) },
         text = {
-            Column {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(state.exportFormat.title)
                 Text(stringResource(Res.string.exp_risk))
                 wizard.exportFormatDetails?.let { Text(it.resolve()) }

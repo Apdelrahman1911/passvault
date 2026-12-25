@@ -4,9 +4,6 @@ package com.passvault.feature.credential.ui
 
 import com.passvault.core.designsystem.platform.projectDialogTestTags
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.text.resolve
@@ -75,6 +72,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.core.designsystem.components.EditorialActionRow
@@ -671,14 +669,14 @@ private fun TotpCodeValue(
         return
     }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(
-                text = displayCode,
-                style = MaterialTheme.typography.headlineMedium.merge(TotpCodeStyle),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.testTag("totp.code").weight(1f),
-            )
-        }
+        Text(
+            text = displayCode,
+            style = MaterialTheme.typography.headlineMedium.merge(TotpCodeStyle).copy(
+                textDirection = TextDirection.Ltr,
+            ),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.testTag("totp.code").weight(1f),
+        )
         AdaptiveIconButton(modifier = Modifier.testTag("totp.copy"), onClick = onCopy) {
             Icon(
                 imageVector = Icons.Default.ContentCopy,
@@ -910,25 +908,17 @@ private fun CredentialFieldValueRow(
                 Modifier
             },
         )
-        val displayValue: @Composable () -> Unit = {
-            Text(
-                text = if (visible) value else "•".repeat(HIDDEN_VALUE_BULLET_COUNT),
-                // Revealed secrets use tabular monospace so similar glyphs stay distinguishable; masks keep wide dots.
-                style = when {
-                    !isPassword -> MaterialTheme.typography.bodyLarge
-                    visible -> MaterialTheme.typography.bodyLarge.merge(PassVaultTextStyles.SecureText)
-                    else -> MaterialTheme.typography.bodyLarge.copy(letterSpacing = 2.sp)
-                },
-                modifier = valueModifier,
-            )
+        val baseStyle = when {
+            !isPassword -> MaterialTheme.typography.bodyLarge
+            visible -> MaterialTheme.typography.bodyLarge.merge(PassVaultTextStyles.SecureText)
+            else -> MaterialTheme.typography.bodyLarge.copy(letterSpacing = 2.sp)
         }
-        if (forceLtr) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                displayValue()
-            }
-        } else {
-            displayValue()
-        }
+        Text(
+            text = if (visible) value else "•".repeat(HIDDEN_VALUE_BULLET_COUNT),
+            // Revealed secrets use tabular monospace so similar glyphs stay distinguishable; masks keep wide dots.
+            style = if (forceLtr) baseStyle.copy(textDirection = TextDirection.Ltr) else baseStyle,
+            modifier = valueModifier,
+        )
         if (isPassword) {
             AdaptiveIconButton(
                 modifier = Modifier.testTag("credential.reveal"),

@@ -114,6 +114,7 @@ class EmergencyAccessService private constructor(
         load()
         require(days in 1..30 && grants.size < MAX_GRANTS)
         require(recipient.algorithm in setOf("X25519", "XDH"))
+        rawPublicKey(recipient.encoded)
         gate.consume(SensitiveAction.EMERGENCY_ENROLL, enrollmentTarget(recipient, days))
         val id = UUID.randomUUID()
         grants[id] = Grant(recipient, days)

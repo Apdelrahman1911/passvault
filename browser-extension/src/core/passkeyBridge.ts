@@ -1,3 +1,4 @@
+import { getDomain } from 'tldts'
 import { canonicalOrigin } from './originMatcher.ts'
 
 export function validRp(origin: string, rp: string) {
@@ -5,7 +6,11 @@ export function validRp(origin: string, rp: string) {
     if (!verified || typeof rp !== 'string' || !/^[a-z0-9.-]+$/.test(rp) || !canonicalOrigin('https://' + rp))
         return false
     const host = new URL(verified).hostname
-    return host === rp || host.endsWith('.' + rp)
+    const registrable = getDomain(host, { allowPrivateDomains: true })
+    if (!registrable) return false
+    const hostWithinRp = host === rp || host.endsWith('.' + rp)
+    const rpWithinRegistrable = rp === registrable || rp.endsWith('.' + registrable)
+    return hostWithinRp && rpWithinRegistrable
 }
 function validChallenge(value: unknown): boolean {
     if (

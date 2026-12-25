@@ -137,4 +137,42 @@ class SyncSafetyTest {
         assertFails { SyncWire.decode<Int>(byteArrayOf(24, 1)) }
         assertFails { SyncWire.decode<Int>(byteArrayOf(0, 0)) }
     }
+
+    @Test fun localSyncRetryDoesNotDeleteUncommittedRemoteItemOnConcurrentLocalEdit() = runTest {
+        val alice = f.engine("alice")
+        val bob = f.engine("bob")
+        val initial = alice.sync(null, mapOf("a" to mapOf("title" to "A")), 1)
+        val bobInit = bob.sync(null, mapOf("a" to mapOf("title" to "A")), 2)
+        alice.sync(initial.checkpoint, mapOf("a" to mapOf("title" to "A"), "r" to mapOf("title" to "Remote")), 3)
+
+        var generation = 1L
+        var storedCheckpoint = bobInit.checkpoint
+        var storedItems: Map<String, Map<String, String>> = mapOf("a" to mapOf("title" to "A"))
+        var failFirstCommit = true
+        val localStore = object : LocalVaultSyncStore {
+            override suspend fun snapshot(): LocalSyncSnapshot =
+                LocalSyncSnapshot(generation, storedCheckpoint, storedItems)
+
+            override suspend fun commit(
+                generation: Long,
+                checkpoint: SyncCheckpoint,
+                items: Map<String, Map<String, String>>,
+            ): Boolean {
+                if (failFirstCommit) {
+                    failFirstCommit = false
+                    this@runTest.let {
+                        storedItems = storedItems + ("l" to mapOf("title" to "Local"))
+                    }
+                    return false
+                }
+                storedCheckpoint = checkpoint
+                storedItems = items
+                return true
+            }
+        }
+
+        val result = LocalSyncSession(bob, localStore).sync(now = 4)
+        assertEquals(setOf("a", "r", "l"), result.items.keys)
+        assertEquals(setOf("a", "r", "l"), storedItems.keys)
+    }
 }

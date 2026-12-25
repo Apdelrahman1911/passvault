@@ -29,6 +29,12 @@ internal class StreamCipher(key: ByteArray, nonce: ByteArray, private val salsa:
         (bytes[it].toInt() xor block[offset++].toInt()).toByte()
     }
 
+    fun clear() {
+        state.fill(0)
+        block.fill(0)
+        offset = 0
+    }
+
     private fun refill() {
         val x = state.copyOf()
         repeat(10) {

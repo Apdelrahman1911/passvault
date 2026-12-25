@@ -67,7 +67,7 @@ fun EditorialTabs(
                     Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                         Text(
                             label,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                             style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
                             textAlign = TextAlign.Center,
                             maxLines = 1,

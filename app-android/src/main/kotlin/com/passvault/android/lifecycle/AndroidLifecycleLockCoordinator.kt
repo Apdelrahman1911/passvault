@@ -271,7 +271,11 @@ internal class AndroidLifecycleLockPolicy {
 
     fun onMemoryPressure(): AndroidLifecycleLockDecision {
         privacyCoverVisible = true
-        return requestLock(LockReason.MemoryPressure, allowForeground = true)
+        return requestLock(
+            LockReason.MemoryPressure,
+            allowForeground = true,
+            allowAfterCompletedEpisode = true,
+        )
     }
 
     fun onLockFinished(): AndroidLifecycleLockDecision {
@@ -302,8 +306,12 @@ internal class AndroidLifecycleLockPolicy {
     private fun requestLock(
         reason: LockReason,
         allowForeground: Boolean = false,
+        allowAfterCompletedEpisode: Boolean = false,
     ): AndroidLifecycleLockDecision {
-        if ((!appStopped && !allowForeground) || lockRequestedForEpisode) return AndroidLifecycleLockDecision()
+        val inFlight = lockRequestedForEpisode &&
+            (!lockFinishedForEpisode || !sensitiveContentSecuredForEpisode)
+        val alreadyLocked = if (allowAfterCompletedEpisode) inFlight else lockRequestedForEpisode
+        if ((!appStopped && !allowForeground) || alreadyLocked) return AndroidLifecycleLockDecision()
         lockRequestedForEpisode = true
         lockFinishedForEpisode = false
         sensitiveContentSecuredForEpisode = false

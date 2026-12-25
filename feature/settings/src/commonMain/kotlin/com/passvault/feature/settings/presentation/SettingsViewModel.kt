@@ -446,7 +446,8 @@ class SettingsViewModel(
         _state.update { it.beginPasswordChange() }
 
         masterPasswordChangeJob?.cancel()
-        val job = viewModelScope.launch {
+        var launchedJob: Job? = null
+        launchedJob = viewModelScope.launch {
             try {
                 val result = vaultRepository.changeMasterPassword(currentSensitive, newSensitive)
                 currentCoroutineContext().ensureActive()
@@ -483,14 +484,16 @@ class SettingsViewModel(
                     )
                 }
             } finally {
-                _state.update { it.copy(isChangingPassword = false) }
+                if (masterPasswordChangeJob === launchedJob) {
+                    _state.update { it.copy(isChangingPassword = false) }
+                }
             }
         }
-        job.invokeOnCompletion {
+        launchedJob.invokeOnCompletion {
             currentSensitive.clear()
             newSensitive.clear()
         }
-        masterPasswordChangeJob = job
+        masterPasswordChangeJob = launchedJob
     }
 
     private fun clearPasswordDialog() {

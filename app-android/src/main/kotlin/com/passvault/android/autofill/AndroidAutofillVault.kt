@@ -74,6 +74,7 @@ internal class AndroidAutofillVault(
         return try {
             val choices = list(target, form)
             check(choices.session == opened)
+            if (choices.choices.isEmpty()) return null
             val selected = choose(activity, target, choices.choices) ?: return null
             resolve(target, form, opened, selected.handle)?.let { FillResponse.Builder().addDataset(it).build() }
         } finally {
@@ -152,8 +153,10 @@ internal class AndroidAutofillVault(
             R.string.provider_fill_target, isolateProviderLabel(target.webOrigin ?: target.caller.packageName),
         )
         val dialog = AlertDialog.Builder(activity).setTitle(title)
-            .setItems(labels) { _, index -> continuation.resume(choices[index]) }
-            .setOnCancelListener { continuation.resume(null) }.show()
+            .setItems(labels) { _, index ->
+                if (continuation.isActive) continuation.resume(choices[index])
+            }
+            .setOnCancelListener { if (continuation.isActive) continuation.resume(null) }.show()
         continuation.invokeOnCancellation { activity.runOnUiThread { dialog.dismiss() } }
     }
 
@@ -180,9 +183,15 @@ internal suspend fun promptVaultPassword(
         .setPositiveButton(android.R.string.ok) { _, _ ->
             val chars = CharArray(input.length()) { input.text[it] }
             input.text.clear()
-            try { result.resume(SensitiveText.from(chars)) } finally { chars.fill('\u0000') }
-        }.setNegativeButton(android.R.string.cancel) { _, _ -> input.text.clear(); result.resume(null) }
-        .setOnCancelListener { input.text.clear(); result.resume(null) }.show()
+            val secret = try { SensitiveText.from(chars) } finally { chars.fill('\u0000') }
+            if (result.isActive) result.resume(secret) else secret.clear()
+        }.setNegativeButton(android.R.string.cancel) { _, _ ->
+            input.text.clear()
+            if (result.isActive) result.resume(null)
+        }.setOnCancelListener {
+            input.text.clear()
+            if (result.isActive) result.resume(null)
+        }.show()
     result.invokeOnCancellation { activity.runOnUiThread { input.text.clear(); dialog.dismiss() } }
 }
 

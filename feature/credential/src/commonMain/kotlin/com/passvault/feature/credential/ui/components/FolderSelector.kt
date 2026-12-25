@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import com.passvault.core.designsystem.generated.resources.Res
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.domain.model.Folder
@@ -118,6 +119,7 @@ private fun FolderSelectorField(
         onValueChange = {},
         modifier = modifier.testTag("credential.folder"),
         readOnly = true,
+        singleLine = true,
         enabled = enabled,
         isError = loadFailed,
         label = { Text(stringResource(Res.string.ui_folder)) },
@@ -167,7 +169,7 @@ private fun FolderOption(
 ) {
     DropdownMenuItem(
         modifier = Modifier.testTag("credential.folderOption.$optionId"),
-        text = { Text(label) },
+        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         onClick = onClick,
         trailingIcon = if (selected) {
             {

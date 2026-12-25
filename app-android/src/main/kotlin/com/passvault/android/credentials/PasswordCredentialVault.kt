@@ -133,8 +133,10 @@ internal class PasswordCredentialVault(
     private suspend fun choose(activity: Activity, title: String, labels: List<String>): Int? =
         suspendCancellableCoroutine { continuation ->
             val dialog = AlertDialog.Builder(activity).setTitle(title)
-                .setItems(labels.toTypedArray()) { _, index -> continuation.resume(index) }
-                .setOnCancelListener { continuation.resume(null) }.show()
+                .setItems(labels.toTypedArray()) { _, index ->
+                    if (continuation.isActive) continuation.resume(index)
+                }
+                .setOnCancelListener { if (continuation.isActive) continuation.resume(null) }.show()
             continuation.invokeOnCancellation { activity.runOnUiThread { dialog.dismiss() } }
         }
 

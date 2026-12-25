@@ -155,6 +155,11 @@ internal fun ObserveAuthenticationNavigationEffects(context: RouteAdapterContext
                     }
                 OnboardingViewModel.OnboardingEffect.NavigateBack ->
                     if (route is AuthRoute) context.popAfterGuard(token)
+                OnboardingViewModel.OnboardingEffect.NavigateToUnlock ->
+                    if (route is AuthRoute) {
+                        context.onboardingViewModel.clearForLock()
+                        context.navigator.requireAuthentication()
+                    }
                 OnboardingViewModel.OnboardingEffect.NavigateToVault -> Unit
             }
         }

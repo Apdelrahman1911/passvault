@@ -1,7 +1,12 @@
 package com.passvault.shared.navigation.adapters
 
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -118,10 +123,23 @@ private fun ConfirmKdfProfile(
         onDismissRequest = dismiss,
         title = { Text(stringResource(presets.getValue(profile))) },
         text = {
-            Column {
-                SecureTextField(password, { password = it }, label = stringResource(Res.string.ui_master_password))
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SecureTextField(
+                    password,
+                    { password = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = stringResource(Res.string.ui_master_password),
+                )
                 Row(
-                    Modifier.toggleable(allowDowngrade, role = Role.Checkbox, onValueChange = { allowDowngrade = it }),
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(allowDowngrade, role = Role.Checkbox, onValueChange = { allowDowngrade = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Checkbox(allowDowngrade, onCheckedChange = null)
                     Text(stringResource(Res.string.kdf_allow_downgrade))

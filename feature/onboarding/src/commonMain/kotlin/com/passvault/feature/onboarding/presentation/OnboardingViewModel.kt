@@ -52,9 +52,12 @@ class OnboardingViewModel(
             OnboardingEvent.OnCreateVaultClick -> continueToConfirmation()
             OnboardingEvent.OnConfirmPasswordClick -> createAndVerifyVault()
             OnboardingEvent.OnBackClick -> {
-                if (!_state.value.isLoading && !_state.value.vaultCreated) {
+                if (!_state.value.isLoading) {
+                    val created = _state.value.vaultCreated
                     clearPasswordInputs()
-                    _effect.tryEmit(OnboardingEffect.NavigateBack)
+                    _effect.tryEmit(
+                        if (created) OnboardingEffect.NavigateToUnlock else OnboardingEffect.NavigateBack,
+                    )
                 }
             }
             OnboardingEvent.OnCompleteSetupClick -> completeOnboarding()
@@ -280,12 +283,18 @@ class OnboardingViewModel(
                 } else {
                     currentCoroutineContext().ensureActive()
                     showCreationError(uiText(Res.string.error_vault_setup_verify))
+                    if (_state.value.vaultCreated) {
+                        _effect.tryEmit(OnboardingEffect.NavigateToUnlock)
+                    }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
                 showCreationError(uiText(Res.string.error_vault_setup_finish))
+                if (_state.value.vaultCreated) {
+                    _effect.tryEmit(OnboardingEffect.NavigateToUnlock)
+                }
             } finally {
                 _state.update { it.copy(isLoading = false) }
             }
@@ -377,6 +386,7 @@ class OnboardingViewModel(
         data object NavigateToMasterPasswordCreation : OnboardingEffect
         data object NavigateToMasterPasswordConfirmation : OnboardingEffect
         data object NavigateToSecurityExplanation : OnboardingEffect
+        data object NavigateToUnlock : OnboardingEffect
         data object NavigateToVault : OnboardingEffect
     }
 

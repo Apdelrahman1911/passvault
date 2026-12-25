@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import io.github.nativra.ui.progress.AdaptiveCircularProgressIndicator
@@ -296,7 +297,10 @@ internal fun HealthEmptyState(title: String, message: String) {
 internal fun ErrorBanner(message: String, onRetry: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
     ) {
         Row(
             modifier = Modifier.padding(ComponentSpacing.cardPadding),
@@ -309,7 +313,13 @@ internal fun ErrorBanner(message: String, onRetry: () -> Unit) {
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            TextButton(modifier = Modifier.testTag("health.retry"), onClick = onRetry) {
+            TextButton(
+                modifier = Modifier.testTag("health.retry"),
+                onClick = onRetry,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
                 Text(stringResource(Res.string.action_retry))
             }
         }

@@ -15,6 +15,8 @@ import org.koin.core.context.GlobalContext
 
 @RequiresApi(26)
 class ProviderAuthActivity : ComponentActivity() {
+    private var saveDialog: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
@@ -25,12 +27,20 @@ class ProviderAuthActivity : ComponentActivity() {
             return
         }
         if (ticket.save) {
-            AlertDialog.Builder(this).setTitle(ticket.target.webOrigin ?: ticket.target.caller.packageName)
+            saveDialog = AlertDialog.Builder(this)
+                .setTitle(ticket.target.webOrigin ?: ticket.target.caller.packageName)
                 .setMessage(ticket.choice?.let { "${it.maskedAccount} · ${it.vaultName}" })
                 .setPositiveButton(android.R.string.ok) { _, _ -> redeem(vault, ticket) }
                 .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
-                .setOnCancelListener { finish() }.show()
+                .setOnCancelListener { finish() }
+                .show()
         } else redeem(vault, ticket)
+    }
+
+    override fun onDestroy() {
+        saveDialog?.dismiss()
+        saveDialog = null
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")

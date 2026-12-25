@@ -1,6 +1,7 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
@@ -110,11 +111,20 @@ internal fun PayloadInputs(type: VaultItemType, fields: List<PayloadField>, chan
                 if (next == null) {
                     FieldInput(type, field, changes)
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(if (field.key == "host") 1.6f else 1f)) {
-                            FieldInput(type, field, changes)
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (maxWidth < 420.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                FieldInput(type, field, changes)
+                                FieldInput(type, next, changes)
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.weight(if (field.key == "host") 1.6f else 1f)) {
+                                    FieldInput(type, field, changes)
+                                }
+                                Column(Modifier.weight(1f)) { FieldInput(type, next, changes) }
+                            }
                         }
-                        Column(Modifier.weight(1f)) { FieldInput(type, next, changes) }
                     }
                 }
             }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
@@ -263,7 +265,10 @@ internal fun RestoreConfirmationDialog(
         icon = { Icon(Icons.Default.Lock, contentDescription = null) },
         title = { Text(stringResource(Res.string.ui_replace_the_current_vault)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(stringResource(Res.string.ui_restore_backup_confirmation_message))
                 warning?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             }

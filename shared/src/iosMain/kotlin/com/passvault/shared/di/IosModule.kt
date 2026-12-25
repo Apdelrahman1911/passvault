@@ -19,7 +19,7 @@ import org.koin.dsl.module
 val iosModule = module {
     single<Any> { Unit }
     single<AppSettingsStore> { IosAppSettingsStore() }
-    single<ClipboardService> { IosClipboardService() }
+    single<ClipboardService> { IosClipboardService(get()) }
     singleOf(::IosBiometricKeyStore) {
         bind<BiometricKeyStore>()
         bind<BiometricPromptController>()

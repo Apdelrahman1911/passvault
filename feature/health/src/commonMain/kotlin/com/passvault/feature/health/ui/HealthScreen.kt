@@ -395,7 +395,7 @@ private fun HealthActions(
         )
     }
     AdaptiveIconButton(
-        modifier = Modifier.testTag("health.retry"),
+        modifier = Modifier.testTag("health.refresh"),
         onClick = { onEvent(HealthViewModel.HealthEvent.OnRefreshScan) },
         enabled = !state.isLoading,
     ) {

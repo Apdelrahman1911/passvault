@@ -8,8 +8,10 @@ import com.passvault.core.designsystem.generated.resources.error_vault_setup_exi
 import com.passvault.core.designsystem.text.UiText
 import com.passvault.core.domain.model.MasterPasswordPolicy
 import com.passvault.core.domain.model.SensitiveText
+import com.passvault.core.domain.model.SessionId
 import com.passvault.core.domain.model.VaultSessionState
 import com.passvault.core.domain.model.codePointLength
+import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.testing.fakes.FakeVaultRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -212,6 +214,26 @@ class OnboardingViewModelTest {
         assertNull(viewModel.state.value.errorMessage)
         assertFalse(viewModel.state.value.passwordsMatch)
         assertFalse(viewModel.state.value.vaultCreated)
+    }
+
+    @Test
+    fun `unlock failure after vault creation routes to unlock instead of deadlocking`() = runTest(dispatcher) {
+        val failingUnlockRepo = object : VaultRepository by repository {
+            override suspend fun unlock(masterPassword: SensitiveText): Result<SessionId> =
+                Result.failure(IllegalStateException("unlock failed"))
+        }
+        val viewModel = OnboardingViewModel(failingUnlockRepo)
+        enterMatchingPassword(viewModel)
+
+        viewModel.effect.test {
+            viewModel.onEvent(OnboardingViewModel.OnboardingEvent.OnConfirmPasswordClick)
+            runCurrent()
+
+            assertIs<OnboardingViewModel.OnboardingEffect.NavigateToUnlock>(awaitItem())
+            assertTrue(viewModel.state.value.vaultCreated)
+            assertFalse(viewModel.state.value.isLoading)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     private fun enterMatchingPassword(viewModel: OnboardingViewModel) {

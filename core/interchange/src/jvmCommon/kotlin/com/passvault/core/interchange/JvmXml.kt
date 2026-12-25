@@ -1,6 +1,7 @@
 package com.passvault.core.interchange
 
 import java.io.StringReader
+import javax.xml.XMLConstants
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
@@ -11,9 +12,18 @@ internal actual fun xmlTree(text: String): XmlNode {
     var total = 0
     val document = XmlNode("", emptyMap())
     stack.add(document)
-    val parser = SAXParserFactory.newInstance().newSAXParser().xmlReader
-    parser.setFeature("http://xml.org/sax/features/external-general-entities", false)
-    parser.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+    val factory = SAXParserFactory.newInstance().apply {
+        isXIncludeAware = false
+        setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        setFeature("http://xml.org/sax/features/external-general-entities", false)
+        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+    }
+    val saxParser = factory.newSAXParser()
+    runCatching { saxParser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
+    runCatching { saxParser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+    val parser = saxParser.xmlReader
     parser.contentHandler = object : DefaultHandler() {
         override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
             require(stack.size <= 64 && ++total <= 100_000 && attributes.length <= 256)

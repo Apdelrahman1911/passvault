@@ -143,7 +143,10 @@ private fun ColumnScope.DatabaseRecoveryActions(
         Button(
             onClick = onRequestConfirmation,
             enabled = !isPreserving,
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            ),
             modifier = Modifier.testTag("bootstrap.preserveReset").fillMaxWidth(),
         ) {
             if (isPreserving) {

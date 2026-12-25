@@ -1,6 +1,8 @@
 package com.passvault.shared.navigation.adapters
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -447,7 +449,10 @@ private fun CatalogCommandDialogBody(
     entries: List<VaultCatalogEntry>,
 ) {
     val submitError = state.submitError
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         if (state.action != CatalogCommand.Create) {
             entries.singleOrNull { it.id == target }?.let { Text(it.name) }
         }

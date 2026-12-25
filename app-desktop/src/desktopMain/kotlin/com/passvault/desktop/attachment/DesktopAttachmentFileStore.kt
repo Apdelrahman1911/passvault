@@ -270,7 +270,6 @@ private class DesktopPreparedAttachmentOutput(
         check(!handedOff)
         if (openAfterCommit) {
             withContext(Dispatchers.IO) { openPreview(target) }
-            registerPreviewDeleteOnExit()
             requireNotNull(previewLease).scheduleExpiry(cleanupScope, previewLifetimeMilliseconds)
         }
         handedOff = true
@@ -288,15 +287,6 @@ private class DesktopPreparedAttachmentOutput(
         if (openAfterCommit) {
             requireNotNull(previewLease).delete(cancelExpiry = true)
         }
-    }
-
-    private fun registerPreviewDeleteOnExit() {
-        val root = requireNotNull(previewLease).root
-        // Delete-on-exit runs in reverse registration order.
-        root.toFile().deleteOnExit()
-        target.parent.toFile().deleteOnExit()
-        root.resolve(PREVIEW_LOCK_FILE).toFile().deleteOnExit()
-        target.toFile().deleteOnExit()
     }
 
     private fun closeOutputForPreviewCleanup() = synchronized(outputLock) {

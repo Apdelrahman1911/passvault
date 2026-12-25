@@ -137,4 +137,16 @@ class InterchangeTest {
             assertFailsWith<IllegalArgumentException> { InterchangeImporter.parse(bad) }
         }
     }
+
+    @Test
+    fun keepassXmlRejectsDtdAndExternalEntities() {
+        val xxe = """<?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE KeePassFile [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+            <KeePassFile><Root><Group><Name>Root</Name><Entry>
+            <String><Key>Title</Key><Value>&xxe;</Value></String>
+            </Entry></Group></Root></KeePassFile>""".trimIndent()
+        assertFailsWith<Exception> {
+            InterchangeImporter.parse(xxe.encodeToByteArray(), format = InterchangeFormat.KEEPASS_XML)
+        }
+    }
 }
