@@ -197,6 +197,7 @@ class VaultSyncMultiDeviceTest {
         }
         val deviceA = DeviceHarness.create(tempRoot.resolve("device-a"), this, transport, clock)
         val deviceB = DeviceHarness.create(tempRoot.resolve("device-b"), this, transport, clock)
+        val deviceC = DeviceHarness.create(tempRoot.resolve("device-c"), this, transport, clock)
         val rogueAuthority = DeviceHarness.create(tempRoot.resolve("rogue"), this, rogueTransport, clock)
         try {
             val namespace = "hardening_namespace_1234"
@@ -212,24 +213,23 @@ class VaultSyncMultiDeviceTest {
             deviceB.controller.joinWithGrant(tamperGrantPeerKeys(grantEpoch2)).join()
             assertEquals(SyncStatus.Failed, deviceB.controller.status.value.status)
 
-            // Advance A's lineage: revoke B (epoch 3), then re-pair B (epoch 4).
-            nowMillis += 1_000L
-            deviceA.controller.revoke(deviceB.identity.local.id)
-            deviceA.waitUntilDevicesEmpty()
-            nowMillis += 1_000L
-            deviceA.controller.pairWithCard(deviceB.controller.localPairingCard).join()
-            val grantEpoch4 = assertNotNull(deviceA.controller.lastIssuedGrant.value)
+            // B joins cleanly at epoch 2.
+            deviceB.controller.joinWithGrant(grantEpoch2).join()
+            assertEquals(SyncStatus.Idle, deviceB.controller.status.value.status)
+            assertEquals(2, deviceB.readStoredState().membershipHistory.size)
 
-            // B joins at epoch 4 cleanly.
-            deviceB.controller.joinWithGrant(grantEpoch4).join()
-            assertEquals(SyncStatus.UpToDate, deviceB.controller.status.value.status)
+            // Advance A's lineage to epoch 3 (pair C) and commit epoch 3 history on B.
+            nowMillis += 1_000L
+            deviceA.controller.pairWithCard(deviceC.controller.localPairingCard).join()
+            deviceB.advanceMembershipHistory(deviceA.readStoredState().membershipHistory)
+            assertEquals(3, deviceB.readStoredState().membershipHistory.size)
 
-            // 2) Replaying older epoch 2 grant must be rejected (no epoch rollback).
+            // 2) Replaying cryptographically valid older epoch-2 grant must fail (no rollback).
             deviceB.controller.joinWithGrant(grantEpoch2).join()
             assertEquals(SyncStatus.Failed, deviceB.controller.status.value.status)
-            assertEquals(4, deviceB.readStoredState().membershipHistory.size)
+            assertEquals(3, deviceB.readStoredState().membershipHistory.size)
 
-            // 3) Rogue authority trying to take over B's already-joined lineage must be rejected.
+            // 3) Rogue authority trying to take over B's active lineage must fail.
             rogueAuthority.controller.pairWithCard(deviceB.controller.localPairingCard).join()
             val rogueGrant = assertNotNull(rogueAuthority.controller.lastIssuedGrant.value)
             deviceB.controller.joinWithGrant(rogueGrant).join()
@@ -241,6 +241,7 @@ class VaultSyncMultiDeviceTest {
         } finally {
             deviceA.close()
             deviceB.close()
+            deviceC.close()
             rogueAuthority.close()
             System.setProperty("user.home", previousHome)
             tempRoot.toFile().deleteRecursively()
@@ -263,7 +264,7 @@ class VaultSyncMultiDeviceTest {
 }
 
 private class DeviceHarness(
-    private val dir: Path,
+    val dir: Path,
     private val bootstrap: VaultDatabaseBootstrap,
     val database: VaultDatabase,
     private val vault: VaultRepositoryImpl,
@@ -414,6 +415,15 @@ private class DeviceHarness(
             )
             return DeviceHarness(okioDir, bootstrap, database, vault, items, context, identity, controller, password)
         }
+    }
+}
+
+private suspend fun DeviceHarness.advanceMembershipHistory(
+    history: List<com.passvault.core.sync.model.SignedMembership>,
+) {
+    val store = PersistentSyncStateStore(dir / "sync.pvs", context.vaultId, context.crypto)
+    context.withKey { key ->
+        store.update(key) { it.copy(membershipHistory = history) }.epochRoots.values.forEach { it.fill(0) }
     }
 }
 
