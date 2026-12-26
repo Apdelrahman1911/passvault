@@ -330,11 +330,6 @@ private class PassVaultDropDownButton :
         willDisplayMenuForConfiguration: UIContextMenuConfiguration,
         animator: UIContextMenuInteractionAnimatingProtocol?,
     ) {
-        super<UIButton>.contextMenuInteraction(
-            interaction,
-            willDisplayMenuForConfiguration = willDisplayMenuForConfiguration,
-            animator = animator,
-        )
         val owns = interaction.objcPtr() == contextMenuInteraction?.objcPtr() &&
             activeId?.let { it == willDisplayMenuForConfiguration.identifier } == true
         if (!owns) return
@@ -350,11 +345,6 @@ private class PassVaultDropDownButton :
         willEndForConfiguration: UIContextMenuConfiguration,
         animator: UIContextMenuInteractionAnimatingProtocol?,
     ) {
-        super<UIButton>.contextMenuInteraction(
-            interaction,
-            willEndForConfiguration = willEndForConfiguration,
-            animator = animator,
-        )
         val owns = interaction.objcPtr() == contextMenuInteraction?.objcPtr() &&
             activeId?.let { it == willEndForConfiguration.identifier } == true
         if (!owns) return
