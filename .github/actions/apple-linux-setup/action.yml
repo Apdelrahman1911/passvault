@@ -106,16 +106,16 @@ runs:
           fi
         } >> "$GITHUB_OUTPUT"
     - name: Install darwinkit (xtool and x86sim from one pinned AppImage)
-      uses: ios-linux/darwinkit/actions/setup-toolchain@cc37c50d2b5fa94e712577b8f4c5a5c4c0f994f0 # v1.2.1
+      uses: ios-linux/darwinkit/actions/setup-toolchain@8eff66f98f3f122127773d86699d004a95bf9f54 # v1.2.3
       with:
         install_xtool: ${{ steps.runner.outputs.xtool }}
         # darwinkit's xtool compiles storyboards with `x86sim tool ibtool`, so app builds need x86sim too.
         install_x86sim: ${{ (inputs.app == 'true' || inputs.simulator == 'true') && 'true' || 'false' }}
         install_rcodesign: 'false'
         install_packaging_tools: 'false'
-        darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/v1.2.1
-        darwinkit_appimage_name: darwinkit-1.2.1-x86_64.AppImage
-        darwinkit_sha256: 28b2cb24b24df2a680f9b2d402a67a191e6e5ff4cfb8808f75d00ed55aee6e78
+        darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/v1.2.3
+        darwinkit_appimage_name: darwinkit-1.2.3-x86_64.AppImage
+        darwinkit_sha256: 714c3a6a4c4fd2932c50b710a339e6a6727550a2ea706e24c31311ab9068a2a7
     - name: Install pinned age and oras
       shell: bash
       run: bash scripts/apple-linux/install-tools.sh "$RUNNER_TEMP/apple-tools" age oras
@@ -137,7 +137,7 @@ runs:
         if [[ $SIMULATOR == true ]]; then parts+=(simulator-resources); fi
         bash scripts/apple-linux/fetch-apple-inputs.sh "$RUNNER_TEMP/apple-inputs" "${parts[@]}"
     - name: Provision the Apple SDKs (darwinkit setup-apple-sdk, xcode-archive)
-      uses: ios-linux/darwinkit/actions/setup-apple-sdk@cc37c50d2b5fa94e712577b8f4c5a5c4c0f994f0 # v1.2.1
+      uses: ios-linux/darwinkit/actions/setup-apple-sdk@8eff66f98f3f122127773d86699d004a95bf9f54 # v1.2.3
       with:
         platform: ${{ steps.runner.outputs.platform }}
         sdk_mode: xcode-archive

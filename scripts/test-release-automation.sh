@@ -2865,7 +2865,7 @@ grep -Fq 'update-desktop-biometric-checksum.ps1' .github/workflows/release.yml
 grep -Fq ':app-desktop:desktopTest --stacktrace' .github/workflows/ci.yml
 grep -Fq 'package-desktop-macos:' .github/workflows/ci.yml
 grep -Fq 'scripts/apple-linux/package-macos-desktop.sh' .github/workflows/ci.yml
-grep -Fq 'ios-linux/darwinkit/actions/package-macos@cc37c50d2b5fa94e712577b8f4c5a5c4c0f994f0' \
+grep -Fq 'ios-linux/darwinkit/actions/package-macos@8eff66f98f3f122127773d86699d004a95bf9f54' \
     .github/workflows/ci.yml
 grep -Fq -e "--exclude '**/libpassvault_biometric.dylib'" scripts/apple-linux/package-macos-desktop.sh
 grep -Fq 'Bundle signing changed the checksum-bound biometric bridge.' \
