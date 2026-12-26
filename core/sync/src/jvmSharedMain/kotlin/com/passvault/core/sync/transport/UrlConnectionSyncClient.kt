@@ -136,10 +136,10 @@ class UrlConnectionSyncClient(private val maxResponseBytes: Int = 8 * 1024 * 102
         }
         val body = readResponseBody(input, status, headers)
         return SyncResponse(
-            status = status,
-            etag = headers["etag"],
-            body = body,
-            providerMetadata = headers["dropbox-api-result"],
+            status,
+            headers["etag"],
+            body,
+            headers["dropbox-api-result"],
         )
     }
 
