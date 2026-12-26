@@ -185,7 +185,7 @@ class MultiplatformRecoveryDesktopTest {
                     jvmCode.clear()
                 }
             } finally {
-                jvmRecovery.close()
+                jvmRecovery.close?.invoke()
                 password.clear()
                 vek.fill(0)
             }
@@ -195,7 +195,7 @@ class MultiplatformRecoveryDesktopTest {
     }
 
     @Test
-    fun emergencyAccessRecipientKeyAcceptsRawAndSpkiKeys() {
+    fun emergencyAccessRecipientKeyAcceptsRawAndSpkiKeys() = runTest {
         SodiumRuntime.ensureInitialized()
         val recipient = SodiumAgreementKey()
         try {

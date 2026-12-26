@@ -241,18 +241,15 @@ internal class MultiplatformRecoveryKit(
         }
 
         private fun decodeBase32Payload(code: CharArray): ByteArray? {
-            var start = 0
-            var end = code.size
-            while (start < end && code[start].isWhitespace()) start++
-            while (end > start && code[end - 1].isWhitespace()) end--
-            val hasValidHeader = (end - start) in MIN_CODE_LENGTH..MAX_CODE_LENGTH &&
-                CODE_PREFIX.indices.all { code[start + it].uppercaseChar() == CODE_PREFIX[it] }
+            val bounds = trimmedBounds(code)
+            val hasValidHeader = (bounds.second - bounds.first) in MIN_CODE_LENGTH..MAX_CODE_LENGTH &&
+                CODE_PREFIX.indices.all { code[bounds.first + it].uppercaseChar() == CODE_PREFIX[it] }
             if (!hasValidHeader) return null
 
             val payload = ByteArray(PAYLOAD_BYTES)
             var group = 0
             var valid = true
-            for (index in start + CODE_PREFIX.length until end) {
+            for (index in bounds.first + CODE_PREFIX.length until bounds.second) {
                 val symbol = code[index].uppercaseChar()
                 if (symbol != '-' && symbol != ' ') {
                     val value = if (group < BASE32_GROUPS) BASE32.indexOf(symbol) else -1
@@ -260,12 +257,7 @@ internal class MultiplatformRecoveryKit(
                         valid = false
                         break
                     }
-                    repeat(5) { offset ->
-                        val bit = group * 5 + offset
-                        val one = (value ushr (4 - offset)) and 1
-                        payload[bit / 8] = (payload[bit / 8].toInt() or (one shl (7 - bit % 8))).toByte()
-                    }
-                    group++
+                    writeFiveBits(payload, group++, value)
                 }
             }
             return if (valid && group == BASE32_GROUPS) {
@@ -273,6 +265,22 @@ internal class MultiplatformRecoveryKit(
             } else {
                 payload.fill(0)
                 null
+            }
+        }
+
+        private fun trimmedBounds(code: CharArray): Pair<Int, Int> {
+            var start = 0
+            var end = code.size
+            while (start < end && code[start].isWhitespace()) start++
+            while (end > start && code[end - 1].isWhitespace()) end--
+            return start to end
+        }
+
+        private fun writeFiveBits(payload: ByteArray, group: Int, value: Int) {
+            repeat(5) { offset ->
+                val bit = group * 5 + offset
+                val one = (value ushr (4 - offset)) and 1
+                payload[bit / 8] = (payload[bit / 8].toInt() or (one shl (7 - bit % 8))).toByte()
             }
         }
     }

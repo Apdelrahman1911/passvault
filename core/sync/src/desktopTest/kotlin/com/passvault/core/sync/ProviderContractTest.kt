@@ -139,7 +139,8 @@ class ProviderContractTest {
 
     @Test fun urlConnectionSyncClientHandlesPatchMkcolPropfindAndChunkedBody() = runTest {
         val hash = byteArrayOf(9).digest()
-        val multistatus = """<d:multistatus xmlns:d="DAV:"><d:response><d:href>/objects/$hash</d:href></d:response></d:multistatus>"""
+        val multistatus = "<d:multistatus xmlns:d=\"DAV:\">" +
+            "<d:response><d:href>/objects/$hash</d:href></d:response></d:multistatus>"
         val recorded = mutableListOf<String>()
         ServerSocket(0, 4, InetAddress.getLoopbackAddress()).use { server ->
             val worker = startExtendedMethodServer(server, multistatus, recorded)

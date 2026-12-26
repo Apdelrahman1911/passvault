@@ -191,28 +191,8 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
         val attachments = mutableListOf<String>()
         val inner = if (old) fields else reader.fields(false, attachments)
         val id = buffer(inner.getValue(if (old) 10 else 1)).int
-        val stream: (ByteArray) -> ByteArray = when (id) {
-            0 -> { raw -> raw }
-            2 -> {
-                val seed = inner.getValue(if (old) 8 else 2)
-                val key = sha256(seed)
-                try {
-                    StreamCipher(key, "e830094b97205d2a".hexToByteArray(), true).also { cipher = it }::apply
-                } finally {
-                    key.fill(0)
-                }
-            }
-            3 -> {
-                val seed = inner.getValue(if (old) 8 else 2)
-                val digest = sha512(seed)
-                try {
-                    StreamCipher(digest.copyOf(32), digest.copyOfRange(32, 44), false).also { cipher = it }::apply
-                } finally {
-                    digest.fill(0)
-                }
-            }
-            else -> error("Unsupported protected stream")
-        }
+        val (createdCipher, stream) = createProtectedStream(id, inner, old)
+        cipher = createdCipher
         val xmlBytes = reader.take(reader.remaining())
         val xml = try {
             xmlBytes.decodeToString(throwOnInvalidSequence = true)
@@ -224,6 +204,35 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
         cipher?.clear()
         if (unpacked !== payload) unpacked.fill(0)
     }
+}
+
+private fun createProtectedStream(
+    id: Int,
+    inner: Map<Int, ByteArray>,
+    old: Boolean,
+): Pair<StreamCipher?, (ByteArray) -> ByteArray> = when (id) {
+    0 -> null to { raw -> raw }
+    2 -> {
+        val seed = inner.getValue(if (old) 8 else 2)
+        val key = sha256(seed)
+        try {
+            val streamCipher = StreamCipher(key, "e830094b97205d2a".hexToByteArray(), true)
+            streamCipher to streamCipher::apply
+        } finally {
+            key.fill(0)
+        }
+    }
+    3 -> {
+        val seed = inner.getValue(if (old) 8 else 2)
+        val digest = sha512(seed)
+        try {
+            val streamCipher = StreamCipher(digest.copyOf(32), digest.copyOfRange(32, 44), false)
+            streamCipher to streamCipher::apply
+        } finally {
+            digest.fill(0)
+        }
+    }
+    else -> error("Unsupported protected stream")
 }
 
 private fun decryptPayload(fields: Map<Int, ByteArray>, key: ByteArray, encrypted: ByteArray): ByteArray =

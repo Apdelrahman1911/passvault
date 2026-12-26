@@ -171,7 +171,7 @@ class VaultSyncMultiDeviceTest {
                 val checkpointAfterRekey = assertNotNull(deviceB.items.readSyncCheckpoint {})
                 assertTrue(checkpointAfterRekey.isNotEmpty())
                 // Confirm the old VEK can no longer decrypt the rekeyed sync_checkpoint_state row.
-                assertFails { deviceB.readRawCheckpointWithVek(oldVek) }
+                assertFails { readRawCheckpointWithVek(deviceB, oldVek) }
             } finally {
                 oldVek.fill(0)
             }
@@ -265,7 +265,7 @@ class VaultSyncMultiDeviceTest {
 private class DeviceHarness(
     private val dir: Path,
     private val bootstrap: VaultDatabaseBootstrap,
-    private val database: VaultDatabase,
+    val database: VaultDatabase,
     private val vault: VaultRepositoryImpl,
     val items: VaultItemRepository,
     val context: ExpansionContext,
@@ -334,28 +334,6 @@ private class DeviceHarness(
             fresh.clear()
         }
     }
-
-    suspend fun readRawCheckpointWithVek(vek: ByteArray): ByteArray? =
-        database.useReaderConnection { conn ->
-            var row: Pair<ByteArray, ByteArray>? = null
-            conn.usePrepared("SELECT nonce, payload FROM sync_checkpoint_state WHERE slot = 1") { stmt ->
-                if (stmt.step()) {
-                    row = stmt.getBlob(0) to stmt.getBlob(1)
-                }
-            }
-            row?.let { (nonce, payload) ->
-                val subkey = context.crypto.deriveSubkey(vek, "sync-checkpoint:v1", 32).getOrThrow()
-                val normalized = CryptoEnvelope.normalize(payload)
-                try {
-                    context.crypto.decrypt(
-                        normalized, nonce, subkey, "passvault:sync-checkpoint:v1".encodeToByteArray(),
-                    ).getOrThrow()
-                } finally {
-                    subkey.fill(0)
-                    normalized.fill(0)
-                }
-            }
-        }
 
     suspend fun readStoredState(): com.passvault.core.sync.PersistentSyncState {
         val store = PersistentSyncStateStore(dir / "sync.pvs", context.vaultId, context.crypto)
@@ -438,3 +416,25 @@ private class DeviceHarness(
         }
     }
 }
+
+private suspend fun readRawCheckpointWithVek(device: DeviceHarness, vek: ByteArray): ByteArray? =
+    device.database.useReaderConnection { conn ->
+        var row: Pair<ByteArray, ByteArray>? = null
+        conn.usePrepared("SELECT nonce, payload FROM sync_checkpoint_state WHERE slot = 1") { stmt ->
+            if (stmt.step()) {
+                row = stmt.getBlob(0) to stmt.getBlob(1)
+            }
+        }
+        row?.let { (nonce, payload) ->
+            val subkey = device.context.crypto.deriveSubkey(vek, "sync-checkpoint:v1", 32).getOrThrow()
+            val normalized = CryptoEnvelope.normalize(payload)
+            try {
+                device.context.crypto.decrypt(
+                    normalized, nonce, subkey, "passvault:sync-checkpoint:v1".encodeToByteArray(),
+                ).getOrThrow()
+            } finally {
+                subkey.fill(0)
+                normalized.fill(0)
+            }
+        }
+    }
