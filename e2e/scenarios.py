@@ -115,10 +115,7 @@ class UI:
                     self.cmd("element.click", **self.target(btn))
                     time.sleep(0.25)
                 except ClientError as error:
-                    # Temporary workaround for ui-test-actions/ui-test-actions#176.
-                    if error.code not in {
-                        "stale_snapshot", "element_not_actionable", "element_not_found", "backend_failed",
-                    }:
+                    if error.code not in {"stale_snapshot", "element_not_actionable", "element_not_found"}:
                         raise
 
     def wait(self, key, role=None, *, literal=False, substitution=None, enabled=None, timeout=18, unique=True):

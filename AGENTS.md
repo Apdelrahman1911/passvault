@@ -22,7 +22,7 @@ use `com.passvault.android`. The Xcode `PassVault` scheme similarly runs Debug a
 archives Release as `com.passvault.ios` for TestFlight/App Store.
 
 Apple CI/CD runs only on GitHub-hosted `ubuntu-24.04`. iOS, macOS and the x86sim simulator come from the pinned
-[`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit) monorepo (v1.2.1, pinned by full commit SHA), and
+[`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit) monorepo (v1.2.3, pinned by full commit SHA), and
 native UI tests use `ui-test-actions` (see `docs/APPLE_ON_LINUX_CI.md`). Never add `macos-*` runners to PassVault
 workflows. Never download Apple SDKs, link Kotlin/Native Apple binaries or boot x86sim on a developer or agent
 machine. Keep the encrypted Apple inputs private. File Darwin SDK, Swift/Xcode/KMP build, packaging, signing and
