@@ -214,7 +214,10 @@ internal class MultiplatformRecoveryKit(
             }
         }
 
-        fun parseRecoveryCode(code: CharArray, constantTimeEquals: (ByteArray, ByteArray) -> Boolean): ByteArray? {
+        suspend fun parseRecoveryCode(
+            code: CharArray,
+            constantTimeEquals: suspend (ByteArray, ByteArray) -> Boolean,
+        ): ByteArray? {
             val payload = decodeBase32Payload(code) ?: return null
             return try {
                 val key = payload.copyOf(KEY_BYTES)
