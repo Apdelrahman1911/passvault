@@ -299,7 +299,7 @@ private fun MigrationPromptDialog(request: MigrationPrompt, actions: SharedMigra
     }
     PassVaultAdaptiveSheetDialog(
         onDismissRequest = dismiss,
-        title = stringResource(Res.string.action_import),
+        title = stringResource(if (request.export) Res.string.exp_export else Res.string.action_import),
         confirmAction = {
             TextButton(
                 enabled = mapping != null && (!request.needsPassword || password.isNotEmpty()) &&

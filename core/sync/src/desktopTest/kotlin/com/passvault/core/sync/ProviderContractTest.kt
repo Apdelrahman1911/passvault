@@ -9,9 +9,15 @@ import com.passvault.core.sync.transport.ICloudSyncTransport
 import com.passvault.core.sync.transport.ProviderAccessToken
 import com.passvault.core.sync.transport.SyncRequest
 import com.passvault.core.sync.transport.SyncResponse
+import com.passvault.core.sync.transport.UrlConnectionSyncClient
 import com.passvault.core.sync.transport.WebDavSyncTransport
 import com.passvault.core.sync.transport.digest
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URI
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -120,5 +126,92 @@ class ProviderContractTest {
         transport.putObject(data.digest(), data)
         assertContentEquals(data, transport.getObject(data.digest()))
         assertEquals(listOf(data.digest()), transport.listObjects())
+    }
+
+    @Test fun webDavListObjectsRejectsDoctypePayload() = runTest {
+        val transport = WebDavSyncTransport(URI("https://example.test/vault"), "Bearer test") {
+            val xml = """<!DOCTYPE foo><d:multistatus xmlns:d="DAV:"></d:multistatus>"""
+            SyncResponse(207, null, xml.encodeToByteArray())
+        }
+        assertFails { transport.listObjects() }
+        Unit
+    }
+
+    @Test fun urlConnectionSyncClientHandlesPatchMkcolPropfindAndChunkedBody() = runTest {
+        val hash = byteArrayOf(9).digest()
+        val multistatus = "<d:multistatus xmlns:d=\"DAV:\">" +
+            "<d:response><d:href>/objects/$hash</d:href></d:response></d:multistatus>"
+        val recorded = mutableListOf<String>()
+        ServerSocket(0, 4, InetAddress.getLoopbackAddress()).use { server ->
+            val worker = startExtendedMethodServer(server, multistatus, recorded)
+            val base = "http://127.0.0.1:${server.localPort}"
+            val client = UrlConnectionSyncClient()
+            val mkcol = client.execute(SyncRequest("$base/objects", "MKCOL", emptyMap(), null))
+            assertEquals(201, mkcol.status)
+            val patch = client.execute(
+                SyncRequest(
+                    "$base/files/1",
+                    "PATCH",
+                    mapOf("Content-Type" to "application/json"),
+                    "{}".encodeToByteArray(),
+                ),
+            )
+            assertEquals(200, patch.status)
+            assertEquals("\"patched-1\"", patch.etag)
+            assertEquals("ok", patch.body.decodeToString())
+            val propfind = client.execute(SyncRequest("$base/objects/", "PROPFIND", mapOf("Depth" to "1"), null))
+            assertEquals(207, propfind.status)
+            assertTrue(propfind.body.decodeToString().contains(hash))
+            worker.join(5_000)
+            assertEquals(
+                listOf("MKCOL /objects HTTP/1.1", "PATCH /files/1 HTTP/1.1", "PROPFIND /objects/ HTTP/1.1"),
+                recorded,
+            )
+        }
+    }
+
+    private fun startExtendedMethodServer(
+        server: ServerSocket,
+        multistatus: String,
+        recorded: MutableList<String>,
+    ): Thread = thread(isDaemon = true) {
+        repeat(3) {
+            server.accept().use { socket ->
+                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
+                val requestLine = reader.readLine()
+                recorded += requestLine
+                var contentLength = 0
+                var header = reader.readLine()
+                while (!header.isNullOrEmpty()) {
+                    if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                        contentLength = header.substringAfter(':').trim().toInt()
+                    }
+                    header = reader.readLine()
+                }
+                if (contentLength > 0) drainChars(reader, contentLength)
+                val response = buildMockExtendedResponse(requestLine, multistatus)
+                socket.getOutputStream().write(response.toByteArray(Charsets.UTF_8))
+                socket.getOutputStream().flush()
+            }
+        }
+    }
+
+    private fun drainChars(reader: BufferedReader, count: Int) {
+        val bodyChars = CharArray(count)
+        var offset = 0
+        while (offset < count) {
+            val read = reader.read(bodyChars, offset, count - offset)
+            if (read < 0) break
+            offset += read
+        }
+    }
+
+    private fun buildMockExtendedResponse(requestLine: String, multistatus: String): String = when {
+        requestLine.startsWith("MKCOL ") -> "HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n"
+        requestLine.startsWith("PATCH ") -> "HTTP/1.1 200 OK\r\nETag: \"patched-1\"\r\nContent-Length: 2\r\n\r\nok"
+        else -> {
+            val chunkHex = multistatus.toByteArray(Charsets.UTF_8).size.toString(16)
+            "HTTP/1.1 207 Multi-Status\r\nTransfer-Encoding: chunked\r\n\r\n$chunkHex\r\n$multistatus\r\n0\r\n\r\n"
+        }
     }
 }

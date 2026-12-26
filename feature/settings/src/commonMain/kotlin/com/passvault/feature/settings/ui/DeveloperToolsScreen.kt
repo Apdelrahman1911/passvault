@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -138,11 +139,16 @@ private fun EndpointDialog(consent: EndpointConsent, actions: DeveloperActions?,
             onDismissRequest = { consent.request(null) },
             title = stringResource(endpoint.title),
             confirmAction = {
-                Action(Res.string.exp_confirm, consent.acknowledged && state.auditActive) {
-                    consent.confirm(actions)
+                TextButton(
+                    onClick = { consent.confirm(actions) },
+                    enabled = consent.acknowledged && state.auditActive,
+                ) { Text(stringResource(Res.string.exp_confirm)) }
+            },
+            dismissAction = {
+                TextButton(onClick = { consent.request(null) }) {
+                    Text(stringResource(Res.string.exp_cancel))
                 }
             },
-            dismissAction = { Action(Res.string.exp_cancel) { consent.request(null) } },
         ) {
             Text(stringResource(Res.string.exp_disclosure))
             GrantList(state.grants[endpoint].orEmpty())

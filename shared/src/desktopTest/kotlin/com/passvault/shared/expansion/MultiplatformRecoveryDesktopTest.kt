@@ -13,6 +13,8 @@ import com.passvault.core.domain.repository.LockReason
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.database.repository.VaultSessionManager
 import com.passvault.core.security.VaultUiSecurityCoordinator
+import com.passvault.core.security.recovery.EmergencyAccessService
+import com.passvault.core.security.recovery.RecoveryKitGenerator
 import com.passvault.shared.di.ExpansionSession
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,6 +142,76 @@ class MultiplatformRecoveryDesktopTest {
         }
     }
 
+    @Test
+    fun recoveryKitSupportsNonUuidVaultIdsAndCrossImplInterop() = runTest {
+        SodiumRuntime.ensureInitialized()
+        val tempDir = Files.createTempDirectory("passvault-mp-recovery-interop-")
+        try {
+            val crypto = DesktopCryptoEngine()
+            val vek = crypto.generateRandom(32).getOrThrow()
+            val password = SensitiveText.from("Strong-Interop-Pass!77")
+            val context = testContext(
+                tempDir.toString().toPath(), crypto, vek, password, vaultId = "primary-vault",
+            )
+            val mpKit = assertNotNull(createMultiplatformExpansionRecovery(context).recovery)
+            val jvmRecovery = createExpansionRecovery(context)
+            val jvmKit = assertNotNull(jvmRecovery.recovery)
+            try {
+                // Multiplatform generates for non-UUID vaultId; JVM RecoveryKitGenerator recovers VEK.
+                val mpCode = confirmWith(context, "Strong-Interop-Pass!77") { mpKit.generate() }
+                try {
+                    assertTrue(mpKit.verify(mpCode))
+                    assertTrue(jvmKit.verify(mpCode))
+                    val recovered = mpCode.withExposed { chars ->
+                        RecoveryKitGenerator(crypto, context.state("recovery-kit")).recoverActive(chars)
+                    }
+                    try {
+                        assertContentEquals(vek, recovered)
+                    } finally {
+                        recovered.fill(0)
+                    }
+                    confirmWith(context, "Strong-Interop-Pass!77") { mpKit.revoke() }
+                } finally {
+                    mpCode.clear()
+                }
+
+                // JVM generates for non-UUID vaultId; Multiplatform verifies cleanly.
+                val jvmCode = confirmWith(context, "Strong-Interop-Pass!77") { jvmKit.generate() }
+                try {
+                    assertTrue(jvmKit.verify(jvmCode))
+                    assertTrue(mpKit.verify(jvmCode))
+                    confirmWith(context, "Strong-Interop-Pass!77") { jvmKit.revoke() }
+                } finally {
+                    jvmCode.clear()
+                }
+            } finally {
+                jvmRecovery.close?.invoke()
+                password.clear()
+                vek.fill(0)
+            }
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun emergencyAccessRecipientKeyAcceptsRawAndSpkiKeys() = runTest {
+        SodiumRuntime.ensureInitialized()
+        val recipient = SodiumAgreementKey()
+        try {
+            val raw = recipient.publicKey
+            val spkiPrefix = byteArrayOf(
+                0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00,
+            )
+            val fromRaw = EmergencyAccessService.recipientKey(raw)
+            val fromSpki = EmergencyAccessService.recipientKey(spkiPrefix + raw)
+            assertContentEquals(fromSpki.encoded, fromRaw.encoded)
+            assertEquals(44, fromRaw.encoded.size)
+        } finally {
+            recipient.clear()
+        }
+    }
+
     private suspend fun verifyRecipientCanUnsealVek(
         crypto: DesktopCryptoEngine,
         recipient: SodiumAgreementKey,
@@ -147,22 +219,29 @@ class MultiplatformRecoveryDesktopTest {
         sealedBase64: String,
         expectedVek: ByteArray,
     ) {
+        val spkiPrefix = byteArrayOf(
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00,
+        )
         val buf = Buffer().write(Base64.decode(sealedBase64))
         assertEquals("PVE1", buf.readUtf8(4))
         assertEquals(grantId, buf.readUtf8(grantId.length.toLong()))
         val pubLen = buf.readInt()
-        val ephemeralPub = buf.readByteArray(pubLen.toLong())
+        assertEquals(44, pubLen)
+        val ephemeralSpki = buf.readByteArray(pubLen.toLong())
+        assertContentEquals(spkiPrefix, ephemeralSpki.copyOf(spkiPrefix.size))
+        val ephemeralPub = ephemeralSpki.copyOfRange(spkiPrefix.size, ephemeralSpki.size)
         val nonce = buf.readByteArray(24)
         val encodedEnvelope = buf.readByteArray()
         val normalized = CryptoEnvelope.normalize(encodedEnvelope)
 
         val shared = recipient.agree(ephemeralPub)
-        val wrapKey = crypto.deriveSubkey(shared, "passvault/emergency-release/v1:$grantId").getOrThrow()
+        val kdfContext = "PV-EMERGENCY-1:$grantId"
+        val wrapKey = crypto.deriveSubkey(shared, kdfContext).getOrThrow()
         val recoveredVek = crypto.decrypt(
             normalized,
             nonce,
             wrapKey,
-            "PVE1:$grantId".encodeToByteArray(),
+            kdfContext.encodeToByteArray(),
         ).getOrThrow()
         try {
             assertContentEquals(expectedVek, recoveredVek)
@@ -198,6 +277,7 @@ class MultiplatformRecoveryDesktopTest {
         crypto: DesktopCryptoEngine,
         vek: ByteArray,
         expectedPassword: SensitiveText,
+        vaultId: String = "vault-11111111-2222-3333-4444-555555555555",
     ): ExpansionContext {
         val sessionId = SessionId("session-1")
         val state = MutableStateFlow<VaultSessionState>(VaultSessionState.Unlocked(sessionId))
@@ -220,7 +300,7 @@ class MultiplatformRecoveryDesktopTest {
                 }
         }
         return ExpansionContext(
-            vaultId = "vault-11111111-2222-3333-4444-555555555555",
+            vaultId = vaultId,
             directory = dir,
             crypto = crypto,
             coordinator = VaultUiSecurityCoordinator(),

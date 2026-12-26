@@ -3,6 +3,7 @@
 package com.passvault.core.database.backup
 
 import androidx.room.Room
+import androidx.room.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.DesktopCryptoEngine
@@ -16,6 +17,7 @@ import com.passvault.core.database.entity.FolderRecordEntity
 import com.passvault.core.database.entity.PasswordHistoryRecordEntity
 import com.passvault.core.database.entity.TagRecordEntity
 import com.passvault.core.database.entity.VaultMetadataEntity
+import com.passvault.core.database.item.SyncCheckpointTable
 import com.passvault.core.database.repository.MAX_FOLDER_ENCRYPTED_PAYLOAD_BYTES
 import com.passvault.core.database.repository.VaultSessionManager
 import com.passvault.core.domain.model.SensitiveText
@@ -102,6 +104,36 @@ class VaultBackupServiceTest {
             assertEquals(1, restored.credentialCount)
             assertSnapshotEquals(original, backupDao.readSnapshot())
         } finally {
+            password.clear()
+        }
+    }
+
+    @Test
+    fun `restore clears pre-existing Room sync checkpoint row`() = runTest {
+        val original = validSnapshot("original-vault", "credential-one")
+        insertSnapshot(original)
+        val password = SensitiveText.from("checkpoint-clear-backup-password")
+        val dbBackedService = VaultBackupService(
+            backupDao = backupDao,
+            cryptoEngine = cryptoEngine,
+            vaultRepository = vaultRepository,
+            sessionManager = sessionManager,
+            biometricKeyStore = biometricKeyStore,
+            database = database,
+        )
+        val vek = ByteArray(32) { 7 }
+        try {
+            val backup = dbBackedService.createBackup(password).getOrThrow()
+            database.useWriterConnection { conn ->
+                SyncCheckpointTable.write(conn, cryptoEngine, vek, "stale-checkpoint".encodeToByteArray())
+                assertTrue(SyncCheckpointTable.read(conn, cryptoEngine, vek) != null)
+            }
+            dbBackedService.restoreBackup(backup, password).getOrThrow()
+            database.useWriterConnection { conn ->
+                assertEquals(null, SyncCheckpointTable.read(conn, cryptoEngine, vek))
+            }
+        } finally {
+            vek.fill(0)
             password.clear()
         }
     }

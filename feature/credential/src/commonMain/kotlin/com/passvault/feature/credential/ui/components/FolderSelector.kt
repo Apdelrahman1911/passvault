@@ -1,39 +1,53 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    io.github.nativra.ui.ExperimentalNativraUiApi::class,
+)
 
 package com.passvault.feature.credential.ui.components
 
-import com.passvault.core.designsystem.platform.projectDialogTestTags
-import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import com.passvault.core.designsystem.generated.resources.Res
+import androidx.compose.ui.unit.dp
+import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
 import com.passvault.core.designsystem.generated.resources.*
+import com.passvault.core.designsystem.platform.projectDialogTestTags
 import com.passvault.core.domain.model.Folder
 import com.passvault.core.domain.model.FolderId
+import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
+import io.github.nativra.ui.uikit.UIKitImage
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -50,36 +64,33 @@ internal fun FolderSelector(
     val menuWidth = with(LocalDensity.current) { anchorWidth.toDp() }
     // Material menus query intrinsic height. Give the lazy viewport an explicit size.
     val menuHeight = (48.dp * (folders.size.coerceAtMost(6) + 1)).coerceAtMost(320.dp)
+    val enabled = !isLoading && !loadFailed
+    val noFolderLabel = stringResource(Res.string.ui_no_folder)
     val selectedFolder = folders.firstOrNull { it.id == selectedFolderId }
-    val selectedLabel = selectedFolderLabel(
-        selectedFolder = selectedFolder,
+    val selectedLabel = selectedFolderLabel(selectedFolder, selectedFolderId, isLoading)
+    val iosItems = buildIosFolderMenuItems(
+        folders = folders,
         selectedFolderId = selectedFolderId,
-        isLoading = isLoading,
+        noFolderLabel = noFolderLabel,
+        onSelect = { folderId ->
+            expanded = false
+            onFolderSelected(folderId)
+        },
     )
 
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = {
-            if (!isLoading && !loadFailed) expanded = it
-        },
-        modifier = modifier,
-    ) {
+    Box(modifier = modifier.fillMaxWidth().onSizeChanged { anchorWidth = it.width }) {
         FolderSelectorField(
             selectedLabel = selectedLabel,
             expanded = expanded,
-            enabled = !isLoading && !loadFailed,
+            enabled = enabled,
             loadFailed = loadFailed,
-            modifier = Modifier
-                .menuAnchor(
-                    type = ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                    enabled = !isLoading && !loadFailed,
-                )
-                .fillMaxWidth()
-                .onSizeChanged { anchorWidth = it.width },
+            onClick = { if (enabled) expanded = true },
+            modifier = Modifier.fillMaxWidth(),
         )
-        ExposedDropdownMenu(
+        PassVaultAdaptiveDropDown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            iosItems = iosItems,
         ) {
             FolderSelectorOptions(
                 modifier = Modifier.width(menuWidth).height(menuHeight),
@@ -91,6 +102,30 @@ internal fun FolderSelector(
                 },
             )
         }
+    }
+}
+
+private fun buildIosFolderMenuItems(
+    folders: List<Folder>,
+    selectedFolderId: FolderId?,
+    noFolderLabel: String,
+    onSelect: (FolderId?) -> Unit,
+): List<AdaptiveDropDownItem> = buildList {
+    add(
+        AdaptiveDropDownItem(
+            title = noFolderLabel,
+            iosIcon = if (selectedFolderId == null) UIKitImage.SystemName("checkmark") else null,
+            onClick = { onSelect(null) },
+        ),
+    )
+    folders.forEach { folder ->
+        add(
+            AdaptiveDropDownItem(
+                title = folder.name,
+                iosIcon = if (selectedFolderId == folder.id) UIKitImage.SystemName("checkmark") else null,
+                onClick = { onSelect(folder.id) },
+            ),
+        )
     }
 }
 
@@ -112,25 +147,60 @@ private fun FolderSelectorField(
     expanded: Boolean,
     enabled: Boolean,
     loadFailed: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    OutlinedTextField(
-        value = selectedLabel,
-        onValueChange = {},
-        modifier = modifier.testTag("credential.folder"),
-        readOnly = true,
-        singleLine = true,
-        enabled = enabled,
-        isError = loadFailed,
-        label = { Text(stringResource(Res.string.ui_folder)) },
-        leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
-        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-        supportingText = if (loadFailed) {
-            { Text(stringResource(Res.string.error_folder_load)) }
-        } else {
-            null
-        },
-    )
+    val scheme = MaterialTheme.colorScheme
+    val folderLabel = stringResource(Res.string.ui_folder)
+    val loadErrorText = stringResource(Res.string.error_folder_load)
+    val accessibilitySummary = if (loadFailed) {
+        "$folderLabel: $selectedLabel. $loadErrorText"
+    } else {
+        "$folderLabel: $selectedLabel"
+    }
+    val fieldColors = if (enabled) {
+        OutlinedTextFieldDefaults.colors(
+            disabledTextColor = scheme.onSurface,
+            disabledBorderColor = if (loadFailed) scheme.error else scheme.outline,
+            disabledLeadingIconColor = scheme.onSurfaceVariant,
+            disabledTrailingIconColor = scheme.onSurfaceVariant,
+            disabledLabelColor = if (loadFailed) scheme.error else scheme.onSurfaceVariant,
+            disabledSupportingTextColor = if (loadFailed) scheme.error else scheme.onSurfaceVariant,
+        )
+    } else {
+        OutlinedTextFieldDefaults.colors()
+    }
+    Box(
+        modifier = modifier
+            .testTag("credential.folder")
+            .semantics(mergeDescendants = true) {
+                role = Role.DropdownList
+                contentDescription = accessibilitySummary
+                text = AnnotatedString(selectedLabel)
+            }
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        // Decorative field: clear its inner semantics so enabled=false does not leak
+        // SemanticsProperties.Disabled onto the active dropdown Box.
+        OutlinedTextField(
+            value = selectedLabel,
+            onValueChange = {},
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+            readOnly = true,
+            singleLine = true,
+            enabled = false,
+            isError = loadFailed,
+            colors = fieldColors,
+            label = { Text(folderLabel) },
+            leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            supportingText = if (loadFailed) {
+                { Text(loadErrorText) }
+            } else {
+                null
+            },
+        )
+    }
 }
 
 @Composable

@@ -28,8 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.components.EditorialBadge
 import com.passvault.core.designsystem.components.EditorialIconTile
@@ -181,9 +184,21 @@ private fun DetailValue(
         if (badge) {
             EditorialBadge(value)
         } else {
+            val isHidden = masked && !visible
+            val hiddenDescription = stringResource(Res.string.secure_field_password_hidden)
+            val textStyle = if (mono || masked) {
+                MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+            } else {
+                MaterialTheme.typography.bodyLarge
+            }
             Text(
-                if (masked && !visible) "••••••••" else value,
-                style = MaterialTheme.typography.bodyLarge,
+                if (isHidden) "••••••••" else value,
+                modifier = if (isHidden) {
+                    Modifier.clearAndSetSemantics { contentDescription = hiddenDescription }
+                } else {
+                    Modifier
+                },
+                style = textStyle,
                 fontFamily = if (mono) FontFamily.Monospace else null,
             )
         }

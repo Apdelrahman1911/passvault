@@ -35,12 +35,20 @@ class LanChannel(private val socket: Socket, private val crypto: CryptoEngine, p
     internal suspend fun send(frame: Frame, direction: String) = withContext(Dispatchers.IO) {
         check(authorized() && sent < Long.MAX_VALUE)
         val plain = Json.encodeToString(frame).encodeToByteArray()
-        require(plain.size < MAX - 64)
-        val box = crypto.encrypt(plain, key, aad(direction, sent++)).getOrThrow()
-        val bytes = box.nonce + box.ciphertext
-        output.writeInt(bytes.size)
-        output.write(bytes)
-        output.flush()
+        try {
+            require(plain.size < MAX - 64)
+            val box = crypto.encrypt(plain, key, aad(direction, sent++)).getOrThrow()
+            val bytes = try {
+                box.nonce + box.ciphertext
+            } finally {
+                box.clear()
+            }
+            output.writeInt(bytes.size)
+            output.write(bytes)
+            output.flush()
+        } finally {
+            plain.fill(0)
+        }
     }
 
     internal suspend fun receive(direction: String): Frame = withContext(Dispatchers.IO) {
@@ -49,8 +57,12 @@ class LanChannel(private val socket: Socket, private val crypto: CryptoEngine, p
         val bytes = ByteArray(size).also(input::readFully)
         val plain = crypto.decrypt(bytes.copyOfRange(24, size), bytes.copyOfRange(0, 24), key,
             aad(direction, received++)).getOrThrow()
-        check(authorized())
-        Json.decodeFromString(plain.decodeToString())
+        try {
+            check(authorized())
+            Json.decodeFromString(plain.decodeToString())
+        } finally {
+            plain.fill(0)
+        }
     }
 
     private fun aad(direction: String, seq: Long) = "passvault/lan/frame/v1/$direction/$seq".encodeToByteArray()

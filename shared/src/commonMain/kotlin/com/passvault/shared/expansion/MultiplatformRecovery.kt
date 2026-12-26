@@ -3,6 +3,7 @@
 package com.passvault.shared.expansion
 
 import com.passvault.core.crypto.CryptoEnvelope
+import com.passvault.core.crypto.SodiumRuntime
 import com.passvault.core.domain.model.SensitiveText
 import okio.Buffer
 import okio.ByteString.Companion.toByteString
@@ -47,39 +48,48 @@ internal class MultiplatformRecoveryKit(
                 prior.fill(0)
             }
         }
+        val vaultUuid = parseVaultUuid(context.vaultId)
         val slotId = Uuid.random().toString()
-        val binding = slotBinding(context.vaultId, nextEpoch, slotId)
+        val binding = slotBinding(vaultUuid, nextEpoch, slotId)
         val rawKey = context.crypto.generateRandom(KEY_BYTES).getOrThrow()
-        val codeChars = formatRecoveryCode(rawKey)
-        val wrapKey = context.crypto.deriveSubkey(rawKey, "$RECOVERY_KDF_CONTEXT:$binding").getOrThrow()
+        var codeChars: CharArray? = null
+        var wrapKey: ByteArray? = null
         try {
+            val formatted = formatRecoveryCode(rawKey)
+            codeChars = formatted
+            val derivedWrapKey = context.crypto.deriveSubkey(rawKey, binding).getOrThrow()
+            wrapKey = derivedWrapKey
             val wrapped = context.withKey { vek ->
-                context.crypto.encrypt(vek, wrapKey, binding.encodeToByteArray()).getOrThrow()
+                context.crypto.encrypt(vek, derivedWrapKey, binding.encodeToByteArray()).getOrThrow()
             }
             try {
                 persistence.update { existing ->
                     if (existing != null) {
                         val header = readHeader(existing)
-                        require(header.vaultId == context.vaultId && nextEpoch > header.epoch) {
+                        require(header.vaultUuid == vaultUuid && nextEpoch > header.epoch) {
                             "Recovery slot epoch is stale"
                         }
                     }
-                    encodeSlot(context.vaultId, nextEpoch, slotId, wrapped.nonce, wrapped.ciphertext) to Unit
+                    encodeSlot(vaultUuid, nextEpoch, slotId, wrapped.nonce, wrapped.ciphertext) to Unit
                 }
             } finally {
                 wrapped.clear()
             }
-            return SensitiveText.from(codeChars)
+            return SensitiveText.from(formatted)
         } finally {
             rawKey.fill(0)
-            wrapKey.fill(0)
-            codeChars.fill('\u0000')
+            wrapKey?.fill(0)
+            codeChars?.fill('\u0000')
         }
     }
 
     override suspend fun verify(code: CharArray): Boolean {
         val stored = persistence.read()
-        val rawKey = if (stored != null && stored.size > SLOT_HEADER_BYTES) parseRecoveryCode(code) else null
+        val rawKey = if (stored != null && stored.size > SLOT_HEADER_BYTES + NONCE_BYTES) {
+            parseRecoveryCode(code, context.crypto::constantTimeEquals)
+        } else {
+            null
+        }
         return try {
             if (stored == null || rawKey == null) false else verifyStoredSlot(stored, rawKey)
         } finally {
@@ -93,8 +103,8 @@ internal class MultiplatformRecoveryKit(
         val input = Buffer().write(stored, SLOT_HEADER_BYTES, stored.size - SLOT_HEADER_BYTES)
         val nonce = input.readByteArray(NONCE_BYTES.toLong())
         val ciphertext = input.readByteArray()
-        val binding = slotBinding(header.vaultId, header.epoch, header.slotId)
-        val wrapKey = context.crypto.deriveSubkey(rawKey, "$RECOVERY_KDF_CONTEXT:$binding").getOrThrow()
+        val binding = slotBinding(header.vaultUuid, header.epoch, header.slotId)
+        val wrapKey = context.crypto.deriveSubkey(rawKey, binding).getOrThrow()
         val recovered = try {
             context.crypto.decrypt(ciphertext, nonce, wrapKey, binding.encodeToByteArray()).getOrNull()
         } finally {
@@ -121,7 +131,7 @@ internal class MultiplatformRecoveryKit(
         }
     }
 
-    private data class SlotHeader(val vaultId: String, val epoch: Long, val slotId: String)
+    private data class SlotHeader(val vaultUuid: Uuid, val epoch: Long, val slotId: String)
 
     private fun readHeader(bytes: ByteArray): SlotHeader {
         require(bytes.size >= SLOT_HEADER_BYTES) { "Truncated recovery slot header" }
@@ -130,18 +140,16 @@ internal class MultiplatformRecoveryKit(
         val epoch = buf.readLong()
         val slotUuid = Uuid.fromLongs(buf.readLong(), buf.readLong())
         require(epoch > 0) { "Invalid recovery epoch" }
-        val normalizedVault = if (context.vaultId.startsWith("vault-")) "vault-$vaultUuid" else vaultUuid.toString()
-        return SlotHeader(normalizedVault, epoch, slotUuid.toString())
+        return SlotHeader(vaultUuid, epoch, slotUuid.toString())
     }
 
     private fun encodeSlot(
-        vaultId: String,
+        vaultUuid: Uuid,
         epoch: Long,
         slotId: String,
         nonce: ByteArray,
         ciphertext: ByteArray,
     ): ByteArray {
-        val vaultUuid = parseVaultUuid(vaultId)
         val slotUuid = Uuid.parse(slotId)
         return Buffer()
             .writeLong(vaultUuid.toLongs { msb, _ -> msb })
@@ -154,78 +162,126 @@ internal class MultiplatformRecoveryKit(
             .readByteArray()
     }
 
-    private fun parseVaultUuid(vaultId: String): Uuid {
-        val stripped = vaultId.removePrefix("vault-")
-        return runCatching { Uuid.parse(stripped) }.getOrElse {
-            val hash = vaultId.encodeToByteArray().toByteString().sha256().toByteArray()
-            Uuid.fromByteArray(hash.copyOf(16))
-        }
-    }
-
     private companion object {
         const val KEY_BYTES = 32
+        const val CHECKSUM_BYTES = 3
+        const val PAYLOAD_BYTES = KEY_BYTES + CHECKSUM_BYTES
+        const val BASE32_GROUPS = 56
+        const val FORMATTED_LENGTH = 76
+        const val MIN_CODE_LENGTH = 63
+        const val MAX_CODE_LENGTH = 160
         const val NONCE_BYTES = 24
         const val SLOT_HEADER_BYTES = 40
-        const val RECOVERY_KDF_CONTEXT = "passvault/recovery-kit/v1"
         const val CODE_PREFIX = "PV-RK1-"
-        val BASE32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray()
+        const val CHECKSUM_DOMAIN = "PV-RK1"
+        const val BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
-        fun slotBinding(vaultId: String, epoch: Long, slotId: String) = "PV-RK1:$vaultId:$epoch:$slotId"
+        fun parseVaultUuid(vaultId: String): Uuid {
+            val stripped = vaultId.removePrefix("vault-")
+            return runCatching { Uuid.parse(stripped) }.getOrElse {
+                val hash = vaultId.encodeToByteArray().toByteString().sha256().toByteArray()
+                Uuid.fromByteArray(hash.copyOf(16))
+            }
+        }
+
+        fun slotBinding(vaultUuid: Uuid, epoch: Long, slotId: String) = "PV-RK1:$vaultUuid:$epoch:$slotId"
+
+        fun checksum(rawKey: ByteArray): ByteArray {
+            val input = CHECKSUM_DOMAIN.encodeToByteArray() + rawKey
+            return try {
+                input.toByteString().sha256().toByteArray().copyOf(CHECKSUM_BYTES)
+            } finally {
+                input.fill(0)
+            }
+        }
 
         fun formatRecoveryCode(rawKey: ByteArray): CharArray {
-            val checksum = rawKey.toByteString().sha256().toByteArray().copyOf(2)
-            val combined = rawKey + checksum
-            val chars = encodeBase32(combined)
-            val grouped = chars.concatToString().chunked(4).joinToString("-")
-            return (CODE_PREFIX + grouped).toCharArray()
+            require(rawKey.size == KEY_BYTES)
+            val payload = rawKey + checksum(rawKey)
+            return try {
+                val output = CharArray(FORMATTED_LENGTH) { '-' }
+                CODE_PREFIX.toCharArray().copyInto(output)
+                repeat(BASE32_GROUPS) { group ->
+                    var value = 0
+                    for (bit in group * 5 until group * 5 + 5) {
+                        value = (value shl 1) or ((payload[bit / 8].toInt() ushr (7 - bit % 8)) and 1)
+                    }
+                    output[CODE_PREFIX.length + group + group / 4] = BASE32[value]
+                }
+                output
+            } finally {
+                payload.fill(0)
+            }
         }
 
-        fun parseRecoveryCode(code: CharArray): ByteArray? {
-            val normalized = code.concatToString().trim().uppercase()
-            val body = normalized.takeIf { it.startsWith(CODE_PREFIX) }?.removePrefix(CODE_PREFIX)?.replace("-", "")
-            val decoded = body?.let(::decodeBase32)?.takeIf { it.size == KEY_BYTES + 2 }
-            val key = decoded?.copyOf(KEY_BYTES)
-            val valid = key != null && verifyChecksum(key, decoded)
-            if (!valid) key?.fill(0)
-            return if (valid) key else null
+        suspend fun parseRecoveryCode(
+            code: CharArray,
+            constantTimeEquals: suspend (ByteArray, ByteArray) -> Boolean,
+        ): ByteArray? {
+            val payload = decodeBase32Payload(code) ?: return null
+            return try {
+                val key = payload.copyOf(KEY_BYTES)
+                val expected = checksum(key)
+                val actual = payload.copyOfRange(KEY_BYTES, PAYLOAD_BYTES)
+                val valid = try {
+                    constantTimeEquals(expected, actual)
+                } finally {
+                    expected.fill(0)
+                    actual.fill(0)
+                }
+                if (valid) {
+                    key
+                } else {
+                    key.fill(0)
+                    null
+                }
+            } finally {
+                payload.fill(0)
+            }
         }
 
-        fun verifyChecksum(key: ByteArray, decoded: ByteArray): Boolean {
-            val expected = key.toByteString().sha256().toByteArray()
-            return decoded[KEY_BYTES] == expected[0] && decoded[KEY_BYTES + 1] == expected[1]
-        }
+        private fun decodeBase32Payload(code: CharArray): ByteArray? {
+            val bounds = trimmedBounds(code)
+            val hasValidHeader = (bounds.second - bounds.first) in MIN_CODE_LENGTH..MAX_CODE_LENGTH &&
+                CODE_PREFIX.indices.all { code[bounds.first + it].uppercaseChar() == CODE_PREFIX[it] }
+            if (!hasValidHeader) return null
 
-        fun encodeBase32(bytes: ByteArray): CharArray {
-            val out = StringBuilder()
-            var buffer = 0
-            var bits = 0
-            for (b in bytes) {
-                buffer = (buffer shl 8) or (b.toInt() and 0xFF)
-                bits += 8
-                while (bits >= 5) {
-                    bits -= 5
-                    out.append(BASE32[(buffer ushr bits) and 0x1F])
+            val payload = ByteArray(PAYLOAD_BYTES)
+            var group = 0
+            var valid = true
+            for (index in bounds.first + CODE_PREFIX.length until bounds.second) {
+                val symbol = code[index].uppercaseChar()
+                if (symbol != '-' && symbol != ' ') {
+                    val value = if (group < BASE32_GROUPS) BASE32.indexOf(symbol) else -1
+                    if (value < 0) {
+                        valid = false
+                        break
+                    }
+                    writeFiveBits(payload, group++, value)
                 }
             }
-            if (bits > 0) out.append(BASE32[(buffer shl (5 - bits)) and 0x1F])
-            return out.toString().toCharArray()
+            return if (valid && group == BASE32_GROUPS) {
+                payload
+            } else {
+                payload.fill(0)
+                null
+            }
         }
 
-        fun decodeBase32(input: String): ByteArray? {
-            val out = Buffer()
-            var buffer = 0
-            var bits = 0
-            for (ch in input) {
-                val idx = BASE32.indexOf(ch)
-                if (idx < 0) return null
-                buffer = (buffer shl 5) or idx
-                bits += 5
-                if (bits >= 8) {
-                    bits -= 8
-                    out.writeByte((buffer ushr bits) and 0xFF)
-                }
+        private fun trimmedBounds(code: CharArray): Pair<Int, Int> {
+            var start = 0
+            var end = code.size
+            while (start < end && code[start].isWhitespace()) start++
+            while (end > start && code[end - 1].isWhitespace()) end--
+            return start to end
+        }
+
+        private fun writeFiveBits(payload: ByteArray, group: Int, value: Int) {
+            repeat(5) { offset ->
+                val bit = group * 5 + offset
+                val one = (value ushr (4 - offset)) and 1
+                payload[bit / 8] = (payload[bit / 8].toInt() or (one shl (7 - bit % 8))).toByte()
             }
-            return out.readByteArray()
         }
     }
 }
@@ -251,7 +307,7 @@ internal class MultiplatformEmergencyAccess(
         val rawPublicKey = decodeRecipientX25519Key(publicKey)
         check(context.authentication.confirm()) { "Fresh master-password confirmation required" }
         context.requireCurrent()
-        val fingerprint = rawPublicKey.toByteString().sha256().hex()
+        val fingerprint = (X25519_SPKI_PREFIX + rawPublicKey).toByteString().sha256().hex()
         val grant = StoredEmergencyGrant(
             id = Uuid.random().toString(),
             recipientPublicKey = rawPublicKey,
@@ -293,19 +349,25 @@ internal class MultiplatformEmergencyAccess(
             val deadline = requireNotNull(grant.deadlineMillis)
             require(now >= deadline) { "Emergency waiting period has not elapsed" }
         }
+        SodiumRuntime.ensureInitialized()
         val ephemeral = SodiumAgreementKey()
-        val shared = ephemeral.agree(grant.recipientPublicKey)
-        val wrapKey = context.crypto.deriveSubkey(shared, "$EMERGENCY_KDF_CONTEXT:$id").getOrThrow()
+        var shared: ByteArray? = null
+        var wrapKey: ByteArray? = null
         return try {
+            val agreed = ephemeral.agree(grant.recipientPublicKey)
+            shared = agreed
+            val kdfContext = "$EMERGENCY_KDF_CONTEXT:$id"
+            val derivedWrapKey = context.crypto.deriveSubkey(agreed, kdfContext).getOrThrow()
+            wrapKey = derivedWrapKey
             val wrapped = context.withKey { vek ->
-                context.crypto.encrypt(vek, wrapKey, "PVE1:$id".encodeToByteArray()).getOrThrow()
+                context.crypto.encrypt(vek, derivedWrapKey, kdfContext.encodeToByteArray()).getOrThrow()
             }
             try {
                 updateGrant(id) { current ->
                     require(current.status == EmergencyStatus.Requested) { "Grant state changed concurrently" }
                     current.copy(status = EmergencyStatus.Released)
                 }
-                val pubBytes = ephemeral.publicKey
+                val pubBytes = X25519_SPKI_PREFIX + ephemeral.publicKey
                 val encoded = CryptoEnvelope.encode(wrapped)
                 val envelope = Buffer()
                     .writeUtf8("PVE1")
@@ -321,8 +383,8 @@ internal class MultiplatformEmergencyAccess(
             }
         } finally {
             ephemeral.clear()
-            shared.fill(0)
-            wrapKey.fill(0)
+            shared?.fill(0)
+            wrapKey?.fill(0)
         }
     }
 
@@ -386,7 +448,7 @@ internal class MultiplatformEmergencyAccess(
         const val STORE_VERSION = 1
         const val MAX_CONTACTS = 10
         const val MILLIS_PER_DAY = 86_400_000L
-        const val EMERGENCY_KDF_CONTEXT = "passvault/emergency-release/v1"
+        const val EMERGENCY_KDF_CONTEXT = "PV-EMERGENCY-1"
         val X25519_SPKI_PREFIX = byteArrayOf(
             0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00,
         )

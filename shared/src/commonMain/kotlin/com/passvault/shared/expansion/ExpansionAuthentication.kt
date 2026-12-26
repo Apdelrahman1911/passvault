@@ -41,7 +41,7 @@ internal fun ExpansionAuthenticationPrompt(authentication: ExpansionAuthenticati
     val password = rememberSecretInput()
     PassVaultAdaptiveSheetDialog(
         onDismissRequest = { response.complete(null) },
-        title = stringResource(Res.string.exp_reauth),
+        title = stringResource(Res.string.ui_confirm_master_password),
         confirmAction = {
             TextButton(
                 enabled = password.text.isNotEmpty(),

@@ -115,6 +115,10 @@ internal suspend fun VaultSlotManager.verifyCrossSlotCompromiseRotation(): Cross
         primarySession = primary.unlock(replacement)
         assertEquals(listOf(primaryCred.id), primary.credentials.getAllSummaries().getOrThrow().map { it.id })
 
+        primarySession = verifyPostRotationCatalogBindings(
+            primarySession, sharedSiblingId, sharedCompromised, replacement,
+        )
+
         // Verify shared sibling rotated and distinct sibling stayed isolated.
         verifyPostRotationSiblingStates(
             primarySession, sharedSiblingId, distinctSiblingId,
@@ -129,6 +133,26 @@ internal suspend fun VaultSlotManager.verifyCrossSlotCompromiseRotation(): Cross
         siblingCred.clearSensitiveValues()
         separateCred.clearSensitiveValues()
     }
+}
+
+private suspend fun VaultSlotManager.verifyPostRotationCatalogBindings(
+    primarySession: LiveCatalogSession,
+    sharedSiblingId: String,
+    sharedCompromised: SensitiveText,
+    replacement: SensitiveText,
+): LiveCatalogSession {
+    var postRotationSharedId = ""
+    primarySession.access { catalog ->
+        catalog.verifyPassword(LEGACY_VAULT_HANDLE, replacement)
+        assertFails { catalog.verifyPassword(LEGACY_VAULT_HANDLE, sharedCompromised) }
+        catalog.verifyPassword(sharedSiblingId, replacement)
+        assertFails { catalog.verifyPassword(sharedSiblingId, sharedCompromised) }
+        postRotationSharedId = catalog.create(
+            "PostRotationShared", replacement, VaultSecurityMode.SHARED_PASSWORD,
+        ).id
+    }
+    primarySession.transition { it.deleteWithWipe(postRotationSharedId, replacement) }
+    return startVerified().unlock(replacement)
 }
 
 private suspend fun VaultSlotManager.verifyPostRotationSiblingStates(

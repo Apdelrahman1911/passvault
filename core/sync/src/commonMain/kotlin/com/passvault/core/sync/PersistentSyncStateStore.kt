@@ -75,6 +75,16 @@ class PersistentSyncStateStore(
         if (priorVaultId != null && lineageIds.isNotEmpty()) {
             require(lineageIds.single() == priorVaultId) { "Sync vault lineage cannot change" }
         }
+        if (previous.membershipHistory.isNotEmpty()) {
+            require(next.membershipHistory.size >= previous.membershipHistory.size) {
+                "Sync membership history cannot shrink"
+            }
+            require(
+                previous.membershipHistory.indices.all { idx ->
+                    next.membershipHistory[idx].hash == previous.membershipHistory[idx].hash
+                },
+            ) { "Sync membership history must extend prior lineage monotonically" }
+        }
         require(next.pendingChanges.map { it.changeId }.distinct().size == next.pendingChanges.size)
         write(vaultKey, next)
         next

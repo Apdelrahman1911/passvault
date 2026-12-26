@@ -278,29 +278,9 @@ private class VaultSyncMembershipHost(
 
     override suspend fun joinWithGrant(bundle: String) {
         val parsed = SyncGrantBundle.decodeBase64(bundle)
-        val verifier = VerifyOnlyDeviceIdentity(parsed.authorityPublicKey)
-        require(verifier.deviceId == parsed.authorityId) { "Authority key does not match authority id" }
-        require(parsed.membershipHistory.isNotEmpty()) { "Grant bundle lacks membership history" }
-        require(parsed.membershipHistory.all { it.revision.vaultId == parsed.vaultId }) {
-            "Grant bundle contains inconsistent vault ids"
-        }
-        val peerRegistry = DeviceRegistry(
-            context.crypto, verifier, ItemSharing(context.crypto, verifier, ::SodiumAgreementKey), parsed.authorityId,
-        )
-        parsed.membershipHistory.forEachIndexed { idx, signed ->
-            peerRegistry.verify(signed, parsed.membershipHistory.getOrNull(idx - 1))
-        }
+        val peerRegistry = verifyGrantBundle(parsed)
         val latest = parsed.membershipHistory.last()
         val predecessor = parsed.membershipHistory.dropLast(1).lastOrNull()
-        require(localDeviceId in latest.revision.active) { "Local device is not active in grant bundle" }
-        parsed.peerKeys.forEach { (id, pubKey) ->
-            val enrolled = latest.revision.active[id]
-            if (enrolled != null) {
-                require(pubKey.toByteString().sha256().hex() == enrolled.signingFingerprint) {
-                    "Peer key fingerprint mismatch for $id"
-                }
-            }
-        }
         val enrollment = Enrollment(latest, mapOf(localDeviceId to parsed.grant))
         val accepted = peerRegistry.accept(
             enrollment, predecessor, localDeviceId, identity.agreement, clock.now().toEpochMilliseconds(),
@@ -308,10 +288,7 @@ private class VaultSyncMembershipHost(
         try {
             val saved = context.withKey { key ->
                 store.update(key) { current ->
-                    require(current.membershipHistory.isEmpty() ||
-                        current.membershipHistory.first().revision.vaultId == parsed.vaultId) {
-                        "Vault is already joined to a different sync lineage"
-                    }
+                    validateLineageContinuity(current, parsed)
                     val mergedProvider = mergeProviderConfig(current.provider, parsed)
                     current.copy(
                         membershipHistory = parsed.membershipHistory,
@@ -327,6 +304,57 @@ private class VaultSyncMembershipHost(
         } finally {
             accepted.epochRoot.fill(0)
         }
+    }
+
+    private fun verifyGrantBundle(parsed: SyncGrantBundle): DeviceRegistry {
+        val verifier = VerifyOnlyDeviceIdentity(parsed.authorityPublicKey)
+        require(verifier.deviceId == parsed.authorityId) { "Authority key does not match authority id" }
+        require(parsed.membershipHistory.isNotEmpty()) { "Grant bundle lacks membership history" }
+        require(parsed.membershipHistory.all { it.revision.vaultId == parsed.vaultId }) {
+            "Grant bundle contains inconsistent vault ids"
+        }
+        val peerRegistry = DeviceRegistry(
+            context.crypto, verifier, ItemSharing(context.crypto, verifier, ::SodiumAgreementKey), parsed.authorityId,
+        )
+        parsed.membershipHistory.forEachIndexed { idx, signed ->
+            peerRegistry.verify(signed, parsed.membershipHistory.getOrNull(idx - 1))
+        }
+        require(localDeviceId in parsed.membershipHistory.last().revision.active) {
+            "Local device is not active in grant bundle"
+        }
+        val enrolledFingerprints = buildMap {
+            parsed.membershipHistory.forEach { signed ->
+                signed.revision.active.forEach { (id, device) -> put(id, device.signingFingerprint) }
+            }
+        }
+        parsed.peerKeys.forEach { (id, pubKey) ->
+            val expectedFingerprint = requireNotNull(enrolledFingerprints[id]) {
+                "Grant bundle includes unverified peer key for $id"
+            }
+            require(pubKey.toByteString().sha256().hex() == expectedFingerprint) {
+                "Peer key fingerprint mismatch for $id"
+            }
+        }
+        return peerRegistry
+    }
+
+    private fun validateLineageContinuity(current: PersistentSyncState, parsed: SyncGrantBundle) {
+        if (current.membershipHistory.isEmpty()) return
+        require(current.membershipHistory.first().revision.vaultId == parsed.vaultId) {
+            "Vault is already joined to a different sync lineage"
+        }
+        val pinnedAuthority = current.provider?.options?.get(SYNC_AUTHORITY_ID)
+        require(!pinnedAuthority.isNullOrBlank() && pinnedAuthority == parsed.authorityId) {
+            "Sync authority cannot be replaced for an active lineage"
+        }
+        require(parsed.membershipHistory.size >= current.membershipHistory.size) {
+            "Grant bundle membership history cannot roll back"
+        }
+        require(
+            current.membershipHistory.indices.all { idx ->
+                parsed.membershipHistory[idx].hash == current.membershipHistory[idx].hash
+            },
+        ) { "Grant bundle membership history diverges from pinned lineage" }
     }
 
     private fun mergeProviderConfig(
