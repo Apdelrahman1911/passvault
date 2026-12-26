@@ -2,7 +2,7 @@
 
 The gallery is deliberately built from the same helpers as the smoke/full scenarios so
 the Linux desktop, Windows desktop, Android emulator and x86sim iOS backends all drive
-the packaged app through the same ui-test-actions v5.4.3 protocol. Only synthetic,
+the packaged app through the same ui-test-actions v5.9.0 protocol. Only synthetic,
 disposable records are created; screenshots are sanitized before they are written.
 """
 import hashlib
@@ -863,8 +863,8 @@ def exercise_gallery(client, evidence, screenshots, diag=None):
                     pass
         ui.wait("ui_edit_credential", "button")
         ui.wait("ui_totp_code", unique=False)
-        if ui.optional("ui_show_value", role="button", timeout=3, unique=False):
-            ui.click("ui_show_value", unique=False)
+        if ui.optional("ui_show_value", role="button", substitution="ui_password", timeout=3, unique=False):
+            ui.click("ui_show_value", substitution="ui_password", unique=False)
             time.sleep(0.3)
         shot("14-credential-detail-totp")
         # Capture Move-to-trash / Delete credential confirmation dialog.

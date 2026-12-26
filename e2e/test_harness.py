@@ -126,10 +126,12 @@ class SelectorTests(unittest.TestCase):
         self.assertIs(resolve([merged_row, fav_btn, fav_icon], "action_unfavorite", "en"), fav_btn)
 
     def test_scenario_strings_exist_in_both_locales(self):
-        tree = ast.parse((ROOT / "e2e/scenarios.py").read_text())
-        keys = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
-                and isinstance(node.value, str) and node.value.startswith(
-                    ("ui_", "action_", "nav_", "health_tab_", "error_", "item_", "exp_", "workspace_", "credential_delete_"))}
+        prefixes = ("ui_", "action_", "nav_", "health_tab_", "error_", "item_", "exp_", "workspace_", "credential_delete_")
+        keys = set()
+        for rel in ("e2e/scenarios.py", "e2e/gallery.py"):
+            tree = ast.parse((ROOT / rel).read_text())
+            keys |= {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                     and isinstance(node.value, str) and node.value.startswith(prefixes)}
         for locale in ("en", "ar"):
             self.assertFalse(keys - labels(locale).keys())
 
@@ -248,6 +250,64 @@ class MoveToTrashTests(unittest.TestCase):
 
             FakeUI([keyboard_done, accessory_done]).dismiss_mobile_keyboard()
             self.assertEqual(calls, [("element.click", {"snapshot_id": "snap-1", "id": "acc-done"})])
+
+    def test_dismiss_mobile_keyboard_filters_transient_errors_and_propagates_backend_failed(self):
+        class FakeClientError(RuntimeError):
+            def __init__(self, code):
+                super().__init__(code)
+                self.code = code
+
+        accessory_done = {
+            "id": "acc-done",
+            "role": "button",
+            "accessibility_id": "nav.dismissKeyboard",
+            "bounds": {"x": 300, "y": 490, "width": 74, "height": 48},
+        }
+
+        class FailingUI(UI):
+            def __init__(self, code):
+                super().__init__(None)
+                self._code = code
+                self.snapshot_id = "snap-1"
+                self.last_snapshot = {"viewport": {"width": 390, "height": 844}}
+
+            def nodes(self):
+                self.last_nodes = [accessory_done]
+                return self.last_nodes
+
+            def cmd(self, command, **params):
+                raise FakeClientError(self._code)
+
+        fake_agent = types.SimpleNamespace(ClientError=FakeClientError)
+        with mock.patch.dict(sys.modules, {"agent": fake_agent}), \
+                mock.patch.dict(os.environ, {"PV_ROW": "ios"}), \
+                mock.patch("e2e.scenarios.time.sleep"):
+            for ignored in ("stale_snapshot", "element_not_actionable", "element_not_found"):
+                FailingUI(ignored).dismiss_mobile_keyboard()
+            with self.assertRaises(FakeClientError):
+                FailingUI("backend_failed").dismiss_mobile_keyboard()
+
+    def test_cmd_retries_screenshot_capture_on_backend_failed(self):
+        class FakeClientError(RuntimeError):
+            def __init__(self, code):
+                super().__init__(code)
+                self.code = code
+
+        attempts = {"count": 0}
+
+        class FakeClient:
+            def command(self, command, params, req_id):
+                attempts["count"] += 1
+                if attempts["count"] < 3:
+                    raise FakeClientError("backend_failed")
+                return {"ok": True, "result": {"png_b64": "AAAA"}}
+
+        fake_agent = types.SimpleNamespace(ClientError=FakeClientError)
+        with mock.patch.dict(sys.modules, {"agent": fake_agent}), \
+                mock.patch("e2e.scenarios.time.sleep"):
+            result = UI(FakeClient()).cmd("screenshot.capture")
+        self.assertEqual(result, {"png_b64": "AAAA"})
+        self.assertEqual(attempts["count"], 3)
 
     def test_ignores_item_history_restore_on_live_detail_and_retries_on_ios(self):
         node_to_trash = {"id": "t1", "role": "button", "name": labels("en")["item_to_trash"]}
@@ -425,6 +485,10 @@ class WorkflowTests(unittest.TestCase):
                 continue
             self.assertRegex(action, r"^[\w./-]+@[a-f0-9]{40} # v[\d.]+$")
         self.assertEqual(yaml.count("08b217d7d09cf1504d99a7dc920212b2a0a669c5"), 2)
+        gallery_yaml = (ROOT / ".github/workflows/visual-gallery.yml").read_text()
+        self.assertEqual(gallery_yaml.count("08b217d7d09cf1504d99a7dc920212b2a0a669c5"), 2)
+        direct_yaml = (ROOT / ".github/workflows/ios-direct-install.yml").read_text()
+        self.assertEqual(direct_yaml.count("08b217d7d09cf1504d99a7dc920212b2a0a669c5"), 1)
         self.assertNotIn("macos-", yaml)
         self.assertIn("ios-backend: ${{ matrix.row == 'ios' && 'x86sim' || 'auto' }}", yaml)
         self.assertIn('path: ${{ env.PV_WORK }}/junit.xml', yaml)

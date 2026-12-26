@@ -88,6 +88,8 @@ SCREEN_TITLES = {
     "58-unlock-forgot-dialog": "Unlock · Forgot password dialog",
     "59-multi-vault-create": "Multi-vault · Create vault",
     "60-multi-vault-switched": "Multi-vault · Switched",
+    "61-item-type-dropdown-open": "Item type selector menu",
+    "62-typed-item-expiry-picker": "Typed item · Expiration date picker",
 }
 
 

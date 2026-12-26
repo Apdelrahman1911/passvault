@@ -3,10 +3,20 @@
 
 require "yaml"
 
-root = ARGV.shift || File.expand_path("../.github/workflows", __dir__)
-abort("Usage: #{$PROGRAM_NAME} [workflow-directory]") unless ARGV.empty?
-abort("Workflow directory does not exist or is a symlink") unless File.directory?(root) && !File.symlink?(root)
-paths = Dir.glob(File.join(root, "**", "*.{yml,yaml}")).sort
+roots = if ARGV.empty?
+          [
+            File.expand_path("../.github/workflows", __dir__),
+            File.expand_path("../.github/actions", __dir__),
+          ]
+        elsif ARGV.length == 1
+          [ARGV.shift]
+        else
+          abort("Usage: #{$PROGRAM_NAME} [workflow-directory]")
+        end
+paths = roots.flat_map do |root|
+  abort("Workflow directory does not exist or is a symlink") unless File.directory?(root) && !File.symlink?(root)
+  Dir.glob(File.join(root, "**", "*.{yml,yaml}")).sort
+end
 abort("No workflow YAML files found") if paths.empty?
 counts = { remote: 0, local: 0 }
 

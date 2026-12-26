@@ -9,6 +9,7 @@ cd "$repository_root"
 
 ./scripts/test-private-release-validator.sh >/dev/null
 ./scripts/validate-workflow-action-pins.sh >/dev/null
+./scripts/validate-docs-parity.sh >/dev/null
 ./scripts/verify-pentest-scope.sh >/dev/null
 ./scripts/verify-dependabot-coverage.sh >/dev/null
 ./scripts/verify-shell-library-contract.sh >/dev/null
@@ -2865,7 +2866,7 @@ grep -Fq 'update-desktop-biometric-checksum.ps1' .github/workflows/release.yml
 grep -Fq ':app-desktop:desktopTest --stacktrace' .github/workflows/ci.yml
 grep -Fq 'package-desktop-macos:' .github/workflows/ci.yml
 grep -Fq 'scripts/apple-linux/package-macos-desktop.sh' .github/workflows/ci.yml
-grep -Fq 'ios-linux/darwinkit/actions/package-macos@8eff66f98f3f122127773d86699d004a95bf9f54' \
+grep -Fq 'ios-linux/darwinkit/actions/package-macos@d2a54a0b2b9c3f6f09b22bc6617dc8d45e6e9a79' \
     .github/workflows/ci.yml
 grep -Fq -e "--exclude '**/libpassvault_biometric.dylib'" scripts/apple-linux/package-macos-desktop.sh
 grep -Fq 'Bundle signing changed the checksum-bound biometric bridge.' \
@@ -3002,7 +3003,7 @@ grep -Fq 'EXPORT_COMPLIANCE_CODE=ABSENT' scripts/verify-ios-release-signing.sh
 ruby <<'RUBY'
 require "yaml"
 
-workflow_paths = Dir[".github/workflows/*.{yml,yaml}"]
+workflow_paths = Dir[".github/workflows/*.{yml,yaml}"] + Dir[".github/actions/**/*.{yml,yaml}"]
 unsafe_shell_expressions = %w[inputs. github. secrets. vars.]
 workflow_paths.each do |path|
   document = YAML.safe_load(File.read(path, encoding: "UTF-8"), aliases: true)

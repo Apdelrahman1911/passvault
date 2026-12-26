@@ -67,11 +67,14 @@ if $want_swift; then
   if ! (command -v swift >/dev/null && swift --version 2>/dev/null | grep -q "^Swift version ${SWIFT_VERSION//./\\.} "); then
     (
       work=$(mktemp -d "$RUNNER_TEMP/swift.XXXXXX")
+      trap 'rm -rf -- "$work"' EXIT
       release="swift-$SWIFT_VERSION-RELEASE"
       archive="$release-ubuntu24.04.tar.gz"
       url="https://download.swift.org/swift-$SWIFT_VERSION-release/ubuntu2404/$release/$archive"
-      curl -fsSL --proto '=https' --retry 3 "$url" -o "$work/$archive"
-      curl -fsSL --proto '=https' --retry 3 "$url.sig" -o "$work/$archive.sig"
+      curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 --retry-all-errors --retry-delay 5 \
+        --connect-timeout 20 --max-time 900 "$url" -o "$work/$archive"
+      curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 --retry-all-errors --retry-delay 5 \
+        --connect-timeout 20 --max-time 300 "$url.sig" -o "$work/$archive.sig"
       printf '%s  %s\n' "$SWIFT_UBUNTU2404_SHA256" "$work/$archive" | sha256sum -c - >/dev/null
       mkdir -m 700 "$work/keyring"
       gpg --batch --quiet --homedir "$work/keyring" --import "$root/ci/apple-linux/swift-6-release-key.asc"

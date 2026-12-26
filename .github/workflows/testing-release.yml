@@ -447,7 +447,7 @@ jobs:
           rcodesign temurin-linux
           ${{ matrix.architecture == 'arm64' && 'temurin-mac-aarch64' || 'temurin-mac-x64' }}
       - name: Install darwinkit's pinned macOS packaging tools
-        uses: ios-linux/darwinkit/actions/setup-toolchain@8eff66f98f3f122127773d86699d004a95bf9f54 # v1.2.3
+        uses: ios-linux/darwinkit/actions/setup-toolchain@d2a54a0b2b9c3f6f09b22bc6617dc8d45e6e9a79 # v1.2.5
         with:
           install_xtool: 'false'
           install_rcodesign: 'false'
@@ -462,7 +462,7 @@ jobs:
           macos-${{ matrix.architecture }} "$PRIVATE_RUNTIME"
           -Ppassvault.versionName=${{ needs.prepare.outputs.version }}
       - name: Package the candidate UDIF disk image
-        uses: ios-linux/darwinkit/actions/package-macos@8eff66f98f3f122127773d86699d004a95bf9f54 # v1.2.3
+        uses: ios-linux/darwinkit/actions/package-macos@d2a54a0b2b9c3f6f09b22bc6617dc8d45e6e9a79 # v1.2.5
         with:
           app_name: PassVault
           bundle_id: com.passvault.desktop
