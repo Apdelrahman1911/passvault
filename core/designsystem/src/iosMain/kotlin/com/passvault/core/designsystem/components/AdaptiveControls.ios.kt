@@ -48,7 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,11 +81,13 @@ import platform.Foundation.NSCalendarIdentifierGregorian
 import platform.Foundation.NSDate
 import platform.Foundation.NSLocale
 import platform.Foundation.NSTimeZone
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUUID
 import platform.Foundation.currentLocale
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.timeZoneForSecondsFromGMT
+import kotlin.math.floor
 import platform.QuartzCore.CATransaction
 import platform.UIKit.UIAction
 import platform.UIKit.UIButton
@@ -104,6 +109,7 @@ import platform.UIKit.UISemanticContentAttributeForceLeftToRight
 import platform.UIKit.UISemanticContentAttributeForceRightToLeft
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIView
+import platform.UIKit.accessibilityLabel
 import platform.UIKit.isAccessibilityElement
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
@@ -189,6 +195,8 @@ private class PassVaultDropDownButton :
     private var requestedExpanded = false
     private var presented = false
     private var opening = false
+    private var dismissing = false
+    private var reopenAfterDismiss = false
     private var disposed = false
     private var activeId: NSUUID? = null
 
@@ -227,7 +235,14 @@ private class PassVaultDropDownButton :
     private fun updatePresentation() {
         if (disposed) return
         if (!requestedExpanded) {
+            reopenAfterDismiss = false
             if (presented || opening) contextMenuInteraction?.dismissMenu()
+        } else if (!hasItems()) {
+            requestedExpanded = false
+            reopenAfterDismiss = false
+            onDismissRequest()
+        } else if (dismissing) {
+            reopenAfterDismiss = true
         } else if (canOpenMenu()) {
             opening = true
             menu = buildNativeMenu()
@@ -236,7 +251,7 @@ private class PassVaultDropDownButton :
     }
 
     private fun canOpenMenu(): Boolean =
-        !presented && !opening && window != null && hasItems() &&
+        !presented && !opening && !dismissing && window != null && hasItems() &&
             bounds.useContents { size.width > 0.0 && size.height > 0.0 }
 
     private fun buildNativeMenu(): UIMenu {
@@ -315,10 +330,16 @@ private class PassVaultDropDownButton :
         willDisplayMenuForConfiguration: UIContextMenuConfiguration,
         animator: UIContextMenuInteractionAnimatingProtocol?,
     ) {
+        super<UIButton>.contextMenuInteraction(
+            interaction,
+            willDisplayMenuForConfiguration = willDisplayMenuForConfiguration,
+            animator = animator,
+        )
         val owns = interaction.objcPtr() == contextMenuInteraction?.objcPtr() &&
             activeId?.let { it == willDisplayMenuForConfiguration.identifier } == true
         if (!owns) return
         opening = false
+        dismissing = false
         presented = true
         if (!requestedExpanded || disposed) interaction.dismissMenu()
     }
@@ -329,15 +350,26 @@ private class PassVaultDropDownButton :
         willEndForConfiguration: UIContextMenuConfiguration,
         animator: UIContextMenuInteractionAnimatingProtocol?,
     ) {
+        super<UIButton>.contextMenuInteraction(
+            interaction,
+            willEndForConfiguration = willEndForConfiguration,
+            animator = animator,
+        )
         val owns = interaction.objcPtr() == contextMenuInteraction?.objcPtr() &&
             activeId?.let { it == willEndForConfiguration.identifier } == true
         if (!owns) return
+        dismissing = true
         val finish = {
             activeId = null
             opening = false
             presented = false
+            dismissing = false
+            menu = null
             if (!disposed) {
-                if (requestedExpanded) {
+                if (reopenAfterDismiss && requestedExpanded) {
+                    reopenAfterDismiss = false
+                    updatePresentation()
+                } else if (requestedExpanded) {
                     requestedExpanded = false
                     onDismissRequest()
                 }
@@ -353,6 +385,8 @@ private class PassVaultDropDownButton :
         activeId = null
         opening = false
         presented = false
+        dismissing = false
+        reopenAfterDismiss = false
         requestedExpanded = false
         onDismissRequest = {}
         onRedrawRequested = {}
@@ -388,11 +422,12 @@ actual fun PassVaultCompactDatePicker(
     val primaryColor = MaterialTheme.colorScheme.primary
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val direction = LocalLayoutDirection.current
+    val fontScale = LocalDensity.current.fontScale
     val currentOnDateSelected by rememberUpdatedState(onDateSelected)
 
     val holder = remember {
         NativeCompactDatePickerHolder(
-            initialDateMillis = selectedDateMillis,
+            initialDateMillis = normalizeUtcDayStartMillis(selectedDateMillis),
             onDateSelected = { millis -> currentOnDateSelected(millis) },
         )
     }
@@ -404,12 +439,19 @@ actual fun PassVaultCompactDatePicker(
 
     SideEffect {
         holder.update(
-            dateMillis = selectedDateMillis,
+            dateMillis = normalizeUtcDayStartMillis(selectedDateMillis),
             enabled = enabled,
             tintColor = primaryColor.toIosColor(),
             isDark = isDark,
             direction = direction,
+            placeholder = placeholder,
         )
+        val measured = holder.measureCompactSize()
+        if (measured != pickerSize) {
+            pickerSize = measured
+        }
+    }
+    LaunchedEffect(fontScale, direction) {
         val measured = holder.measureCompactSize()
         if (measured != pickerSize) {
             pickerSize = measured
@@ -438,6 +480,7 @@ private class NativeCompactDatePickerHolder(
         timeZone = utcZone
     }
     private val selector = sel_registerName("onDateChanged:")
+    private var appliedLocaleKey: String? = activeIosLocaleKey()
     private var disposed = false
 
     private val target = object : NSObject() {
@@ -450,7 +493,7 @@ private class NativeCompactDatePickerHolder(
     }
 
     val picker: UIDatePicker = UIDatePicker().apply {
-        locale = NSLocale.currentLocale
+        locale = iosLocaleForKey(appliedLocaleKey)
         this.calendar = this@NativeCompactDatePickerHolder.calendar
         timeZone = utcZone
         datePickerMode = UIDatePickerMode.UIDatePickerModeDate
@@ -471,12 +514,19 @@ private class NativeCompactDatePickerHolder(
         tintColor: UIColor,
         isDark: Boolean,
         direction: LayoutDirection,
+        placeholder: String,
     ) {
         if (disposed) return
+        val desiredLocaleKey = activeIosLocaleKey()
+        if (desiredLocaleKey != appliedLocaleKey) {
+            appliedLocaleKey = desiredLocaleKey
+            picker.locale = iosLocaleForKey(desiredLocaleKey)
+        }
         picker.enabled = enabled
         picker.tintColor = tintColor
         picker.opaque = false
         picker.backgroundColor = UIColor.clearColor
+        picker.accessibilityLabel = placeholder.ifBlank { null }
         picker.overrideUserInterfaceStyle = if (isDark) {
             UIUserInterfaceStyle.UIUserInterfaceStyleDark
         } else {
@@ -496,8 +546,8 @@ private class NativeCompactDatePickerHolder(
         val fitted = picker.sizeThatFits(CGSizeMake(0.0, 0.0))
         return fitted.useContents {
             DpSize(
-                width = width.coerceIn(108.0, 148.0).dp,
-                height = height.coerceIn(34.0, 44.0).dp,
+                width = width.coerceIn(108.0, 240.0).dp,
+                height = height.coerceIn(34.0, 64.0).dp,
             )
         }
     }
@@ -513,8 +563,22 @@ private class NativeCompactDatePickerHolder(
     }
 }
 
+private fun activeIosLocaleKey(): String? =
+    (NSUserDefaults.standardUserDefaults.arrayForKey("AppleLanguages")
+        ?.firstOrNull() as? String)
+        ?.takeIf { it.isNotBlank() }
+
+private fun iosLocaleForKey(key: String?): NSLocale =
+    if (key != null) NSLocale(localeIdentifier = key) else NSLocale.currentLocale
+
+private fun normalizeUtcDayStartMillis(epochMillis: Long): Long {
+    val seconds = if (epochMillis >= 0L) epochMillis / 1_000L else (epochMillis - 999L) / 1_000L
+    val day = if (seconds >= 0L) seconds / 86_400L else (seconds - 86_399L) / 86_400L
+    return day * 86_400_000L
+}
+
 private fun NSDate.toUtcDayStartMillis(): Long {
-    val seconds = timeIntervalSince1970.toLong()
+    val seconds = floor(timeIntervalSince1970).toLong()
     val day = if (seconds >= 0L) seconds / 86_400L else (seconds - 86_399L) / 86_400L
     return day * 86_400_000L
 }
@@ -622,6 +686,7 @@ private fun IosSheetNavigationBar(
             if (!title.isNullOrBlank()) {
                 Text(
                     text = title,
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
@@ -641,18 +706,20 @@ private fun IosSheetNavigationBar(
 
 @Composable
 actual fun passVaultSwitchColors(): SwitchColors {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val checkedThumb = if (scheme.primary.luminance() >= 0.55f) scheme.onPrimary else Color.White
     val uncheckedTrack = if (isDark) Color(0x52787880) else Color(0x2E787880)
     val disabledUncheckedTrack = if (isDark) Color(0x2E787880) else Color(0x1A787880)
     return SwitchDefaults.colors(
-        checkedThumbColor = Color.White,
-        checkedTrackColor = MaterialTheme.colorScheme.primary,
+        checkedThumbColor = checkedThumb,
+        checkedTrackColor = scheme.primary,
         checkedBorderColor = Color.Transparent,
         uncheckedThumbColor = Color.White,
         uncheckedTrackColor = uncheckedTrack,
         uncheckedBorderColor = Color.Transparent,
-        disabledCheckedThumbColor = Color.White.copy(alpha = 0.7f),
-        disabledCheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+        disabledCheckedThumbColor = checkedThumb.copy(alpha = 0.7f),
+        disabledCheckedTrackColor = scheme.primary.copy(alpha = 0.35f),
         disabledCheckedBorderColor = Color.Transparent,
         disabledUncheckedThumbColor = Color.White.copy(alpha = 0.7f),
         disabledUncheckedTrackColor = disabledUncheckedTrack,
@@ -662,14 +729,16 @@ actual fun passVaultSwitchColors(): SwitchColors {
 
 @Composable
 actual fun passVaultSliderColors(): SliderColors {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    val thumbColor = if (scheme.primary.luminance() >= 0.55f) scheme.onPrimary else Color.White
     val inactiveTrack = if (isDark) Color(0x4D787880) else Color(0x2E787880)
     return SliderDefaults.colors(
-        thumbColor = Color.White,
-        disabledThumbColor = Color.White.copy(alpha = 0.6f),
-        activeTrackColor = MaterialTheme.colorScheme.primary,
+        thumbColor = thumbColor,
+        disabledThumbColor = thumbColor.copy(alpha = 0.6f),
+        activeTrackColor = scheme.primary,
         inactiveTrackColor = inactiveTrack,
-        activeTickColor = Color.White.copy(alpha = 0.55f),
-        inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+        activeTickColor = thumbColor.copy(alpha = 0.55f),
+        inactiveTickColor = scheme.onSurfaceVariant.copy(alpha = 0.35f),
     )
 }

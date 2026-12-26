@@ -103,6 +103,57 @@ class ExpansionPersistenceTest {
     }
 
     @Test
+    fun scheduledBackupFailurePreservesLastRunAndBacksOffBeforeRetrying() = runTest {
+        withExpansionDirectory { directory ->
+            val key = ByteArray(32) { 9 }
+            val path = directory / "retry-settings"
+            val clock = FixedClock(1_000L)
+            val versions = directory / "retry-versions"
+            var fail = false
+            val controller = ScheduledBackupController(
+                testEncryptedState(path, key),
+                { _, sink ->
+                    val payload = byteArrayOf(1, 2, 3, 4)
+                    sink.write(payload, payload.size)
+                    check(!fail)
+                    sink.commit()
+                },
+                { false },
+                versions,
+                clock = clock,
+            )
+            val password = SensitiveText.from("retry backup passphrase")
+            try {
+                controller.configure(true, BackupCadence.Daily, 2, password)
+                val first = controller.runIfDue()
+                assertEquals(AuditOutcome.Succeeded, first?.lastOutcome)
+                assertEquals(1_000L, first?.lastRun)
+
+                // Next day: transient failure preserves lastRun (1_000L) and sets Failed outcome.
+                clock.millis += 86_400_000L
+                fail = true
+                val failed = controller.runIfDue()
+                assertEquals(AuditOutcome.Failed, failed?.lastOutcome)
+                assertEquals(1_000L, failed?.lastRun)
+
+                // Within the 15-minute backoff window, runIfDue() backs off without hammering.
+                fail = false
+                clock.millis += 5L * 60_000L
+                assertNull(controller.runIfDue())
+
+                // Once the 15-minute backoff elapses, runIfDue() retries and succeeds.
+                clock.millis += 10L * 60_000L
+                val recovered = controller.runIfDue()
+                assertEquals(AuditOutcome.Succeeded, recovered?.lastOutcome)
+                assertEquals(clock.millis, recovered?.lastRun)
+            } finally {
+                password.clear()
+                key.fill(0)
+            }
+        }
+    }
+
+    @Test
     fun profileCountsSeparateUnknownCertificateExpiryFromOtherItems() {
         val production = ProfileCount().apply {
             include(CertificateState.Expired)

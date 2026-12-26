@@ -17,6 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.designsystem.theme.PassVaultTextStyles
@@ -45,7 +48,17 @@ fun SecretFieldCard(
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelMedium)
-                Text(revealedValue ?: "••••••••", modifier = valueModifier, style = PassVaultTextStyles.SecureText)
+                val hiddenDescription = stringResource(Res.string.secure_field_password_hidden)
+                val maskedModifier = if (revealedValue == null) {
+                    valueModifier.clearAndSetSemantics { contentDescription = hiddenDescription }
+                } else {
+                    valueModifier
+                }
+                Text(
+                    revealedValue ?: "••••••••",
+                    modifier = maskedModifier,
+                    style = PassVaultTextStyles.SecureText.copy(textDirection = TextDirection.Ltr),
+                )
                 if (status != null) Surface(
                     shape = VaultShapes.Chip, color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {

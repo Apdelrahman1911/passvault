@@ -21,6 +21,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -329,8 +330,17 @@ private fun ExportRiskDialog(wizard: MigrationWizard, state: MigrationState) {
     PassVaultAdaptiveSheetDialog(
         onDismissRequest = { wizard.confirm(false) },
         title = stringResource(Res.string.exp_export),
-        confirmAction = { Action(Res.string.exp_confirm, state.acknowledged && wizard.available, wizard::export) },
-        dismissAction = { Action(Res.string.exp_cancel) { wizard.confirm(false) } },
+        confirmAction = {
+            TextButton(
+                onClick = wizard::export,
+                enabled = state.acknowledged && wizard.available,
+            ) { Text(stringResource(Res.string.exp_confirm)) }
+        },
+        dismissAction = {
+            TextButton(onClick = { wizard.confirm(false) }) {
+                Text(stringResource(Res.string.exp_cancel))
+            }
+        },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(state.exportFormat.title)

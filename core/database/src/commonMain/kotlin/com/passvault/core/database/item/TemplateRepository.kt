@@ -40,11 +40,21 @@ class TemplateRepository(
     }
 
     suspend fun list(): List<ItemTemplate> = session.withUnlockedSession { key ->
-        latest(key).values.filterNot { it.deleted }.map { it.template }
+        val active = mutableListOf<ItemTemplate>()
+        for (revision in latest(key).values) {
+            if (revision.deleted) revision.template.clearSecrets() else active.add(revision.template)
+        }
+        active
     }
 
     suspend fun getRevision(id: String, revision: String): ItemTemplate? = session.withUnlockedSession { key ->
-        dao.template(revision)?.let { decode(it, key) }?.takeIf { !it.deleted && it.template.id == id }?.template
+        val decoded = dao.template(revision)?.let { decode(it, key) } ?: return@withUnlockedSession null
+        if (!decoded.deleted && decoded.template.id == id) {
+            decoded.template
+        } else {
+            decoded.template.clearSecrets()
+            null
+        }
     }
 
     internal suspend fun verifyAll() = session.withUnlockedSession { key ->
@@ -53,9 +63,7 @@ class TemplateRepository(
             val page = dao.templates(after, 8)
             if (page.isEmpty()) break
             for (row in page) {
-                val template = decode(row, key).template
-                template.name.clear()
-                template.fields.forEach { it.label.clear() }
+                decode(row, key).template.clearSecrets()
             }
             after = page.last().id
         }
@@ -66,12 +74,17 @@ class TemplateRepository(
     ): ItemTemplate = session.withUnlockedSession { key ->
         database.useWriterConnection { connection ->
             connection.immediateTransaction {
-                val current = requireNotNull(latest(key)[template.id])
-                check(!current.deleted && current.template.revision == template.revision)
-                val now = maxOf(Clock.System.now().toEpochMilliseconds(), current.template.updatedAt + 1)
-                val next = template.copy(revision = uuid(), createdAt = current.template.createdAt, updatedAt = now)
-                persist(next, key, deleted)
-                next
+                val all = latest(key)
+                try {
+                    val current = requireNotNull(all[template.id])
+                    check(!current.deleted && current.template.revision == template.revision)
+                    val now = maxOf(Clock.System.now().toEpochMilliseconds(), current.template.updatedAt + 1)
+                    val next = template.copy(revision = uuid(), createdAt = current.template.createdAt, updatedAt = now)
+                    persist(next, key, deleted)
+                    next
+                } finally {
+                    all.values.forEach { it.template.clearSecrets() }
+                }
             }
         }
     }
@@ -86,11 +99,19 @@ class TemplateRepository(
                 val revision = decode(row, key)
                 val prior = result[revision.template.id]
                 if (prior == null || revision.template.updatedAt > prior.template.updatedAt) {
+                    prior?.template?.clearSecrets()
                     result[revision.template.id] = revision
+                } else {
+                    revision.template.clearSecrets()
                 }
             }
             after = page.last().id
         }
+    }
+
+    private fun ItemTemplate.clearSecrets() {
+        name.clear()
+        fields.forEach { it.label.clear() }
     }
 
     private suspend fun persist(t: ItemTemplate, key: ByteArray, deleted: Boolean) {

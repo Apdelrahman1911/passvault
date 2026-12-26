@@ -64,6 +64,7 @@ internal class ScheduledBackupController(
     )
 
     private val mutex = Mutex()
+    private var lastFailedAt: Long? = null
 
     suspend fun current(): BackupSchedule = mutex.withLock { read { schedule, _ -> schedule } }
 
@@ -107,14 +108,21 @@ internal class ScheduledBackupController(
     ): BackupSchedule? {
         val now = clock.now().toEpochMilliseconds()
         require(now >= 0)
-        if (onlyIfDue && !schedule.due(now)) return null
+        val inRetryBackoff = lastFailedAt?.let { now - it < RETRY_BACKOFF_MILLIS } == true
+        if (onlyIfDue && (!schedule.due(now) || inRetryBackoff)) return null
         val owned = if (password == null) saved?.let(SensitiveText::from) else null
         val result = try {
             publish(requireNotNull(password ?: owned), schedule.retention, now)
         } finally {
             owned?.clear()
         }
-        val updated = schedule.copy(lastRun = now, lastOutcome = result)
+        val updated = if (result == AuditOutcome.Succeeded) {
+            lastFailedAt = null
+            schedule.copy(lastRun = now, lastOutcome = result)
+        } else {
+            lastFailedAt = now
+            schedule.copy(lastOutcome = result)
+        }
         state.update { encode(updated, saved) to Unit }
         return updated
     }
@@ -164,6 +172,7 @@ internal class ScheduledBackupController(
 
     private companion object {
         const val MAX_PASSWORD_BYTES = 4096
+        const val RETRY_BACKOFF_MILLIS = 15L * 60_000L
         val BACKUP_NAME = Regex("[0-9]{1,19}-[0-9a-f-]{36}\\.pvbackup")
     }
 }

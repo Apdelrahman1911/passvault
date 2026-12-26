@@ -2,7 +2,6 @@ package com.passvault.core.sync.transport
 
 import java.net.URI
 import java.util.UUID
-import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -66,13 +65,7 @@ class WebDavSyncTransport(
     override suspend fun listObjects(): List<String> {
         val reply = request("PROPFIND", "/objects/", mapOf("Depth" to "1"))
         check(reply.status == 207)
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = true
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        }
-        val doc = factory.newDocumentBuilder().parse(reply.body.inputStream())
-        val hrefs = doc.getElementsByTagNameNS("DAV:", "href")
-        return (0 until hrefs.length).map { hrefs.item(it).textContent.substringAfterLast('/') }.filter(HASH::matches)
+        return parseWebDavHrefs(reply.body).map { it.substringAfterLast('/') }.filter(HASH::matches)
     }
 
     private suspend fun verifyConditionalWrites() = probeLock.withLock {

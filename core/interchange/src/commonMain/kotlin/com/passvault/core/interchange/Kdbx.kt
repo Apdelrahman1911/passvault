@@ -191,10 +191,10 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
         val attachments = mutableListOf<String>()
         val inner = if (old) fields else reader.fields(false, attachments)
         val id = buffer(inner.getValue(if (old) 10 else 1)).int
-        val seed = inner.getValue(if (old) 8 else 2)
         val stream: (ByteArray) -> ByteArray = when (id) {
             0 -> { raw -> raw }
             2 -> {
+                val seed = inner.getValue(if (old) 8 else 2)
                 val key = sha256(seed)
                 try {
                     StreamCipher(key, "e830094b97205d2a".hexToByteArray(), true).also { cipher = it }::apply
@@ -203,6 +203,7 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
                 }
             }
             3 -> {
+                val seed = inner.getValue(if (old) 8 else 2)
                 val digest = sha512(seed)
                 try {
                     StreamCipher(digest.copyOf(32), digest.copyOfRange(32, 44), false).also { cipher = it }::apply
@@ -228,7 +229,14 @@ private fun readInner(payload: ByteArray, fields: Map<Int, ByteArray>, old: Bool
 private fun decryptPayload(fields: Map<Int, ByteArray>, key: ByteArray, encrypted: ByteArray): ByteArray =
     when (fields.getValue(2).toHexString()) {
         "31c1f2e6bf714350be5805216afc5aff" -> decryptAes(key, fields.getValue(7), encrypted)
-        "d6038a2b8b6f4cb5a524339a31dbb59a" -> StreamCipher(key, fields.getValue(7), false).apply(encrypted)
+        "d6038a2b8b6f4cb5a524339a31dbb59a" -> {
+            val cipher = StreamCipher(key, fields.getValue(7), false)
+            try {
+                cipher.apply(encrypted)
+            } finally {
+                cipher.clear()
+            }
+        }
         else -> error("Unsupported outer cipher")
     }
 
@@ -257,7 +265,12 @@ internal suspend fun sealKdbx(xml: ByteArray, password: ByteArray, crypto: Crypt
     val inner = Buffer().headerField(1, le32(3)).headerField(2, innerSeed).headerField(0, byteArrayOf())
         .write(xml).readByteArray()
     return try {
-        val encrypted = StreamCipher(key, nonce, false).apply(inner)
+        val cipher = StreamCipher(key, nonce, false)
+        val encrypted = try {
+            cipher.apply(inner)
+        } finally {
+            cipher.clear()
+        }
         Buffer().write(header).write(sha256(header)).write(kdbxTag(hmacBase, -1, header))
             .block(hmacBase, 0, encrypted).block(hmacBase, 1, byteArrayOf()).readByteArray()
     } finally {

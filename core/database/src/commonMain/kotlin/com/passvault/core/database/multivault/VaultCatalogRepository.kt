@@ -185,6 +185,15 @@ class VaultCatalogRepository(
         check(entry.identityBinding == null || entry.identityBinding == identity.binding)
     }
 
+    suspend fun refreshIdentityBinding(id: String, password: SensitiveText) = mutex.withLock {
+        val catalog = load()
+        val entry = catalog.entries.singleOrNull { it.id == id } ?: return@withLock
+        val identity = sessions.identify(slot(id), password)
+        check(entry.vaultIdentity == null || entry.vaultIdentity == identity.id.value)
+        val updated = entry.copy(vaultIdentity = identity.id.value, identityBinding = identity.binding)
+        store.write(catalog.copy(entries = catalog.entries.map { if (it.id == id) updated else it }))
+    }
+
     suspend fun deleteWithWipe(id: String, password: SensitiveText) = mutex.withLock {
         val catalog = load()
         val removed = catalog.entries.single { it.id == id }

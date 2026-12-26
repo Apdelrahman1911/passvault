@@ -8,6 +8,7 @@ import com.passvault.core.security.recovery.RecoveryKitGenerator
 import com.passvault.core.security.recovery.RecoverySlot
 import com.passvault.core.security.rotation.ReauthenticationGate
 import com.passvault.core.security.rotation.SensitiveAction
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -34,7 +35,7 @@ private class JvmRecoveryKit(
     override suspend fun activeFingerprint() = generator.activeSlot()?.id?.toString()
 
     override suspend fun generate(): com.passvault.core.domain.model.SensitiveText {
-        val vault = UUID.fromString(context.vaultId.removePrefix("vault-"))
+        val vault = parseJvmVaultUuid(context.vaultId)
         val slot = RecoverySlot(vault, generator.nextEpoch(), UUID.randomUUID())
         check(gate.authenticate(SensitiveAction.RECOVERY_EXPORT, slot.binding()))
         context.requireCurrent()
@@ -82,7 +83,7 @@ private class JvmEmergencyAccess(
     }
 
     override suspend fun enroll(publicKey: String, waitingDays: Int) {
-        val key = EmergencyAccessService.recipientKey(Base64.decode(publicKey))
+        val key = EmergencyAccessService.recipientKey(Base64.decode(publicKey.trim()))
         authenticate(SensitiveAction.EMERGENCY_ENROLL, EmergencyAccessService.enrollmentTarget(key, waitingDays))
         service.enroll(key, waitingDays)
     }
@@ -120,6 +121,15 @@ private class JvmEmergencyAccess(
     private suspend fun authenticate(action: SensitiveAction, target: String) {
         check(gate.authenticate(action, target))
         context.requireCurrent()
+    }
+}
+
+private fun parseJvmVaultUuid(vaultId: String): UUID {
+    val stripped = vaultId.removePrefix("vault-")
+    return runCatching { UUID.fromString(stripped) }.getOrElse {
+        val digest = MessageDigest.getInstance("SHA-256").digest(vaultId.encodeToByteArray())
+        val buf = Buffer().write(digest, 0, 16)
+        UUID(buf.readLong(), buf.readLong())
     }
 }
 

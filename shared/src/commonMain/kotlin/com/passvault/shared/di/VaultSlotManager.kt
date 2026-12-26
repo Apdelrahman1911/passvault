@@ -205,6 +205,7 @@ internal class VaultSlotManager(
             activeDb,
             activeAttachments,
         ).getOrThrow()
+        withContext(Dispatchers.IO) { catalog.refreshIdentityBinding(slot.handle, replacementPassword) }
 
         val entries = withContext(Dispatchers.IO) { catalog.list() }
         val rotated = mutableListOf(slot.handle)
@@ -217,6 +218,7 @@ internal class VaultSlotManager(
                 VaultStorageSlot.restore(entry.id)
             }
             if (rotateSiblingSlotIfMatching(entry.id, siblingSlot, currentPassword, replacementPassword)) {
+                withContext(Dispatchers.IO) { catalog.refreshIdentityBinding(entry.id, replacementPassword) }
                 rotated.add(entry.id)
             } else {
                 separate.add(entry.id)

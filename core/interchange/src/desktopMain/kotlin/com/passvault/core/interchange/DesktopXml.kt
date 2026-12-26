@@ -8,6 +8,8 @@ import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 
 internal actual fun xmlTree(text: String): XmlNode {
+    require('\u0000' !in text && !text.contains("<!DOCTYPE", ignoreCase = true))
+    require(!text.contains("<!ENTITY", ignoreCase = true))
     val stack = ArrayDeque<XmlNode>()
     var total = 0
     val document = XmlNode("", emptyMap())

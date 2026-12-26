@@ -1,6 +1,7 @@
 package com.passvault.core.database.repository
 
 import androidx.room.Room
+import androidx.room.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.CryptoEnvelope
@@ -8,6 +9,7 @@ import com.passvault.core.crypto.EncryptedData
 import com.passvault.core.crypto.VaultKeyHierarchy
 import com.passvault.core.crypto.WrappedKey
 import com.passvault.core.database.VaultDatabase
+import com.passvault.core.database.item.SyncCheckpointTable
 import com.passvault.core.domain.model.SensitiveText
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
@@ -45,12 +47,22 @@ class VaultRemediationIntegrationTest : RepositorySecurityIntegrationFixture() {
         }
         try {
             credentialRepository.save(original).getOrThrow()
+            database.useWriterConnection { conn ->
+                SyncCheckpointTable.write(conn, cryptoEngine, oldKey, "pre-rotation-checkpoint".encodeToByteArray())
+            }
             val generation = vaultRepository.rotateMasterKeyAndPassword(
                 oldPassword, newPassword, database,
             ).getOrThrow()
             assertEquals(1L, generation)
             assertTrue(vaultRepository.unlock(oldPassword).isFailure)
             vaultRepository.unlock(newPassword).getOrThrow()
+            database.useWriterConnection { conn ->
+                assertFails { SyncCheckpointTable.read(conn, cryptoEngine, oldKey) }
+                val rekeyed = vaultRepository.withUnlockedSession { newVek ->
+                    SyncCheckpointTable.read(conn, cryptoEngine, newVek)
+                }
+                assertEquals("pre-rotation-checkpoint", assertNotNull(rekeyed).decodeToString())
+            }
             credentialRepository.save(second).getOrThrow()
             assertEquals(2, credentialRepository.getAllSummaries().getOrThrow().size)
             for (id in listOf(original.id, second.id)) {

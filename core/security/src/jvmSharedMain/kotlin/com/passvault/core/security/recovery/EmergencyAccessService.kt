@@ -255,11 +255,17 @@ class EmergencyAccessService private constructor(
         fun enrollmentTarget(key: PublicKey, days: Int): String = "${fingerprint(key)}:$days"
 
         fun recipientKey(encoded: ByteArray): PublicKey {
-            rawPublicKey(encoded)
+            val spki = when (encoded.size) {
+                32 -> X25519_SPKI + encoded
+                else -> {
+                    rawPublicKey(encoded)
+                    encoded
+                }
+            }
             return try {
-                KeyFactory.getInstance("X25519").generatePublic(X509EncodedKeySpec(encoded))
+                KeyFactory.getInstance("X25519").generatePublic(X509EncodedKeySpec(spki))
             } catch (_: NoSuchAlgorithmException) {
-                RawX25519Key(encoded.copyOf())
+                RawX25519Key(spki.copyOf())
             }
         }
 
