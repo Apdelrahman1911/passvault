@@ -22,7 +22,7 @@ class UI:
 
     def cmd(self, command, **params):
         from agent import ClientError
-        read_only = {"tree.snapshot", "screen.capture", "keyboard.visible"}
+        read_only = {"tree.snapshot", "screenshot.capture", "keyboard.visible"}
         for attempt in range(4):
             try:
                 reply = self.client.command(command, params, uuid.uuid4().hex)
@@ -388,7 +388,7 @@ class UI:
                             scrolled = True
                         except ClientError:
                             pass
-                        if not scrolled or True:
+                        if not scrolled:
                             try:
                                 cx = int((vp.get("width") or 800) * 0.65)
                                 cy = int((vp_h or dock_top or 600) // 2)

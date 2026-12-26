@@ -14,11 +14,11 @@ the Kotlin Multiplatform integration. Every pin lives in
 
 | Component | Pin | Role |
 |---|---|---|
-| darwinkit actions | `ios-linux/darwinkit@8eff66f9` (v1.2.3): `actions/setup-toolchain`, `actions/setup-apple-sdk`, `actions/package-macos` | Toolchain install, SDK provisioning (`sdk_mode: xcode-archive`), UDIF `.dmg` packaging |
-| darwinkit AppImage | `darwinkit-1.2.3-x86_64.AppImage`, SHA-256 `714c3a6a…a2a7` | One engine: `xtool` (shim running `AppRun xtool`, `LD_LIBRARY_PATH` untouched) and `x86sim` (iOS 27.2 runtime `24B8117`) |
-| `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `8eff66f9` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
-| crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `8eff66f9` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
-| `actool` | darwinkit `engine/tools/dev/actool` at `8eff66f9`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
+| darwinkit actions | `ios-linux/darwinkit@d2a54a0b` (v1.2.5): `actions/setup-toolchain`, `actions/setup-apple-sdk`, `actions/package-macos` | Toolchain install, SDK provisioning (`sdk_mode: xcode-archive`), UDIF `.dmg` packaging |
+| darwinkit AppImage | `darwinkit-1.2.5-x86_64.AppImage`, SHA-256 `e9591710…3015` | One engine: `xtool` (shim running `AppRun xtool`, `LD_LIBRARY_PATH` untouched) and `x86sim` (iOS 27.2 runtime `24B8117`) |
+| `kotlin-linux-apple` overlay | darwinkit `integrations/kotlin-linux-apple` at `d2a54a0b` (file manifest `ci/apple-linux/kotlin-linux-apple.sha256`) | Kotlin/Native `ios_arm64` / `ios_simulator_arm64` on a Linux host: Room KSP, libsodium cinterop, framework and test-executable links |
+| crash collector | darwinkit `skills/ios-build-and-run-on-linux/scripts/collect-x86sim-crashes.sh` at `d2a54a0b` (SHA-256 pinned) | Fails a simulator run on a PassVault crash report and ignores x86sim's own fixture reports |
+| `actool` | darwinkit `engine/tools/dev/actool` at `d2a54a0b`, built with Swift 6.4.3 | Asset catalog compiler used by xtool |
 | `ui-test-actions` | `v5.9.0` (`08b217d7`) with `ios-backend: x86sim` | Native UI E2E on the x86sim iPhone, including the pasteboard and secure fields |
 | `rcodesign` | `0.29.0` | Mach-O/`.app`/`.ipa` signing and Apple notarization on Linux |
 | LLVM | Ubuntu `clang-20`/`lld-20`/`llvm-20` | Darwin-targeting C/ObjC compiler and `ld64.lld` for Kotlin/Native |

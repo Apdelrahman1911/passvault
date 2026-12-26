@@ -86,7 +86,7 @@ jobs:
           ref: 08b217d7d09cf1504d99a7dc920212b2a0a669c5 # v5.9.0
           path: .ui-driver
           persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -216,7 +216,7 @@ jobs:
         run: python -m e2e.check_result
       - name: Upload per-platform gallery capture
         if: always() && steps.client.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gallery-platform-${{ matrix.row }}
           path: |
@@ -225,11 +225,30 @@ jobs:
             ${{ env.PV_WORK }}/screenshots/*.png
           if-no-files-found: warn
           retention-days: 7
+      - name: Fail on PassVault crash reports from the UI session (darwinkit collector)
+        if: always() && matrix.row == 'ios' && steps.client.outcome == 'success'
+        run: |
+          bash "$DARWINKIT_CRASH_COLLECTOR" --since "$RUNNER_TEMP/ios-evidence/ui-session.marker" \
+            --bundle-id com.passvault.ios.debug --out "$RUNNER_TEMP/ios-evidence" --fail-on-app-crash
+      - name: Collect x86sim app state after a failure
+        if: failure() && matrix.row == 'ios'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-evidence"
+          timeout 30 x86sim --phone passvault-ui app-state com.passvault.ios.debug > "$RUNNER_TEMP/ios-evidence/app-state.txt" 2>&1 || true
+          cp "$PV_WORK/diagnostic.txt" "$RUNNER_TEMP/ios-evidence/" 2>/dev/null || true
       - name: Stop x86sim and scrub temporary Apple SDK files
         if: always() && matrix.row == 'ios'
         run: |
           x86sim stop passvault-ui > /dev/null 2>&1 || true
           rm -rf -- "$RUNNER_TEMP/apple-inputs" "$RUNNER_TEMP/apple-linux" "$X86SIM_APPLESIM"
+      - name: Upload x86sim boot and app-state diagnostics
+        if: failure() && matrix.row == 'ios'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gallery-x86sim-diagnostics
+          path: ${{ runner.temp }}/ios-evidence/
+          if-no-files-found: warn
+          retention-days: 3
 
   assemble-gallery:
     needs: gallery
@@ -278,7 +297,7 @@ jobs:
             --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           cat gallery-output/GALLERY_INDEX.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload unified visual gallery artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: passvault-full-platform-screenshots
           path: gallery-output/

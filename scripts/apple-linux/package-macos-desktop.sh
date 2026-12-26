@@ -34,8 +34,21 @@ bridge="$out/bridge/libpassvault_biometric.dylib"
 bash "$root/scripts/apple-linux/build-macos-biometric-bridge.sh" "$target" "$bridge"
 rcodesign sign --code-signature-flags runtime "$bridge" >/dev/null
 
+safari_version=""
+for arg in "$@"; do
+  case "$arg" in
+    -Ppassvault.versionName=*) safari_version=${arg#-Ppassvault.versionName=} ;;
+  esac
+done
+if [[ -z "$safari_version" && -f "$root/version.properties" ]]; then
+  safari_version=$(sed -nE 's/^VERSION_NAME=([^[:space:]]+)$/\1/p' "$root/version.properties" | head -n 1)
+fi
 safari_appex="$out/safari/PassVaultSafariExtension.appex"
-bash "$root/scripts/apple-linux/build-macos-safari-extension.sh" "$target" "$safari_appex"
+if [[ -n "$safari_version" ]]; then
+  bash "$root/scripts/apple-linux/build-macos-safari-extension.sh" "$target" "$safari_appex" "$safari_version"
+else
+  bash "$root/scripts/apple-linux/build-macos-safari-extension.sh" "$target" "$safari_appex"
+fi
 
 gradle_properties=(
   "-Ppassvault.desktop.crossTarget=$target"

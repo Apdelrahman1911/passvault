@@ -23,15 +23,22 @@ else
   git init -q "$dest"
   git -C "$dest" sparse-checkout set --no-cone /integrations/kotlin-linux-apple/ \
     /qualification/integrations/option-a/overlay-verification.py
-  git -C "$dest" fetch -q --depth=1 --filter=blob:none \
-    "https://github.com/$DARWINKIT_REPOSITORY.git" "$DARWINKIT_COMMIT"
+  for attempt in 1 2 3; do
+    if git -C "$dest" fetch -q --depth=1 --filter=blob:none \
+      "https://github.com/$DARWINKIT_REPOSITORY.git" "$DARWINKIT_COMMIT"; then
+      break
+    fi
+    (( attempt < 3 )) || exit 1
+    sleep $(( attempt * 5 ))
+  done
   git -C "$dest" checkout -q --detach FETCH_HEAD
   [[ "$(git -C "$dest" rev-parse HEAD)" == "$DARWINKIT_COMMIT" ]]
   (cd "$overlay" && sha256sum --quiet -c "$root/ci/apple-linux/kotlin-linux-apple.sha256")
   # Only verified files may run.
-  find "$overlay" -type f | while read -r file; do
+  manifest_paths=$(awk '{ print $2 }' "$root/ci/apple-linux/kotlin-linux-apple.sha256")
+  find "$overlay" -type f | while IFS= read -r file; do
     relative=${file#"$overlay/"}
-    if ! grep -qF "  $relative" "$root/ci/apple-linux/kotlin-linux-apple.sha256"; then
+    if ! printf '%s\n' "$manifest_paths" | grep -qxF "$relative"; then
       rm -f -- "$file"
     fi
   done

@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -58,6 +60,7 @@ jobs:
           name: generated-android-store-screenshots
           path: generated-store-assets/android
           if-no-files-found: error
+          retention-days: 7
 
   ios:
     # App Store screenshots from the Release iOS Simulator build in x86sim on ubuntu-24.04
@@ -132,9 +135,9 @@ jobs:
       - name: Remove screenshot simulators
         if: always()
         run: |
-          rm -rf -- "$X86SIM_APPLESIM" "$RUNNER_TEMP/apple-inputs"
+          rm -rf -- "$X86SIM_APPLESIM" "$RUNNER_TEMP/apple-inputs" "$RUNNER_TEMP/apple-linux"
           for device in passvault-store-phone passvault-store-tablet; do
-            x86sim device delete "$device" --stop
+            x86sim device delete "$device" --stop >/dev/null 2>&1 || true
           done
       - name: Upload x86sim screenshot evidence
         if: always()
@@ -149,12 +152,15 @@ jobs:
           name: generated-ios-store-screenshots
           path: generated-store-assets/ios
           if-no-files-found: error
+          retention-days: 7
 
   propose:
     needs: [ android, ios ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: generated-*-store-screenshots

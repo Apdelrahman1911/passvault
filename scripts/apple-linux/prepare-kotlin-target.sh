@@ -63,7 +63,8 @@ fetch_manifest_dir() {
       if [[ -f "$archive" ]] && printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - >/dev/null 2>&1; then
         exit 0
       fi
-      curl -fsSL --proto '=https' --retry 5 --retry-all-errors --retry-delay 5 "$url" -o "$archive.part"
+      curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --retry-delay 5 \
+        --connect-timeout 20 --max-time 900 "$url" -o "$archive.part"
       printf '%s  %s\n' "$digest" "$archive.part" | sha256sum -c - >/dev/null
       mv -f "$archive.part" "$archive"
     ) &

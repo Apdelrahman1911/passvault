@@ -171,7 +171,7 @@ screen-reader sweeps remain platform gates and are not falsely marked as automat
 | GATE-010 | S1 | mobile biometric runtime behavior | physical Android and iPhone tests for success, cancel, lockout, backgrounding, process recreation, and enrollment invalidation | EXTERNAL |
 | GATE-011 | S0 | real production-signing assurance without publication | protected `production-signing-validation` run using publisher credentials, Accepted macOS notarization with a stapled ticket (Gatekeeper assessment needs a Mac and is checked by hand), valid iOS archive/IPA, and timestamped Windows signatures, all bound to one approved candidate | EXTERNAL |
 | GATE-012 | S1 | Owner-managed GitHub secret scanning and push protection | Read back the settings after authorized changes under [#232](https://github.com/Apdelrahman1911/passvault/issues/232) | EXTERNAL. Both were disabled on 2026-12-03. |
-| GATE-013 | S1 | Candidate-matched native UI qualification | Dated `ui-test-actions` v5.4.3 reports for Android, iOS (x86sim), Windows and Linux, plus structural macOS package verification | OPEN. The 2026-12-03 passing six-row run used v4.5.4 at `cd5706bd`; the matrix moved to four Linux/Windows-hosted rows on 2026-12-12. |
+| GATE-013 | S1 | Candidate-matched native UI qualification | Dated `ui-test-actions` v5.9.0 reports for Android, iOS (x86sim), Windows and Linux, plus structural macOS package verification | OPEN. The 2026-12-03 passing six-row run used v4.5.4 at `cd5706bd`; the matrix moved to four Linux/Windows-hosted rows on 2026-12-12. |
 
 `GATE-008` was resolved without warning suppression. The only warning left by `help --warning-mode all` is that an
 iOS simulator test cannot run on a Windows host; compile-only iOS simulator tasks pass.

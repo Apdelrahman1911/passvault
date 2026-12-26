@@ -18,7 +18,13 @@ src="$dest/darwinkit-src"
 rm -rf "$src"
 git init -q "$src"
 git -C "$src" sparse-checkout set --no-cone /engine/tools/dev/actool/
-git -C "$src" fetch -q --depth=1 --filter=blob:none "https://github.com/$DARWINKIT_REPOSITORY.git" "$DARWINKIT_COMMIT"
+for attempt in 1 2 3; do
+  if git -C "$src" fetch -q --depth=1 --filter=blob:none "https://github.com/$DARWINKIT_REPOSITORY.git" "$DARWINKIT_COMMIT"; then
+    break
+  fi
+  (( attempt < 3 )) || exit 1
+  sleep $(( attempt * 5 ))
+done
 git -C "$src" checkout -q --detach FETCH_HEAD
 [[ $(git -C "$src" rev-parse HEAD) == "$DARWINKIT_COMMIT" ]]
 pkg="$src/engine/tools/dev/actool"

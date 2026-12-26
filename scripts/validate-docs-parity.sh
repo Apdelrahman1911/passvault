@@ -37,8 +37,48 @@ action_pin=$(sed -nE 's/^[[:space:]]*- uses: ui-test-actions\/ui-test-actions@([
 [[ $action_pin =~ ^[a-f0-9]{40}\ v[0-9]+\.[0-9]+\.[0-9]+$ && $checkout_pin == "$action_pin" ]] ||
     fail "$workflow must pin the driver checkout and action to the same SHA and version"
 
+read -r ui_sha ui_tag <<<"$action_pin"
+for other_wf in .github/workflows/visual-gallery.yml .github/workflows/ios-direct-install.yml; do
+    other_checkout=$(awk '
+        $1 == "repository:" && $2 == "ui-test-actions/ui-test-actions" {
+            if (getline && $1 == "ref:" && $3 == "#") print $2, $4
+        }
+    ' "$other_wf")
+    [[ $other_checkout == "$action_pin" ]] || fail "$other_wf ui-test-actions checkout must match $action_pin"
+    if grep -q 'uses: ui-test-actions/ui-test-actions@' "$other_wf"; then
+        other_action=$(sed -nE 's/^[[:space:]]*- uses: ui-test-actions\/ui-test-actions@([a-f0-9]+)[[:space:]]+# (v[0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1 \2/p' "$other_wf")
+        [[ $other_action == "$action_pin" ]] || fail "$other_wf ui-test-actions action must match $action_pin"
+    fi
+done
+
 documented_pin=$(sed -nE 's/^The native UI workflow pins `ui-test-actions` to `([^`]+)` \(`([^`]+)`\)\.$/\2 \1/p' docs/TESTING.md)
 [[ $documented_pin == "$action_pin" ]] || fail "docs/TESTING.md must match the ui-test-actions SHA and version in $workflow"
+grep -Fq "\`ui-test-actions\` | \`$ui_tag\` (\`${ui_sha:0:8}\`)" docs/APPLE_ON_LINUX_CI.md ||
+    fail "docs/APPLE_ON_LINUX_CI.md must match ui-test-actions $ui_tag (${ui_sha:0:8})"
+
+# shellcheck source=../ci/apple-linux/tools.lock
+source ci/apple-linux/tools.lock
+[[ $DARWINKIT_COMMIT =~ ^[0-9a-f]{40}$ ]] || fail "tools.lock DARWINKIT_COMMIT must be a 40-char SHA"
+dk_short=${DARWINKIT_COMMIT:0:8}
+dk_sha_short="${DARWINKIT_SHA256:0:8}…${DARWINKIT_SHA256: -4}"
+for dk_file in .github/actions/apple-linux-setup/action.yml .github/workflows/ci.yml .github/workflows/testing-release.yml .github/workflows/release.yml; do
+    grep -Fq "ios-linux/darwinkit/actions/" "$dk_file" || fail "$dk_file missing darwinkit action reference"
+    if grep -E 'ios-linux/darwinkit/actions/[^@]+@' "$dk_file" | grep -Fvq "@$DARWINKIT_COMMIT # $DARWINKIT_RELEASE_TAG"; then
+        fail "$dk_file has a darwinkit action pin that does not match $DARWINKIT_COMMIT ($DARWINKIT_RELEASE_TAG)"
+    fi
+done
+grep -Fq "darwinkit_release_url: https://github.com/ios-linux/darwinkit/releases/download/$DARWINKIT_RELEASE_TAG" .github/actions/apple-linux-setup/action.yml ||
+    fail "apple-linux-setup darwinkit_release_url must match $DARWINKIT_RELEASE_TAG"
+grep -Fq "darwinkit_appimage_name: $DARWINKIT_APPIMAGE" .github/actions/apple-linux-setup/action.yml ||
+    fail "apple-linux-setup darwinkit_appimage_name must match $DARWINKIT_APPIMAGE"
+grep -Fq "darwinkit_sha256: $DARWINKIT_SHA256" .github/actions/apple-linux-setup/action.yml ||
+    fail "apple-linux-setup darwinkit_sha256 must match $DARWINKIT_SHA256"
+grep -Fq "\`ios-linux/darwinkit@$dk_short\` ($DARWINKIT_RELEASE_TAG)" docs/APPLE_ON_LINUX_CI.md ||
+    fail "docs/APPLE_ON_LINUX_CI.md must match darwinkit@$dk_short ($DARWINKIT_RELEASE_TAG)"
+grep -Fq "\`$DARWINKIT_APPIMAGE\`, SHA-256 \`$dk_sha_short\`" docs/APPLE_ON_LINUX_CI.md ||
+    fail "docs/APPLE_ON_LINUX_CI.md must match $DARWINKIT_APPIMAGE SHA-256 $dk_sha_short"
+grep -Fq "monorepo ($DARWINKIT_RELEASE_TAG, pinned by full commit SHA)" AGENTS.md ||
+    fail "AGENTS.md must match darwinkit $DARWINKIT_RELEASE_TAG"
 
 project=iosApp/iosApp.xcodeproj/project.pbxproj
 targets=$(awk '/Begin PBXNativeTarget section/ { targets = 1; next }

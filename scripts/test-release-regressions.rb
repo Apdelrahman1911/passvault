@@ -629,7 +629,10 @@ check("PVA-022 exhaustive current workflow references") do
       when Array then value.each { |child| walk.call(child) }
       end
     end
-    Dir.glob(ROOT.join(".github/workflows/*.{yml,yaml}").to_s).each { |path| walk.call(YAML.safe_load(File.read(path), aliases: false)) }
+    (Dir.glob(ROOT.join(".github/workflows/*.{yml,yaml}").to_s) +
+      Dir.glob(ROOT.join(".github/actions/**/*.{yml,yaml}").to_s)).each do |path|
+      walk.call(YAML.safe_load(File.read(path), aliases: false))
+    end
     result = run(environment, "bash", ROOT.join("scripts/validate-workflow-action-pins.sh"))
     assert(result.last.success?, result[1])
     assert(result[0].include?("#{counts[:remote]} external, #{counts[:local]} local"), "Not all structural uses entries were inspected")
