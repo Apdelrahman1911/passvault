@@ -162,7 +162,7 @@ internal object McpSecretUsageHelpers {
         val clampedMaxBytes = maxResponseBytes.coerceIn(1, MAX_OUTPUT_BYTES)
 
         val resolvedSecrets = mutableListOf<CharArray>()
-        try {
+        return try {
             val renderedUrl = renderPlaceholders(url, ctx, resolvedSecrets) {}
             val renderedHeaders = headers.mapValues { (_, v) -> renderPlaceholders(v, ctx, resolvedSecrets) {} }
             val renderedBody = body?.let { renderPlaceholders(it, ctx, resolvedSecrets) {} }
