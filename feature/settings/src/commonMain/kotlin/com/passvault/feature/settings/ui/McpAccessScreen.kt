@@ -418,8 +418,9 @@ private fun ActiveTokensCard(
             )
         } else {
             state.auditRecords.take(5).forEach { entry ->
+                val summary = listOf(entry.tool, entry.outcome).joinToString(" · ")
                 Text(
-                    "${entry.tool} · ${entry.outcome}",
+                    summary,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -447,8 +448,9 @@ private fun ActiveTokenRow(
                 token.expiresAt == null -> stringResource(Res.string.mcp_ttl_never)
                 else -> stringResource(Res.string.mcp_uses_count, token.useCount)
             }
+            val metaLine = listOf(stringResource(token.preset.labelRes()), expiryText).joinToString(" · ")
             Text(
-                "${stringResource(token.preset.labelRes())} · $expiryText",
+                metaLine,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
