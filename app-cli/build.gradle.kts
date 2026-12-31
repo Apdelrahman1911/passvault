@@ -135,7 +135,7 @@ abstract class PackageCliReleaseTask : DefaultTask() {
         } else {
             listOf(mcpLauncher.absolutePath, "--version")
         }
-        val mcpProc = ProcessBuilder(mcpCmd).redirectErrorStream(true).start()
+        val mcpProc = ProcessBuilder(mcpCmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         val mcpOut = mcpProc.inputStream.bufferedReader().readText().trim()
         val mcpExit = mcpProc.waitFor()
         check(mcpExit == 0 && mcpOut.startsWith("passvault-mcp")) {
