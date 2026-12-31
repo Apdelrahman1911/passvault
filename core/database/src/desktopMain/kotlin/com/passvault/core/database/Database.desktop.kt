@@ -1,8 +1,11 @@
 package com.passvault.core.database
 
 import androidx.room.Room
-import com.passvault.core.database.multivault.VaultStorageSlot
+import androidx.room.RoomDatabase
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.passvault.core.database.multivault.VaultStorageSlot
 import com.passvault.desktop.security.createOrHardenPrivateDesktopDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -36,14 +39,33 @@ private fun getDatabaseFile(slot: VaultStorageSlot): File {
 }
 
 /**
- * Creates the database instance for Desktop.
+ * Creates the database instance for Desktop with WAL mode and a multi-process busy timeout so
+ * concurrent Desktop GUI and headless MCP/CLI processes share vault.db safely.
  */
 private fun createDatabase(path: Path): VaultDatabase {
     return Room.databaseBuilder<VaultDatabase>(name = path.toString())
         .addVaultMigrations()
-        .setDriver(BundledSQLiteDriver())
+        .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+        .setDriver(ConfiguringSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()
+}
+
+private class ConfiguringSQLiteDriver(
+    private val delegate: SQLiteDriver = BundledSQLiteDriver(),
+) : SQLiteDriver by delegate {
+    override fun open(fileName: String): SQLiteConnection {
+        val connection = delegate.open(fileName)
+        var configured = false
+        try {
+            connection.prepare("PRAGMA busy_timeout = $DESKTOP_SQLITE_BUSY_TIMEOUT_MS").use { it.step() }
+            connection.prepare("PRAGMA synchronous = NORMAL").use { it.step() }
+            configured = true
+            return connection
+        } finally {
+            if (!configured) runCatching { connection.close() }
+        }
+    }
 }
 
 /** Creates the process-wide health gate and its lazily-opened Room database. */
@@ -88,3 +110,4 @@ private val DATABASE_FILE_SUFFIXES = listOf("", "-wal", "-shm", "-journal")
 private const val ATTACHMENT_DIRECTORY = "attachments"
 private const val RECOVERY_DIRECTORY = "recovery"
 private const val DATABASE_DIAGNOSTIC_FILE = "database-health.events"
+private const val DESKTOP_SQLITE_BUSY_TIMEOUT_MS = 10_000

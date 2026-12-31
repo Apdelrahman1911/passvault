@@ -21,6 +21,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.rememberWindowState
+import com.passvault.core.database.VaultDatabase
 import com.passvault.core.domain.model.VaultSessionState
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.core.designsystem.generated.resources.Res
@@ -47,6 +48,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 import com.passvault.feature.vault.presentation.VaultViewModel
+import com.passvault.shared.di.ActiveVaultSlot
 import com.passvault.shared.di.activeVaultGraph
 import java.awt.AWTEvent
 import java.awt.event.AWTEventListener
@@ -165,6 +167,22 @@ private fun DesktopApplicationWindow(
         LaunchedEffect(owner) {
             val browser = GlobalContext.get().get<DesktopBrowserProvider>()
             runCatching { browser.listen(owner) }
+        }
+        LaunchedEffect(sessionState) {
+            if (sessionState is VaultSessionState.Unlocked) {
+                val activeGraph = GlobalContext.get().activeVaultGraph()
+                val slot = activeGraph?.getOrNull<ActiveVaultSlot>()
+                val database = activeGraph?.getOrNull<VaultDatabase>()
+                val vaultViewModel = activeGraph?.getOrNull<VaultViewModel>()
+                if (slot != null && database != null && vaultViewModel != null) {
+                    DesktopExternalVaultWatcher.watch(
+                        slotDirectory = DesktopExternalVaultWatcher.resolveSlotDirectory(slot.handle),
+                        database = database,
+                    ) {
+                        vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
+                    }
+                }
+            }
         }
         BindDesktopNativeWindow(windowProtection, systemTray, biometricHost)
         BindDesktopQuickAccess(sessionState, windowProtection, commandDispatcher, systemTray, trayStrings, requestClose)

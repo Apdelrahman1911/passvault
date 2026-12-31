@@ -154,10 +154,18 @@ class VaultDatabaseBootstrap internal constructor(
                 var checkpointFailed = false
                 try {
                     database.useWriterConnection { connection ->
-                        connection.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { statement ->
+                        val busy = connection.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { statement ->
                             check(statement.step()) { "The WAL checkpoint returned no status" }
-                            check(statement.getLong(0) == 0L) { "The WAL checkpoint remained busy" }
+                            val busyCount = statement.getLong(0)
                             check(!statement.step()) { "The WAL checkpoint returned unexpected status rows" }
+                            busyCount
+                        }
+                        if (busy != 0L) {
+                            // Another same-user process (e.g. headless MCP) holds a WAL reader;
+                            // perform a non-blocking passive checkpoint so close stays clean.
+                            connection.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { statement ->
+                                check(statement.step()) { "The passive WAL checkpoint returned no status" }
+                            }
                         }
                     }
                 } catch (_: Exception) {
@@ -217,6 +225,7 @@ class VaultDatabaseBootstrap internal constructor(
 
     private fun openAndQuickCheck(flags: Int) {
         BundledSQLiteDriver().open(storage.databasePath, flags).use { connection ->
+            connection.prepare("PRAGMA busy_timeout = $PREFLIGHT_BUSY_TIMEOUT_MS").use { it.step() }
             requireQuickCheck(connection)
         }
     }
@@ -515,7 +524,19 @@ internal class LocalVaultDatabaseStorage(
     }
 }
 
+/**
+ * Returns SQLite's per-connection `PRAGMA data_version`, which increments whenever another
+ * process commits a write transaction to the same database file.
+ */
+suspend fun VaultDatabase.queryDataVersion(): Long = useReaderConnection { connection ->
+    connection.usePrepared("PRAGMA data_version") { statement ->
+        check(statement.step()) { "PRAGMA data_version returned no rows" }
+        statement.getLong(0)
+    }
+}
+
 private const val QUICK_CHECK_OK = "ok"
+private const val PREFLIGHT_BUSY_TIMEOUT_MS = 10_000
 private const val SQLITE_PRIMARY_RESULT_CODE_MASK = 0xff
 private const val SQLITE_CORRUPT = 11
 private const val SQLITE_NOTADB = 26

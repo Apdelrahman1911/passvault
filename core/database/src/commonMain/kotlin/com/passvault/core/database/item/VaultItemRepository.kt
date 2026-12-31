@@ -475,6 +475,23 @@ class VaultItemRepository(
         } while (true)
     }
 
+    /** Permanently deletes every trashed item and returns the number of items removed. */
+    suspend fun emptyTrash(): Int {
+        var removed = 0
+        var after = ""
+        do {
+            val page = session.withUnlockedSession { key ->
+                val vault = awaitSummaryIndex(key)
+                summaryIndex.page(after, SUMMARY_PAGE_LIMIT, true, key, vault)
+            }
+            for (item in page.items) {
+                if (deleteTrashed(item.id, item.revision)) removed++
+            }
+            after = page.nextCursor ?: break
+        } while (true)
+        return removed
+    }
+
     private suspend fun select(
         predicate: (VaultItem) -> Boolean,
     ): List<VaultItem> = session.withUnlockedSession { key ->

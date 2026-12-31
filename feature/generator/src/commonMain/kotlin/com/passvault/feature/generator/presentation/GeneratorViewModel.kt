@@ -3,6 +3,7 @@ package com.passvault.feature.generator.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.passvault.core.crypto.CryptoEngine
+import com.passvault.core.crypto.PassphraseGenerator
 import com.passvault.core.crypto.PasswordGenerationOptions
 import com.passvault.core.crypto.SecurePasswordGenerator
 import com.passvault.core.security.EntrySensitiveStateOwner
@@ -183,13 +184,14 @@ class GeneratorViewModel(
             val currentState = _state.value
             try {
                 val wordCount = currentState.wordCount.coerceIn(MIN_WORD_COUNT, MAX_WORD_COUNT)
-                val passphrase = List(wordCount) {
-                    val adjective = PASSPHRASE_ADJECTIVES[
-                        secureRandomIndex(PASSPHRASE_ADJECTIVES.size)
-                    ]
-                    val noun = PASSPHRASE_NOUNS[secureRandomIndex(PASSPHRASE_NOUNS.size)]
-                    adjective + noun.replaceFirstChar { it.uppercaseChar() }
-                }.joinToString(currentState.wordSeparator)
+                val generated = PassphraseGenerator(cryptoEngine)
+                    .generate(wordCount = wordCount, separator = currentState.wordSeparator)
+                    .getOrThrow()
+                val passphrase = try {
+                    generated.toStringUnsafe()
+                } finally {
+                    generated.clear()
+                }
                 currentCoroutineContext().ensureActive()
                 _state.update {
                     it.copy(
@@ -224,21 +226,6 @@ class GeneratorViewModel(
                 errorMessage = null,
                 statusMessage = null,
             )
-        }
-    }
-
-    private suspend fun secureRandomIndex(bound: Int): Int {
-        require(bound in 1..65_535)
-        val range = 65_536
-        val rejectionLimit = range - (range % bound)
-        while (true) {
-            val bytes = cryptoEngine.generateRandom(2).getOrThrow()
-            try {
-                val value = ((bytes[0].toInt() and 0xff) shl 8) or (bytes[1].toInt() and 0xff)
-                if (value < rejectionLimit) return value % bound
-            } finally {
-                cryptoEngine.secureWipe(bytes)
-            }
         }
     }
 
@@ -327,25 +314,13 @@ class GeneratorViewModel(
     companion object {
         internal const val MIN_PASSWORD_LENGTH = PasswordGenerationOptions.MIN_PASSWORD_LENGTH
         internal const val MAX_PASSWORD_LENGTH = PasswordGenerationOptions.MAX_PASSWORD_LENGTH
-        internal const val MIN_WORD_COUNT = 6
-        internal const val MAX_WORD_COUNT = 12
-        internal const val DEFAULT_WORD_COUNT = 8
-        private const val MAX_SEPARATOR_LENGTH = 4
-        private val PASSPHRASE_ADJECTIVES = listOf(
-            "amber", "azure", "brave", "breezy", "bright", "calm", "clever", "coral",
-            "crisp", "eager", "emerald", "gentle", "golden", "happy", "honest", "ivory",
-            "jolly", "kind", "lively", "lunar", "mellow", "misty", "noble", "quiet",
-            "rapid", "rosy", "silver", "steady", "sunny", "swift", "vivid", "warm",
-        )
-        private val PASSPHRASE_NOUNS = listOf(
-            "acorn", "anchor", "badger", "beacon", "birch", "canyon", "cedar", "comet",
-            "dolphin", "ember", "falcon", "fern", "glacier", "harbor", "heron", "island",
-            "jasmine", "lantern", "maple", "meadow", "meteor", "ocean", "orchid", "pebble",
-            "pine", "river", "robin", "summit", "thunder", "willow", "zephyr", "zinnia",
-        )
+        internal const val MIN_WORD_COUNT = PassphraseGenerator.MIN_WORD_COUNT
+        internal const val MAX_WORD_COUNT = PassphraseGenerator.MAX_WORD_COUNT
+        internal const val DEFAULT_WORD_COUNT = PassphraseGenerator.DEFAULT_WORD_COUNT
+        private const val MAX_SEPARATOR_LENGTH = PassphraseGenerator.MAX_SEPARATOR_LENGTH
 
         internal fun passphraseEntropyBits(wordCount: Int): Int =
-            wordCount.coerceIn(MIN_WORD_COUNT, MAX_WORD_COUNT) * BITS_PER_COMPOUND_WORD
+            PassphraseGenerator.entropyBits(wordCount)
 
         internal fun passphraseStrength(wordCount: Int): PasswordStrength =
             when (passphraseEntropyBits(wordCount)) {
@@ -355,8 +330,6 @@ class GeneratorViewModel(
                 in 60..79 -> PasswordStrength.STRONG
                 else -> PasswordStrength.VERY_STRONG
             }
-
-        private const val BITS_PER_COMPOUND_WORD = 10
     }
 }
 

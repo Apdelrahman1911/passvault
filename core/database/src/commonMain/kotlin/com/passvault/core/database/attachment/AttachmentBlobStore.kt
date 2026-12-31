@@ -1,5 +1,6 @@
 package com.passvault.core.database.attachment
 
+import com.passvault.core.database.withCrossProcessFileLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,6 +45,10 @@ class LocalAttachmentBlobStore(
     private val root = rootPath.toPath(normalize = true)
     private val objects = root / OBJECTS_DIRECTORY
     private val staging = root / STAGING_DIRECTORY
+    private val lockPath = (root / LOCK_FILE).toString()
+
+    private suspend fun <T> withStorageLock(block: suspend () -> T): T =
+        if (fileSystem === FileSystem.SYSTEM) withCrossProcessFileLock(lockPath, block) else block()
 
     @Suppress("TooGenericExceptionCaught") // Platform capacity APIs have no shared failure type.
     override suspend fun availableBytes(): Long? = withContext(Dispatchers.Default) {
@@ -61,35 +66,37 @@ class LocalAttachmentBlobStore(
     override suspend fun <T> writeAtomically(
         relativePath: String,
         writer: suspend (BufferedSink) -> T,
-    ): T = withContext(Dispatchers.Default) {
-        try {
-            initializeAndVerifyDirectories()
-            val target = resolveObjectPath(relativePath)
-            check(fileSystem.metadataOrNull(target) == null) { "The attachment object already exists" }
-            val temporary = staging / (target.name + TEMPORARY_SUFFIX)
-            fileSystem.delete(temporary, mustExist = false)
+    ): T = withStorageLock {
+        withContext(Dispatchers.Default) {
             try {
-                val sink = fileSystem.sink(temporary, mustCreate = true).buffer()
-                val result = try {
-                    writer(sink).also { sink.flush() }
-                } finally {
-                    sink.close()
-                }
-                requireRegularFile(temporary)
+                initializeAndVerifyDirectories()
+                val target = resolveObjectPath(relativePath)
                 check(fileSystem.metadataOrNull(target) == null) { "The attachment object already exists" }
-                fileSystem.atomicMove(temporary, target)
-                requireRegularFile(target)
-                result
-            } finally {
+                val temporary = staging / (target.name + TEMPORARY_SUFFIX)
                 fileSystem.delete(temporary, mustExist = false)
+                try {
+                    val sink = fileSystem.sink(temporary, mustCreate = true).buffer()
+                    val result = try {
+                        writer(sink).also { sink.flush() }
+                    } finally {
+                        sink.close()
+                    }
+                    requireRegularFile(temporary)
+                    check(fileSystem.metadataOrNull(target) == null) { "The attachment object already exists" }
+                    fileSystem.atomicMove(temporary, target)
+                    requireRegularFile(target)
+                    result
+                } finally {
+                    fileSystem.delete(temporary, mustExist = false)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (error.hasInsufficientStorageSignal() || isInsufficientStorageFailure(error)) {
+                    throw AttachmentStorageFullException(error)
+                }
+                throw error
             }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (error: Exception) {
-            if (error.hasInsufficientStorageSignal() || isInsufficientStorageFailure(error)) {
-                throw AttachmentStorageFullException(error)
-            }
-            throw error
         }
     }
 
@@ -112,15 +119,17 @@ class LocalAttachmentBlobStore(
         }
     }
 
-    override suspend fun delete(relativePath: String) = withContext(Dispatchers.Default) {
-        initializeAndVerifyDirectories()
-        val path = resolveObjectPath(relativePath)
-        val metadata = fileSystem.metadataOrNull(path)
-        if (metadata != null) {
-            require(metadata.symlinkTarget == null && metadata.isRegularFile) {
-                "The attachment object is not a regular file"
+    override suspend fun delete(relativePath: String) = withStorageLock {
+        withContext(Dispatchers.Default) {
+            initializeAndVerifyDirectories()
+            val path = resolveObjectPath(relativePath)
+            val metadata = fileSystem.metadataOrNull(path)
+            if (metadata != null) {
+                require(metadata.symlinkTarget == null && metadata.isRegularFile) {
+                    "The attachment object is not a regular file"
+                }
+                fileSystem.delete(path)
             }
-            fileSystem.delete(path)
         }
     }
 
@@ -131,27 +140,29 @@ class LocalAttachmentBlobStore(
     }
 
     override suspend fun removeUnreferencedObjects(referencedPaths: Set<String>) =
-        withContext(Dispatchers.Default) {
-            initializeAndVerifyDirectories()
-            val validatedReferences = referencedPaths.onEach(::requireValidObjectPath)
-            fileSystem.list(objects).forEach { path ->
-                val relativePath = "$OBJECTS_DIRECTORY/${path.name}"
-                requireValidObjectPath(relativePath)
-                val metadata = fileSystem.metadata(path)
-                require(metadata.symlinkTarget == null && metadata.isRegularFile) {
-                    "An unsafe entry was found in attachment object storage"
+        withStorageLock {
+            withContext(Dispatchers.Default) {
+                initializeAndVerifyDirectories()
+                val validatedReferences = referencedPaths.onEach(::requireValidObjectPath)
+                fileSystem.list(objects).forEach { path ->
+                    val relativePath = "$OBJECTS_DIRECTORY/${path.name}"
+                    requireValidObjectPath(relativePath)
+                    val metadata = fileSystem.metadata(path)
+                    require(metadata.symlinkTarget == null && metadata.isRegularFile) {
+                        "An unsafe entry was found in attachment object storage"
+                    }
+                    if (relativePath !in validatedReferences) {
+                        fileSystem.delete(path)
+                    }
                 }
-                if (relativePath !in validatedReferences) {
+                fileSystem.list(staging).forEach { path ->
+                    requireValidStagingPath(path)
+                    val metadata = fileSystem.metadata(path)
+                    require(metadata.symlinkTarget == null && metadata.isRegularFile) {
+                        "An unsafe entry was found in attachment staging storage"
+                    }
                     fileSystem.delete(path)
                 }
-            }
-            fileSystem.list(staging).forEach { path ->
-                requireValidStagingPath(path)
-                val metadata = fileSystem.metadata(path)
-                require(metadata.symlinkTarget == null && metadata.isRegularFile) {
-                    "An unsafe entry was found in attachment staging storage"
-                }
-                fileSystem.delete(path)
             }
         }
 
@@ -208,6 +219,7 @@ class LocalAttachmentBlobStore(
     private companion object {
         const val OBJECTS_DIRECTORY = "objects"
         const val STAGING_DIRECTORY = "staging"
+        const val LOCK_FILE = ".attachments.lock"
         const val OBJECT_EXTENSION = ".pva"
         const val TEMPORARY_SUFFIX = ".tmp"
         const val UUID_TEXT_LENGTH = 36
