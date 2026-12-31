@@ -120,6 +120,7 @@ class McpTokenService(
                 val meta = McpTokenCrypto.decryptMetadata(
                     crypto, vek, metadata.vaultId, record.tokenId, record.metadataNonce, record.metadataCiphertext,
                 )
+                val expiresAt = record.expiresAt
                 McpTokenSummary(
                     tokenId = record.tokenId,
                     name = meta.name,
@@ -128,10 +129,10 @@ class McpTokenService(
                     vaultHandles = meta.policy.vaultHandles,
                     folderId = meta.policy.folderId,
                     createdAt = record.createdAt,
-                    expiresAt = record.expiresAt,
+                    expiresAt = expiresAt,
                     lastUsedAt = record.lastUsedAt,
                     useCount = record.useCount,
-                    isExpired = record.expiresAt != null && now >= record.expiresAt,
+                    isExpired = expiresAt != null && now >= expiresAt,
                     isLocked = record.lockedAt != null,
                 )
             }
@@ -288,7 +289,8 @@ class McpTokenService(
             if (state?.lockedAt != null) throw McpAuthException.TokenLocked()
             throw McpAuthException.InvalidToken()
         }
-        if (record.expiresAt != null && now >= record.expiresAt) {
+        val expiresAt = record.expiresAt
+        if (expiresAt != null && now >= expiresAt) {
             throw McpAuthException.TokenExpired()
         }
     }
