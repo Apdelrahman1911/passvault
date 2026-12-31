@@ -181,3 +181,49 @@ rules:
       confidence: HIGH
       cwe: CWE-838
     pattern-regex: '[\x{202A}-\x{202E}\x{2066}-\x{2069}]'
+
+  - id: passvault.secrets.mcp-bearer-token
+    languages: [generic]
+    severity: ERROR
+    message: A PassVault MCP PVM1 bearer capability token is committed to the repository.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: CWE-798
+    paths:
+      exclude:
+        - scripts/testdata/security-analysis/**
+    pattern-regex: 'pvm1_[A-Za-z0-9_-]{64}'
+
+  - id: passvault.kotlin.mcp-token-cli-arg
+    languages: [generic]
+    severity: ERROR
+    message: Pass PASSVAULT_MCP_TOKEN via environment variable, never as a CLI argument.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: CWE-214
+    paths:
+      include:
+        - "**/*.kt"
+        - scripts/testdata/security-analysis/**
+      exclude:
+        - "**/*Test.kt"
+        - .github/security-analysis/**
+    pattern-regex: '(?:--mcp-token\b|passvault-mcp[^\n]*--token\b)'
+
+  - id: passvault.kotlin.mcp-unredacted-error
+    languages: [generic]
+    severity: ERROR
+    message: Do not include raw stack traces or unredacted sensitive text in MCP JSON-RPC errors.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: CWE-209
+    paths:
+      include:
+        - core/mcp/src/main/**/*.kt
+        - scripts/testdata/security-analysis/**
+      exclude:
+        - .github/security-analysis/**
+    pattern-regex: 'errorResponse\([^\n]*(?:stackTraceToString|toStringUnsafe)\s*\('

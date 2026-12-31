@@ -302,3 +302,13 @@ The SHA-256 event chain accepts enumerated events. Verification requires an inde
 head digest to detect suffix deletion or wholesale replacement. A head stored alongside an attacker-writable
 snapshot provides no independent anchor. The generation and backup coordinators require storage adapters that
 implement the documented transactional publish, authenticated inventory and verified-version semantics.
+
+## Headless Desktop MCP Capability Tokens (`PVM1`)
+
+PassVault Desktop supports headless AI assistant access through `passvault-mcp` using **Token-Wrapped Revocable Capability Slots (`PVM1`)** documented in [docs/MCP_SERVER.md](MCP_SERVER.md):
+
+- **Cryptographic Binding:** Each issued token (`pvm1_<base64url(tokenId_16B || tokenSecret_32B)>`) wraps the Vault Encryption Key (VEK) with an HKDF-SHA256 derived wrapping key using XChaCha20-Poly1305 AEAD whose associated data binds `PVM1`, `vaultId`, `tokenId`, `vekGeneration`, `createdAt`, `expiresAt` (or `"never"`), and the canonical JSON permission/scope policy.
+- **Zero Idle VEK:** The headless server unwraps the VEK per MCP tool call after re-validating the SQLite `mcp_token_slots` row (constant-time verifier, lockout/backoff, TTL, scope, vault generation) and zeroizes the VEK immediately in `finally`.
+- **Atomic Invalidation:** Revocation deletes the SQLite row immediately (next call fails with `-32001`). Master-password/VEK rotation, compromise rotation, and backup restore atomically clear `mcp_token_slots`.
+- **Safe Secret Usage & SSRF Defenses:** `secret_run_command`, `secret_render_file` (atomic `0600`, no-symlink), and `secret_http_request` (`https://` only, per-hop DNS/IP blocking for loopback/private/link-local/CGNAT/metadata/ULA ranges, response secret scrubbing) allow AI agents to use credentials without exposing plaintext secrets into LLM transcripts.
+- **Redacted Hash-Chained Audit:** `~/.passvault/mcp/mcp-audit.jsonl` records only non-sensitive metadata chained with HMAC-SHA256.

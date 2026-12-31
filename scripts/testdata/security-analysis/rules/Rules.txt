@@ -8,3 +8,9 @@ QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB
 
 # ruleid: passvault.source.bidirectional-control-character
 unsafe‮control
+
+# ruleid: passvault.secrets.mcp-bearer-token
+pvm1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+# ok: passvault.secrets.mcp-bearer-token
+pvm1_placeholder_only
