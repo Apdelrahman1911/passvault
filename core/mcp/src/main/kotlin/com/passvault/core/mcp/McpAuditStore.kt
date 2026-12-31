@@ -4,6 +4,7 @@ import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.domain.mcp.McpAuditRecord
 import com.passvault.desktop.security.createOrHardenPrivateDesktopDirectory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,6 +19,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -54,8 +56,8 @@ class McpAuditStore(
             withContext(Dispatchers.IO) {
                 val bytes = line.encodeToByteArray()
                 if (existing.size >= MAX_RETAINED_LINES || currentFileSize() + bytes.size > MAX_AUDIT_BYTES) {
-                    val trimmed = (existing.takeLast(TRIMMED_RETAINED_LINES) + signed)
-                    rewriteUnlocked(trimmed)
+                    val keptRecords = existing.takeLast(TRIMMED_RETAINED_LINES).map { it.record } + record
+                    rewriteUnlocked(rechain(key, keptRecords))
                 } else {
                     appendBytesUnlocked(bytes)
                 }
@@ -107,7 +109,7 @@ class McpAuditStore(
         try {
             block()
         } finally {
-            withContext(Dispatchers.IO) {
+            withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { lock.release() }
                 runCatching { channel.close() }
             }
@@ -128,8 +130,7 @@ class McpAuditStore(
             val tmp = mcpDirectory.resolve("$KEY_FILE_NAME.tmp")
             try {
                 Files.deleteIfExists(tmp)
-                Files.write(tmp, generated, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-                hardenFile0600(tmp)
+                writeNewFile0600(tmp, generated)
                 Files.move(tmp, keyFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
                 hardenFile0600(keyFile)
             } finally {
@@ -175,12 +176,35 @@ class McpAuditStore(
             val body = entries.joinToString("\n", postfix = "\n") {
                 json.encodeToString(SignedAuditLine.serializer(), it)
             }.encodeToByteArray()
-            Files.write(tmp, body, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-            hardenFile0600(tmp)
+            writeNewFile0600(tmp, body)
             Files.move(tmp, auditFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             hardenFile0600(auditFile)
         } finally {
             runCatching { Files.deleteIfExists(tmp) }
+        }
+    }
+
+    private fun rechain(key: ByteArray, records: List<McpAuditRecord>): List<SignedAuditLine> {
+        var prev = GENESIS_MAC
+        return records.map { rec ->
+            val mac = computeMac(key, rec, prev)
+            SignedAuditLine(rec, prev, mac).also { prev = mac }
+        }
+    }
+
+    private fun writeNewFile0600(path: Path, bytes: ByteArray) {
+        val opts = setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        val channel = if (Files.getFileStore(path.parent).supportsFileAttributeView("posix")) {
+            val attrs = PosixFilePermissions.asFileAttribute(
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            )
+            Files.newByteChannel(path, opts, attrs)
+        } else {
+            Files.newByteChannel(path, opts)
+        }
+        channel.use { ch ->
+            val buf = ByteBuffer.wrap(bytes)
+            while (buf.hasRemaining()) ch.write(buf)
         }
     }
 

@@ -148,16 +148,20 @@ object McpTokenSlotTable {
         }
     }
 
-    suspend fun recordUsage(connection: PooledConnection, tokenId: String, usedAt: Long) {
-        if (!tableExists(connection)) return
+    /** Records a successful use only if the slot is not locked; returns false if locked/removed. */
+    suspend fun recordUsage(connection: PooledConnection, tokenId: String, usedAt: Long): Boolean {
+        if (!tableExists(connection)) return false
         connection.usePrepared(
             """UPDATE mcp_token_slots
                SET last_used_at = ?, use_count = use_count + 1, failed_attempts = 0, next_allowed_at = 0
-               WHERE token_id = ?""",
+               WHERE token_id = ? AND locked_at IS NULL""",
         ) { stmt ->
             stmt.bindLong(1, usedAt)
             stmt.bindText(2, tokenId)
             stmt.step()
+        }
+        return connection.usePrepared("SELECT changes()") { stmt ->
+            stmt.step() && stmt.getLong(0) > 0L
         }
     }
 

@@ -141,17 +141,28 @@ class McpTokenService(
         }
     }
 
-    suspend fun revokeToken(database: VaultDatabase, tokenId: String, vaultHandle: String): Boolean {
-        val removed = database.useWriterConnection { conn ->
-            conn.immediateTransaction { McpTokenSlotTable.revoke(this, tokenId) }
+    suspend fun revokeToken(database: VaultDatabase, tokenId: String, vaultHandle: String): Boolean =
+        revokeTokenAcrossVaults(listOf(vaultHandle to database), tokenId)
+
+    /** Revokes [tokenId] across all supplied vault databases and removes its route index entry. */
+    suspend fun revokeTokenAcrossVaults(
+        targets: List<Pair<String, VaultDatabase>>,
+        tokenId: String,
+    ): Boolean {
+        var removedAny = false
+        for ((handle, database) in targets) {
+            val removed = database.useWriterConnection { conn ->
+                conn.immediateTransaction { McpTokenSlotTable.revoke(this, tokenId) }
+            }
+            if (removed) {
+                removedAny = true
+                auditStore?.append(
+                    McpAuditRecord(clock.now().toEpochMilliseconds(), tokenId, "token.revoke", handle, null, "ok"),
+                )
+            }
         }
-        if (removed) {
-            routeIndex?.remove(tokenId)
-            auditStore?.append(
-                McpAuditRecord(clock.now().toEpochMilliseconds(), tokenId, "token.revoke", vaultHandle, null, "ok"),
-            )
-        }
-        return removed
+        if (removedAny) routeIndex?.remove(tokenId)
+        return removedAny
     }
 
     suspend fun revokeAllTokens(database: VaultDatabase, vaultHandle: String) {
@@ -194,9 +205,12 @@ class McpTokenService(
                 val policy = parseAndValidatePolicy(record, vaultHandle, requiredScope, requestedFolderId)
                 val vek = unwrapVerifiedVek(record, token.secret, metadata)
                 try {
-                    database.useWriterConnection { conn ->
-                        McpTokenSlotTable.recordUsage(conn, token.tokenId, now)
+                    val recorded = database.useWriterConnection { conn ->
+                        conn.immediateTransaction {
+                            McpTokenSlotTable.recordUsage(this, token.tokenId, now)
+                        }
                     }
+                    if (!recorded) throw McpAuthException.TokenLocked()
                     block(vek, policy, token.tokenId)
                 } finally {
                     vek.fill(0)
@@ -284,7 +298,9 @@ class McpTokenService(
         }
         if (!matched) {
             val state = database.useWriterConnection { conn ->
-                McpTokenSlotTable.recordFailedAttempt(conn, token.tokenId, now)
+                conn.immediateTransaction {
+                    McpTokenSlotTable.recordFailedAttempt(this, token.tokenId, now)
+                }
             }
             if (state?.lockedAt != null) throw McpAuthException.TokenLocked()
             throw McpAuthException.InvalidToken()
