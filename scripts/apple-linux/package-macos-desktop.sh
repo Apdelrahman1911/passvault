@@ -91,6 +91,8 @@ staged=$(find "$app/Contents/app/resources" -name libpassvault_biometric.dylib -
   echo "Expected exactly one staged biometric bridge in the app image." >&2; exit 1; }
 [[ $(sha256sum "$staged" | cut -d' ' -f1) == "$bridge_sha" ]] || {
   echo "Bundle signing changed the checksum-bound biometric bridge." >&2; exit 1; }
+test -x "$app/Contents/MacOS/passvault-mcp"
+test -f "$app/Contents/app/passvault-mcp.cfg"
 test -x "$app/Contents/PlugIns/PassVaultSafariExtension.appex/Contents/MacOS/PassVaultSafariExtension"
 test -f "$app/Contents/PlugIns/PassVaultSafariExtension.appex/Contents/Resources/manifest.json"
 

@@ -14,6 +14,7 @@ import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
@@ -25,6 +26,29 @@ import java.security.MessageDigest
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+
+abstract class PrepareMcpLauncherConfig : DefaultTask() {
+    @get:Input
+    abstract val windowsHost: Property<Boolean>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun generate() {
+        val outFile = outputFile.get().asFile
+        outFile.parentFile.mkdirs()
+        val lines = buildList {
+            add("main-class=com.passvault.core.mcp.PassVaultMcpMain")
+            if (windowsHost.get()) {
+                add("win-console=true")
+                add("win-shortcut=false")
+                add("win-menu=false")
+            }
+        }
+        outFile.writeText(lines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+    }
+}
 
 abstract class ValidateDesktopPublisherMetadata : DefaultTask() {
     @get:Input
@@ -701,6 +725,34 @@ abstract class VerifyDesktopInstalledRuntime : DefaultTask() {
             "Packaged SQLite archive does not match the configured version: ${sqliteJar.name}"
         }
         verifySqliteArchive(sqliteJar)
+        verifyBundledMcpLauncher(distributableRoot)
+    }
+
+    private fun verifyBundledMcpLauncher(distributableRoot: File) {
+        val launchers = distributableRoot.walkTopDown()
+            .filter { candidate ->
+                candidate.isFile &&
+                    !Files.isSymbolicLink(candidate.toPath()) &&
+                    (candidate.name == "passvault-mcp" || candidate.name == "passvault-mcp.exe")
+            }
+            .toList()
+        check(launchers.size == 1 && launchers.single().length() > 0L) {
+            "Expected exactly one bundled passvault-mcp native launcher, found ${launchers.size}."
+        }
+        val configs = distributableRoot.walkTopDown()
+            .filter { candidate ->
+                candidate.isFile &&
+                    !Files.isSymbolicLink(candidate.toPath()) &&
+                    candidate.name == "passvault-mcp.cfg"
+            }
+            .toList()
+        check(configs.size == 1) {
+            "Expected exactly one bundled passvault-mcp.cfg descriptor, found ${configs.size}."
+        }
+        val cfgText = configs.single().readText(Charsets.UTF_8)
+        check("com.passvault.core.mcp.PassVaultMcpMain" in cfgText) {
+            "Bundled passvault-mcp.cfg does not target PassVaultMcpMain."
+        }
     }
 
     private fun verifySqliteArchive(sqliteJar: File) {
@@ -1089,6 +1141,7 @@ kotlin {
                 implementation(project(":shared"))
                 implementation(project(":core:designsystem"))
                 implementation(project(":core:devtools"))
+                implementation(project(":core:mcp"))
                 implementation(project(":core:passkeys"))
                 implementation(
                     when (desktopCrossTarget) {
@@ -1196,6 +1249,7 @@ compose.desktop {
                 "java.instrument",
                 "java.management",
                 "java.naming",
+                "java.net.http",
                 "java.sql",
                 "jdk.accessibility",
                 "jdk.httpserver",
@@ -1348,6 +1402,28 @@ compose.desktop {
                     iconFile.set(linuxIconFile)
                 }
             }
+        }
+    }
+}
+
+val mcpLauncherConfigFile = project.layout.buildDirectory.file("generated/mcp-launcher/passvault-mcp.properties")
+val prepareMcpLauncherConfig = tasks.register<PrepareMcpLauncherConfig>("prepareMcpLauncherConfig") {
+    group = "build setup"
+    description = "Generates jpackage secondary launcher properties for the bundled passvault-mcp executable."
+    windowsHost.set(hostOperatingSystem.contains("win"))
+    outputFile.set(mcpLauncherConfigFile)
+}
+
+val mcpLauncherArg = prepareMcpLauncherConfig.flatMap { task ->
+    task.outputFile.map { file -> "passvault-mcp=${file.asFile.absolutePath}" }
+}
+
+afterEvaluate {
+    tasks.withType<AbstractJPackageTask>().configureEach {
+        if (targetFormat == TargetFormat.AppImage) {
+            dependsOn(prepareMcpLauncherConfig)
+            freeArgs.add("--add-launcher")
+            freeArgs.add(mcpLauncherArg)
         }
     }
 }

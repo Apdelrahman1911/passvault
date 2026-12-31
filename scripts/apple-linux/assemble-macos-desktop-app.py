@@ -119,6 +119,18 @@ def main():
     cfg += [f"java-options={option}" for option in java_options]
     (app_dir / f"{name}.cfg").write_text("\n".join(cfg) + "\n")
 
+    # Headless MCP secondary launcher configuration (shares the same app jars and runtime).
+    mcp_java_options = [
+        f"-Djpackage.app-version={numeric_version(launch['version'])}",
+        *launch["jvmArgs"],
+        "-Djava.awt.headless=true",
+    ]
+    mcp_cfg = ["[Application]"]
+    mcp_cfg += [f"app.classpath=$APPDIR/{jar}" for jar in classpath]
+    mcp_cfg += ["app.mainclass=com.passvault.core.mcp.PassVaultMcpMain", "", "[JavaOptions]"]
+    mcp_cfg += [f"java-options={option}" for option in mcp_java_options]
+    (app_dir / "passvault-mcp.cfg").write_text("\n".join(mcp_cfg) + "\n")
+
     # Runtime: cross-jlink from the macOS jmods with the Linux jlink of the same build.
     modules = sorted(set(DEFAULT_MODULES) | set(launch["modules"]))
     with tempfile.TemporaryDirectory(prefix="jlink-", dir=args.out) as scratch:
@@ -148,6 +160,8 @@ def main():
             fail("jdk.jpackage lacks the macOS jpackageapplauncher")
         shutil.copyfile(launcher, contents / "MacOS" / name)
         os.chmod(contents / "MacOS" / name, 0o755)
+        shutil.copyfile(launcher, contents / "MacOS" / "passvault-mcp")
+        os.chmod(contents / "MacOS" / "passvault-mcp", 0o755)
         aux = sorted(path.name for path in resources.glob("libjpackageapplauncher*"))
         for library in aux:
             shutil.copyfile(resources / library, contents / "MacOS" / library)
