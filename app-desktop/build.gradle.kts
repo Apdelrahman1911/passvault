@@ -29,7 +29,7 @@ import java.util.zip.ZipFile
 
 abstract class PrepareMcpLauncherConfig : DefaultTask() {
     @get:Input
-    abstract val isWindowsHost: Property<Boolean>
+    abstract val windowsHost: Property<Boolean>
 
     @get:OutputFile
     abstract val outputFile: RegularFileProperty
@@ -40,7 +40,7 @@ abstract class PrepareMcpLauncherConfig : DefaultTask() {
         outFile.parentFile.mkdirs()
         val lines = buildList {
             add("main-class=com.passvault.core.mcp.PassVaultMcpMain")
-            if (isWindowsHost.get()) {
+            if (windowsHost.get()) {
                 add("win-console=true")
                 add("win-shortcut=false")
                 add("win-menu=false")
@@ -1410,7 +1410,7 @@ val mcpLauncherConfigFile = project.layout.buildDirectory.file("generated/mcp-la
 val prepareMcpLauncherConfig = tasks.register<PrepareMcpLauncherConfig>("prepareMcpLauncherConfig") {
     group = "build setup"
     description = "Generates jpackage secondary launcher properties for the bundled passvault-mcp executable."
-    isWindowsHost.set(hostOperatingSystem.contains("win"))
+    windowsHost.set(hostOperatingSystem.contains("win"))
     outputFile.set(mcpLauncherConfigFile)
 }
 
