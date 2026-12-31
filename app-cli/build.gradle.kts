@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     testImplementation(project(":core:database"))
     testImplementation(project(":core:domain"))
+    testImplementation(libs.room.runtime)
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
