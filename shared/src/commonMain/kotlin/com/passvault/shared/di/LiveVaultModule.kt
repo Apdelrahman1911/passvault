@@ -123,6 +123,10 @@ fun org.koin.core.Koin.activeVaultGraph(): org.koin.core.Koin? {
     return manager.activeKoin()
 }
 
+/** Returns the active vault storage handle (`"legacy"` for the default slot). */
+fun org.koin.core.Koin.activeVaultHandle(): String =
+    getOrNull<VaultSlotManager>()?.active?.value?.handle ?: LEGACY_VAULT_HANDLE
+
 /** Ensure the active vault slot and repository are started and bound for cold-start services. */
 suspend fun org.koin.core.Koin.ensureActiveVaultReady(): Boolean {
     val manager = getOrNull<VaultSlotManager>() ?: return true

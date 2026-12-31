@@ -48,8 +48,8 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 import com.passvault.feature.vault.presentation.VaultViewModel
-import com.passvault.shared.di.ActiveVaultSlot
 import com.passvault.shared.di.activeVaultGraph
+import com.passvault.shared.di.activeVaultHandle
 import java.awt.AWTEvent
 import java.awt.event.AWTEventListener
 import java.awt.event.WindowEvent
@@ -170,13 +170,14 @@ private fun DesktopApplicationWindow(
         }
         LaunchedEffect(sessionState) {
             if (sessionState is VaultSessionState.Unlocked) {
-                val activeGraph = GlobalContext.get().activeVaultGraph()
-                val slot = activeGraph?.getOrNull<ActiveVaultSlot>()
+                val rootKoin = GlobalContext.get()
+                val activeGraph = rootKoin.activeVaultGraph()
+                val handle = rootKoin.activeVaultHandle()
                 val database = activeGraph?.getOrNull<VaultDatabase>()
                 val vaultViewModel = activeGraph?.getOrNull<VaultViewModel>()
-                if (slot != null && database != null && vaultViewModel != null) {
+                if (database != null && vaultViewModel != null) {
                     DesktopExternalVaultWatcher.watch(
-                        slotDirectory = DesktopExternalVaultWatcher.resolveSlotDirectory(slot.handle),
+                        slotDirectory = DesktopExternalVaultWatcher.resolveSlotDirectory(handle),
                         database = database,
                     ) {
                         vaultViewModel.onEvent(VaultViewModel.VaultEvent.OnRefresh)
