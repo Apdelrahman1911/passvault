@@ -1,17 +1,17 @@
 package com.passvault.feature.settings.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,15 +37,12 @@ import com.passvault.core.designsystem.components.EditorialBadge
 import com.passvault.core.designsystem.components.EditorialPanel
 import com.passvault.core.designsystem.components.EditorialRowDivider
 import com.passvault.core.designsystem.components.EditorialSectionLabel
-import com.passvault.core.designsystem.components.PassVaultAdaptiveDropDown
 import com.passvault.core.designsystem.components.PassVaultAdaptiveSheetDialog
 import com.passvault.core.designsystem.generated.resources.*
 import com.passvault.core.domain.mcp.IssuedMcpToken
 import com.passvault.core.domain.mcp.McpPermissionPreset
 import com.passvault.core.domain.mcp.McpTokenTtl
 import com.passvault.core.domain.model.SensitiveText
-import io.github.nativra.ui.ExperimentalNativraUiApi
-import io.github.nativra.ui.dropdown.AdaptiveDropDownItem
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -149,19 +146,19 @@ fun McpAccessScreen(
         },
     )
 
+    ActiveTokensCard(
+        state = state,
+        enabled = actions != null && !state.isBusy,
+        onRevoke = { tokenId -> scope.launch { actions?.revokeToken(tokenId) } },
+        onRevokeAll = { scope.launch { actions?.revokeAllTokens() } },
+    )
+
     ClientSetupCard(
         state = state,
         onCopySnippet = { snippet ->
             actions?.copyPlainText(snippet)
             feedbackMessage = "copied"
         },
-    )
-
-    ActiveTokensCard(
-        state = state,
-        enabled = actions != null && !state.isBusy,
-        onRevoke = { tokenId -> scope.launch { actions?.revokeToken(tokenId) } },
-        onRevokeAll = { scope.launch { actions?.revokeAllTokens() } },
     )
 
     feedbackMessage?.let {
@@ -266,29 +263,34 @@ private fun CreateTokenCard(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().testTag("mcp.tokenName"),
         )
-        McpDropdownRow(
+        McpChipSelector(
             label = stringResource(Res.string.mcp_expiration),
-            selectedLabel = stringResource(selectedTtl.labelRes()),
-            options = McpTokenTtl.entries.map { it to stringResource(it.labelRes()) },
+            selected = selectedTtl,
+            options = McpTokenTtl.entries.map {
+                McpChipOption(it, stringResource(it.labelRes()), "mcp.ttl.${it.name}")
+            },
             onSelected = onTtlSelected,
             enabled = enabled,
-            testTag = "mcp.ttl",
         )
-        McpDropdownRow(
+        McpChipSelector(
             label = stringResource(Res.string.mcp_permissions),
-            selectedLabel = stringResource(selectedPreset.labelRes()),
-            options = McpPermissionPreset.entries.map { it to stringResource(it.labelRes()) },
+            selected = selectedPreset,
+            options = McpPermissionPreset.entries.map {
+                McpChipOption(it, stringResource(it.labelRes()), "mcp.preset.${it.name}")
+            },
             onSelected = onPresetSelected,
             enabled = enabled,
-            testTag = "mcp.preset",
         )
         if (folders.isNotEmpty()) {
             val allLabel = stringResource(Res.string.mcp_all_folders)
-            val allOptions = listOf(null to allLabel) + folders.map { it.id to it.label }
-            val current = allOptions.firstOrNull { it.first == selectedFolderId }?.second ?: allLabel
-            McpDropdownRow(
-                stringResource(Res.string.mcp_folder_scope), current, allOptions, onFolderSelected, enabled,
-                "mcp.folderScope",
+            val allOptions = listOf(McpChipOption<String?>(null, allLabel, "mcp.folder.all")) +
+                folders.map { McpChipOption(it.id, it.label, "mcp.folder.${it.id ?: "all"}") }
+            McpChipSelector(
+                label = stringResource(Res.string.mcp_folder_scope),
+                selected = selectedFolderId,
+                options = allOptions,
+                onSelected = onFolderSelected,
+                enabled = enabled,
             )
         }
         Button(
@@ -312,13 +314,14 @@ private fun ClientSetupCard(
 
     EditorialSectionLabel(stringResource(Res.string.mcp_section_setup))
     EditorialPanel(Modifier.fillMaxWidth().testTag("mcp.setupCard")) {
-        McpDropdownRow(
+        McpChipSelector(
             label = stringResource(Res.string.mcp_client),
-            selectedLabel = selected.label,
-            options = state.clientOptions.map { it.id to it.label },
+            selected = selected.id,
+            options = state.clientOptions.map {
+                McpChipOption(it.id, it.label, "mcp.client.${it.id}")
+            },
             onSelected = { selectedId = it },
             enabled = true,
-            testTag = "mcp.clientPreset",
         )
         if (state.executablePath.isNotBlank()) {
             Text(
@@ -456,49 +459,43 @@ private fun ActiveTokenRow(
     }
 }
 
-@OptIn(ExperimentalNativraUiApi::class)
-@Suppress("LongParameterList")
+private data class McpChipOption<T>(
+    val value: T,
+    val label: String,
+    val testTag: String,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> McpDropdownRow(
+private fun <T> McpChipSelector(
     label: String,
-    selectedLabel: String,
-    options: List<Pair<T, String>>,
+    selected: T,
+    options: List<McpChipOption<T>>,
     onSelected: (T) -> Unit,
     enabled: Boolean,
-    testTag: String,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Box {
-            OutlinedButton(
-                onClick = { expanded = true },
-                enabled = enabled,
-                modifier = Modifier.testTag(testTag),
-            ) {
-                Text(selectedLabel)
-                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-            }
-            PassVaultAdaptiveDropDown(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                iosItems = options.map { (value, text) ->
-                    AdaptiveDropDownItem(title = text, onClick = { expanded = false; onSelected(value) })
-                },
-            ) {
-                options.forEach { (value, text) ->
-                    DropdownMenuItem(
-                        text = { Text(text) },
-                        onClick = {
-                            expanded = false
-                            onSelected(value)
-                        },
-                    )
-                }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { option ->
+                FilterChip(
+                    selected = option.value == selected,
+                    onClick = { onSelected(option.value) },
+                    enabled = enabled,
+                    label = { Text(option.label) },
+                    modifier = Modifier.testTag(option.testTag),
+                )
             }
         }
     }

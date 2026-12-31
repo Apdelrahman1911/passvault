@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
@@ -80,8 +79,7 @@ class McpAccessScreenTest {
         setContent { PassVaultTheme { Column { McpAccessScreen(state.value, actions) } } }
 
         onNodeWithTag("mcp.tokenName").performTextInput("Claude Code")
-        onNodeWithTag("mcp.ttl").performClick()
-        onNodeWithText("Never expires").performClick()
+        onNodeWithTag("mcp.ttl.NEVER").performClick()
         onNodeWithTag("mcp.create").performClick()
         onNodeWithTag("mcp.confirmPassword").performTextInput("MasterPass123!")
         onNodeWithTag("mcp.confirmSubmit").performClick()
