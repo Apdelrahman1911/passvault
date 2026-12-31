@@ -81,6 +81,7 @@ fun DeveloperToolsScreen(
     state: DeveloperState,
     actions: DeveloperActions?,
     onOpenDevVaultProfiles: (() -> Unit)? = null,
+    onOpenMcpAccess: (() -> Unit)? = null,
 ) {
     val consent = remember(actions) { EndpointConsent() }
     EditorialSectionLabel(stringResource(Res.string.dev_integrations))
@@ -97,23 +98,7 @@ fun DeveloperToolsScreen(
         ToolStatus(Res.string.exp_git, state.helperConfigured)
         SetupCommand("git config --local credential.helper '!passvault-cli git-credential'")
     }
-    EditorialSectionLabel(stringResource(Res.string.dev_services))
-    EditorialPanel(Modifier.fillMaxWidth()) {
-        Endpoint.entries.forEach { endpoint ->
-            if (endpoint == Endpoint.Api) EditorialRowDivider()
-            val hint = if (endpoint == Endpoint.Mcp) Res.string.dev_mcp_hint else Res.string.dev_api_hint
-            SettingsToggleRow(
-                label = stringResource(endpoint.title),
-                subtitle = stringResource(hint),
-                checked = endpoint in state.endpoints,
-                role = Role.Switch,
-                enabled = actions != null,
-                modifier = Modifier.testTag("dev." + endpoint.name),
-            ) {
-                if (it) consent.request(endpoint) else actions?.setEndpoint(endpoint, false)
-            }
-        }
-    }
+    LocalServicesSection(state, actions, consent, onOpenMcpAccess)
     if (onOpenDevVaultProfiles != null || actions == null) {
         EditorialSectionLabel(stringResource(Res.string.dev_profiles))
         EditorialPanel(Modifier.fillMaxWidth()) {
@@ -130,6 +115,41 @@ fun DeveloperToolsScreen(
         }
     }
     EndpointDialog(consent, actions, state)
+}
+
+@Composable
+private fun LocalServicesSection(
+    state: DeveloperState,
+    actions: DeveloperActions?,
+    consent: EndpointConsent,
+    onOpenMcpAccess: (() -> Unit)?,
+) {
+    EditorialSectionLabel(stringResource(Res.string.dev_services))
+    EditorialPanel(Modifier.fillMaxWidth()) {
+        onOpenMcpAccess?.let { openMcp ->
+            EditorialActionRow(
+                Icons.Default.Terminal,
+                stringResource(Res.string.mcp_open_settings),
+                openMcp,
+                modifier = Modifier.testTag("dev.openMcpAccess"),
+            )
+            EditorialRowDivider()
+        }
+        Endpoint.entries.forEach { endpoint ->
+            if (endpoint == Endpoint.Api) EditorialRowDivider()
+            val hint = if (endpoint == Endpoint.Mcp) Res.string.dev_mcp_hint else Res.string.dev_api_hint
+            SettingsToggleRow(
+                label = stringResource(endpoint.title),
+                subtitle = stringResource(hint),
+                checked = endpoint in state.endpoints,
+                role = Role.Switch,
+                enabled = actions != null,
+                modifier = Modifier.testTag("dev." + endpoint.name),
+            ) {
+                if (it) consent.request(endpoint) else actions?.setEndpoint(endpoint, false)
+            }
+        }
+    }
 }
 
 @Composable

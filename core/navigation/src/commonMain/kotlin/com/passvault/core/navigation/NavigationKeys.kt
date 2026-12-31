@@ -131,7 +131,7 @@ sealed interface SettingsRoute : PassVaultRoute {
 }
 
 @Serializable
-enum class ExpansionPage { Migration, Sync, AdvancedSecurity, DeveloperTools }
+enum class ExpansionPage { Migration, Sync, AdvancedSecurity, DeveloperTools, McpAccess }
 
 @Serializable
 sealed interface BackupRoute : PassVaultRoute {

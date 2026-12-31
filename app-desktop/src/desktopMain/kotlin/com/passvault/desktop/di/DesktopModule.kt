@@ -17,6 +17,7 @@ import com.passvault.desktop.settings.DesktopAppSettingsStore
 import com.passvault.core.domain.repository.VaultRepository
 import com.passvault.desktop.DesktopDeveloperToolsHost
 import com.passvault.desktop.DesktopExpansionProvider
+import com.passvault.desktop.DesktopMcpAccessController
 import com.passvault.desktop.DesktopVaultOperations
 import com.passvault.desktop.provider.DesktopBrokerSecrets
 import com.passvault.desktop.provider.DesktopBrokerSessions
@@ -56,9 +57,13 @@ private fun desktopServices(live: Boolean) = module {
     single<AuditTrail> { desktopAuditTrail() }
     single {
         val process = getKoin()
+        DesktopMcpAccessController({ process }, { process.activeVaultGraph() }, { process.get() }, get())
+    }
+    single {
+        val process = getKoin()
         DesktopExpansionProvider(get(), {
             process.activeVaultGraph()?.let { it.get<VaultRepository>() to it.get<DesktopVaultOperations>() }
-        }) {
+        }, get()) {
             process.get<AuditTrail>() as FileAuditTrail
         }
     }

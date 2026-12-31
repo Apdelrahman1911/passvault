@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 SMOKE = ("onboarding", "credential-create", "restart-persistence")
 FULL = SMOKE + (
     "detail-edit", "favorites-search", "folders", "totp-2fa", "generator-health", "settings-rtl",
-    "backup", "migration", "lock-cooldown", "delete", "trash-restore", "trash-purge", "multi-vault",
+    "backup", "migration", "lock-cooldown", "delete", "trash-restore", "trash-purge", "mcp-access", "multi-vault",
 )
 GALLERY_CASES = (
     "onboarding", "vault-empty-and-create", "credential-detail-edit",
@@ -82,11 +82,11 @@ GALLERY_SCREENS = {
     "61-item-type-dropdown-open",
     "62-typed-item-expiry-picker",
 }
-OPTIONAL = {"trash-restore", "trash-purge", "multi-vault"}
+OPTIONAL = {"trash-restore", "trash-purge", "mcp-access", "multi-vault"}
 GALLERY_OPTIONAL = {"security-trash-recovery", "sync-and-devtools", "lock-and-multivault"}
 SCREENS = {
     "welcome", "vault-home", "credential-detail", "generator", "health", "settings-dark",
-    "settings-ar-rtl", "backup", "migration", "trash",
+    "settings-ar-rtl", "backup", "migration", "trash", "mcp-access",
 }
 STATUSES = {"pass", "fail", "unreached", "unsupported"}
 

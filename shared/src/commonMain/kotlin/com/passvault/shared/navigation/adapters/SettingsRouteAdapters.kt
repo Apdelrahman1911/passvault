@@ -59,6 +59,10 @@ private fun SettingsRootEntry(context: RouteAdapterContext, route: SettingsRoute
         expansionLinks = {
             ExpansionLink(ExpansionPage.Sync) { context.push(SettingsRoute.Expansion(it), token) }
             com.passvault.core.designsystem.components.EditorialRowDivider()
+            if (LocalExpansionBindings.current.mcpActions != null) {
+                ExpansionLink(ExpansionPage.McpAccess) { context.push(SettingsRoute.Expansion(it), token) }
+                com.passvault.core.designsystem.components.EditorialRowDivider()
+            }
             ExpansionLink(ExpansionPage.DeveloperTools) { context.push(SettingsRoute.Expansion(it), token) }
         },
         state = state,
