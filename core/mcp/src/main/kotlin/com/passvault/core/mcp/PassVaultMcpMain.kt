@@ -24,7 +24,7 @@ object PassVaultMcpMain {
         exitProcess(exitCode)
     }
 
-    internal fun run(
+    fun run(
         args: List<String>,
         env: Map<String, String>,
         input: InputStream,

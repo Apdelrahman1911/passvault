@@ -1,6 +1,6 @@
 # PassVault CLI
 
-The CLI launchers are `passvault` and `passvault-cli`. From the repository root, use `./gradlew :app-cli:installDist` for the runnable distribution in `app-cli/build/install/passvault/` or `./gradlew :app-cli:distZip` for a ZIP in `app-cli/build/distributions/`. Both packages include the two launchers under `bin/`, with `.bat` variants on Windows. Set `JAVA_HOME` or put a compatible Java runtime (Java 17 or later) on the path. Provision this distribution separately from the desktop GUI installer.
+The CLI launchers are `passvault`, `passvault-cli` and `passvault-mcp`. From the repository root, use `./gradlew :app-cli:installDist` for the runnable distribution in `app-cli/build/install/passvault/` or `./gradlew :app-cli:distZip` for a ZIP in `app-cli/build/distributions/`. Both packages include the three launchers under `bin/`, with `.bat` variants on Windows (`passvault-mcp` and `passvault mcp` launch the headless MCP stdio server using `PASSVAULT_MCP_TOKEN`). Set `JAVA_HOME` or put a compatible Java runtime (Java 17 or later) on the path. Provision this distribution separately from the desktop GUI installer.
 
 ## Commands
 
