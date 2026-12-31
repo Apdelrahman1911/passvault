@@ -229,6 +229,21 @@ class GeneratorViewModel(
         }
     }
 
+    private suspend fun secureRandomIndex(bound: Int): Int {
+        require(bound in 1..65_535)
+        val range = 65_536
+        val rejectionLimit = range - (range % bound)
+        while (true) {
+            val bytes = cryptoEngine.generateRandom(2).getOrThrow()
+            try {
+                val value = ((bytes[0].toInt() and 0xff) shl 8) or (bytes[1].toInt() and 0xff)
+                if (value < rejectionLimit) return value % bound
+            } finally {
+                cryptoEngine.secureWipe(bytes)
+            }
+        }
+    }
+
     override fun clearForLock() {
         generationJob?.cancel()
         generationJob = null
