@@ -2891,7 +2891,8 @@ grep -Fq 'prepare-windows-runtime-signing.ps1' .github/workflows/release.yml
 grep -Fq 'package-signed-windows-installers.ps1' .github/workflows/release.yml
 grep -Fq 'verify-windows-release-artifacts.ps1' .github/workflows/release.yml
 grep -Fq 'update-desktop-biometric-checksum.ps1' .github/workflows/release.yml
-grep -Fq ':app-desktop:desktopTest --stacktrace' .github/workflows/ci.yml
+grep -Fq ':app-desktop:desktopTest' .github/workflows/ci.yml
+grep -Fq ':app-desktop:verifyDesktopInstalledRuntime --stacktrace' .github/workflows/ci.yml
 grep -Fq 'package-desktop-macos:' .github/workflows/ci.yml
 grep -Fq 'scripts/apple-linux/package-macos-desktop.sh' .github/workflows/ci.yml
 grep -Fq 'ios-linux/darwinkit/actions/package-macos@d2a54a0b2b9c3f6f09b22bc6617dc8d45e6e9a79' \

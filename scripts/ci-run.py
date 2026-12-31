@@ -11,10 +11,30 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
+
+
+def rmtree_resilient(path):
+    """Remove a directory tree, clearing read-only attributes and retrying brief Windows handle releases."""
+    def _clear_readonly(func, target, _exc):
+        try:
+            os.chmod(target, stat.S_IWRITE)
+            func(target)
+        except OSError:
+            pass
+
+    for attempt in range(10):
+        try:
+            shutil.rmtree(path, onerror=_clear_readonly)
+            return
+        except PermissionError:
+            if attempt == 9 or os.name != "nt":
+                raise
+            time.sleep(0.25)
 
 
 def bash_executable(env):
@@ -400,8 +420,8 @@ def main(script):
                 raise RuntimeError("Synthetic keychain cleanup HOLD; retain private roots")
             for root in generated_roots(repo):
                 if root.exists():
-                    shutil.rmtree(root)
-            shutil.rmtree(private)
+                    rmtree_resilient(root)
+            rmtree_resilient(private)
             result["cleanup"] = "PASS"
         except BaseException as error:
             result["cleanup_error"] = str(error)
