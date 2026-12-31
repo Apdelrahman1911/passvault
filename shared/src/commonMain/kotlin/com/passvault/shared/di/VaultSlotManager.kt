@@ -36,7 +36,7 @@ import org.koin.core.KoinApplication
 import org.koin.core.module.Module
 import org.koin.dsl.koinApplication
 
-internal const val LEGACY_VAULT_HANDLE = "legacy"
+const val LEGACY_VAULT_HANDLE = "legacy"
 
 internal data class CrossSlotRotationReport(
     val rotatedSlotIds: List<String>,

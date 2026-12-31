@@ -2,6 +2,7 @@ package com.passvault.core.database.item
 
 import androidx.room.PooledConnection
 import androidx.room.immediateTransaction
+import androidx.room.useReaderConnection
 import androidx.room.useWriterConnection
 import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.database.VaultDatabase
@@ -76,8 +77,8 @@ internal class TypedItemSummaryIndex(private val database: VaultDatabase, privat
         )
     }
 
-    suspend fun pending(): List<ItemStateEntity> = database.useWriterConnection { writer ->
-        writer.usePrepared(
+    suspend fun pending(): List<ItemStateEntity> = database.useReaderConnection { reader ->
+        reader.usePrepared(
             """SELECT s.credential_id, s.revision_id, s.nonce, s.payload
                FROM typed_item_summary_index i JOIN item_state s USING (credential_id)
                WHERE i.summary IS NULL ORDER BY i.credential_id LIMIT 16""",
@@ -139,9 +140,10 @@ internal class TypedItemSummaryIndex(private val database: VaultDatabase, privat
     ): VaultItemSummaryPage {
         val filter = if (trash) "i.deleted_at IS NOT NULL" else "i.deleted_at IS NULL"
         val expiration = if (purgeBefore == null) "" else "AND i.purge_at <= ?"
-        val rows = database.useWriterConnection { writer ->
-            writer.usePrepared(
-                """SELECT i.credential_id, s.revision_id, i.nonce, i.summary, i.deleted_at, i.purge_at, c.type, c.folder_id
+        val rows = database.useReaderConnection { reader ->
+            reader.usePrepared(
+                """SELECT i.credential_id, s.revision_id, i.nonce, i.summary,
+                          i.deleted_at, i.purge_at, c.type, c.folder_id
                    FROM typed_item_summary_index i JOIN item_state s USING (credential_id)
                    JOIN credential_records c ON c.id = i.credential_id
                    WHERE $filter AND i.credential_id > ? AND length(i.summary) > 0 $expiration
@@ -213,9 +215,9 @@ internal class TypedItemSummaryIndex(private val database: VaultDatabase, privat
         }
     }
 
-    suspend fun count(trash: Boolean): Int = database.useWriterConnection { writer ->
+    suspend fun count(trash: Boolean): Int = database.useReaderConnection { reader ->
         val filter = if (trash) "IS NOT NULL" else "IS NULL"
-        writer.usePrepared(
+        reader.usePrepared(
             "SELECT COUNT(*) FROM typed_item_summary_index WHERE deleted_at $filter AND length(summary) > 0",
         ) {
             check(it.step())

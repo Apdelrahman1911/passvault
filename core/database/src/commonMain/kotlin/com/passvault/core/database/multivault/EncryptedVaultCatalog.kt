@@ -3,6 +3,7 @@ package com.passvault.core.database.multivault
 import com.passvault.core.crypto.CryptoEngine
 import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.PaddedPayload
+import com.passvault.core.database.withCrossProcessFileLock
 import com.passvault.core.domain.vault.VaultCatalogEntry
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -22,15 +23,20 @@ internal data class CatalogDocument(
     override fun toString(): String = "CatalogDocument([REDACTED])"
 }
 
-/** The app-private parent exists before use. Only the single process catalog owner writes this file. */
+/** App-private catalog store synchronized across Desktop processes via an OS file lock. */
 internal class EncryptedVaultCatalog(
     private val path: Path,
     private val crypto: CryptoEngine,
     private val keyCopy: suspend () -> ByteArray,
     private val fs: FileSystem = FileSystem.SYSTEM,
 ) {
-    suspend fun read(): CatalogDocument {
-        val metadata = fs.metadataOrNull(path) ?: return CatalogDocument(1, emptyList(), null)
+    private val lockPath = (requireNotNull(path.parent) / CATALOG_LOCK_FILE).toString()
+
+    private suspend fun <T> withCatalogLock(block: suspend () -> T): T =
+        if (fs === FileSystem.SYSTEM) withCrossProcessFileLock(lockPath, block) else block()
+
+    suspend fun read(): CatalogDocument = withCatalogLock {
+        val metadata = fs.metadataOrNull(path) ?: return@withCatalogLock CatalogDocument(1, emptyList(), null)
         val size = requireNotNull(metadata.size)
         require(metadata.isRegularFile && metadata.symlinkTarget == null && size in NONCE_BYTES + 1L..MAX_BYTES)
         val (nonce, payload) = fs.source(path).buffer().use {
@@ -45,7 +51,7 @@ internal class EncryptedVaultCatalog(
         } finally {
             key.fill(0)
         }
-        return try {
+        return@withCatalogLock try {
             Json.decodeFromString<CatalogDocument>(clear.decodeToString(throwOnInvalidSequence = true))
                 .also { require(it.version == 1) }
         } finally {
@@ -53,7 +59,7 @@ internal class EncryptedVaultCatalog(
         }
     }
 
-    suspend fun write(document: CatalogDocument) {
+    suspend fun write(document: CatalogDocument) = withCatalogLock {
         val clear = Json.encodeToString(document).encodeToByteArray()
         val encrypted = try {
             val key = keyCopy()
@@ -84,6 +90,7 @@ internal class EncryptedVaultCatalog(
     }
 
     private companion object {
+        const val CATALOG_LOCK_FILE = ".catalog.lock"
         const val NONCE_BYTES = 24
         const val MAX_JSON = 1024 * 1024
         val MAX_BYTES = NONCE_BYTES + PaddedPayload.maximumEncodedSize(MAX_JSON).toLong() + 20
