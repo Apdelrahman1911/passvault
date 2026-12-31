@@ -1,6 +1,8 @@
 package com.passvault.core.domain.health
 
 import com.passvault.core.domain.model.CredentialId
+import com.passvault.core.domain.model.CredentialType
+import com.passvault.core.domain.model.PasswordHealth
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.repository.CredentialHealthInput
 import kotlinx.coroutines.test.runTest
@@ -20,30 +22,9 @@ class VaultHealthAnalyzerTest {
         val weakDup2 = SensitiveText.from("short1")
         val strongOld = SensitiveText.from("S7r0ng!Un1qu3#PassPhrase2026")
         val inputs = listOf(
-            CredentialHealthInput(
-                id = CredentialId("c1"),
-                title = "Weak One",
-                password = weakDup1,
-                createdAt = now - 10.days,
-                passwordChangedAt = now - 10.days,
-                insecureHttp = true,
-            ),
-            CredentialHealthInput(
-                id = CredentialId("c2"),
-                title = "Weak Two",
-                password = weakDup2,
-                createdAt = now - 10.days,
-                passwordChangedAt = now - 10.days,
-                sensitiveAccountWithoutTwoFactor = true,
-            ),
-            CredentialHealthInput(
-                id = CredentialId("c3"),
-                title = "Old Strong",
-                password = strongOld,
-                createdAt = now - 400.days,
-                passwordChangedAt = now - 400.days,
-                expiresAt = now - 1.days,
-            ),
+            healthInput("c1", "Weak One", weakDup1, now - 10.days).copy(insecureHttp = true),
+            healthInput("c2", "Weak Two", weakDup2, now - 10.days).copy(sensitiveAccountWithoutTwoFactor = true),
+            healthInput("c3", "Old Strong", strongOld, now - 400.days).copy(expiresAt = now - 1.days),
         )
         try {
             val report = analyzeVaultHealth(inputs, now)
@@ -59,7 +40,29 @@ class VaultHealthAnalyzerTest {
             assertFalse(report.toString().contains("short1"))
             assertFalse(report.toString().contains("S7r0ng"))
         } finally {
-            inputs.forEach { it.clearSensitiveValues() }
+            inputs.forEach { it.password?.clear() }
         }
     }
+
+    private fun healthInput(
+        id: String,
+        title: String,
+        password: SensitiveText,
+        createdAt: Instant,
+    ) = CredentialHealthInput(
+        id = CredentialId(id),
+        type = CredentialType.Login,
+        title = title,
+        username = null,
+        email = null,
+        password = password,
+        isFavorite = false,
+        folderId = null,
+        tagIds = emptySet(),
+        createdAt = createdAt,
+        updatedAt = createdAt,
+        lastUsedAt = null,
+        passwordHealth = PasswordHealth.UNKNOWN,
+        passwordChangedAt = createdAt,
+    )
 }

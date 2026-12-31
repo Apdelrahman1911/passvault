@@ -76,16 +76,22 @@ internal object DesktopExternalVaultWatcher {
     }
 
     private suspend fun awaitWatchOrTimeout(watchService: java.nio.file.WatchService?): Boolean {
-        if (watchService == null) {
+        val relevant = if (watchService == null) {
             delay(WATCH_POLL_MILLIS)
-            return false
+            false
+        } else {
+            val key = watchService.poll(WATCH_POLL_MILLIS, TimeUnit.MILLISECONDS)
+            if (key == null) {
+                false
+            } else {
+                val matched = key.pollEvents().any { event ->
+                    val name = (event.context() as? Path)?.fileName?.toString()
+                    name == null || name in WATCHED_NAMES
+                }
+                key.reset()
+                matched
+            }
         }
-        val key = watchService.poll(WATCH_POLL_MILLIS, TimeUnit.MILLISECONDS) ?: return false
-        val relevant = key.pollEvents().any { event ->
-            val name = (event.context() as? Path)?.fileName?.toString()
-            name == null || name in WATCHED_NAMES
-        }
-        key.reset()
         return relevant
     }
 }

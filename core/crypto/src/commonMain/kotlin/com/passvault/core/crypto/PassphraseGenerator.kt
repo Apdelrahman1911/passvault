@@ -1,17 +1,16 @@
 package com.passvault.core.crypto
 
-import com.passvault.core.domain.model.SensitiveText
-
 /**
  * Generates cryptographically random compound-word passphrases using [CryptoEngine].
  * Each compound word draws uniformly (via rejection sampling) from 32 adjectives x 32 nouns
  * (10 bits of entropy per compound word).
  */
 class PassphraseGenerator(private val cryptoEngine: CryptoEngine) {
+    /** Caller owns the returned [CharArray] and must zeroize it after use. */
     suspend fun generate(
         wordCount: Int = DEFAULT_WORD_COUNT,
         separator: String = DEFAULT_SEPARATOR,
-    ): Result<SensitiveText> = runCatching {
+    ): Result<CharArray> = runCatching {
         require(wordCount in MIN_WORD_COUNT..MAX_WORD_COUNT) {
             "Word count must be in $MIN_WORD_COUNT..$MAX_WORD_COUNT"
         }
@@ -25,6 +24,7 @@ class PassphraseGenerator(private val cryptoEngine: CryptoEngine) {
         }
         val totalLen = words.sumOf { it.length } + separator.length * (wordCount - 1).coerceAtLeast(0)
         val buffer = CharArray(totalLen)
+        var succeeded = false
         try {
             var offset = 0
             words.forEachIndexed { index, word ->
@@ -35,9 +35,10 @@ class PassphraseGenerator(private val cryptoEngine: CryptoEngine) {
                 word.toCharArray().copyInto(buffer, offset)
                 offset += word.length
             }
-            SensitiveText.from(buffer)
+            succeeded = true
+            buffer
         } finally {
-            buffer.fill('\u0000')
+            if (!succeeded) buffer.fill('\u0000')
         }
     }
 

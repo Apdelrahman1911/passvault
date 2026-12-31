@@ -188,9 +188,9 @@ class GeneratorViewModel(
                     .generate(wordCount = wordCount, separator = currentState.wordSeparator)
                     .getOrThrow()
                 val passphrase = try {
-                    generated.toStringUnsafe()
+                    generated.concatToString()
                 } finally {
-                    generated.clear()
+                    generated.fill('\u0000')
                 }
                 currentCoroutineContext().ensureActive()
                 _state.update {

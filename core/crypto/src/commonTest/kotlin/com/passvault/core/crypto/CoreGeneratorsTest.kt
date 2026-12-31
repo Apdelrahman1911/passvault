@@ -15,12 +15,12 @@ class CoreGeneratorsTest {
         val generator = PassphraseGenerator(crypto)
         val generated = generator.generate(wordCount = 8, separator = ".").getOrThrow()
         try {
-            val parts = generated.toStringUnsafe().split(".")
+            val parts = generated.concatToString().split(".")
             assertEquals(8, parts.size)
             assertTrue(parts.all { it.length >= 6 })
             assertEquals(80, PassphraseGenerator.entropyBits(8))
         } finally {
-            generated.clear()
+            generated.fill('\u0000')
         }
         assertTrue(generator.generate(wordCount = 5).isFailure)
         assertTrue(generator.generate(wordCount = 13).isFailure)

@@ -142,7 +142,8 @@ internal class TypedItemSummaryIndex(private val database: VaultDatabase, privat
         val expiration = if (purgeBefore == null) "" else "AND i.purge_at <= ?"
         val rows = database.useReaderConnection { reader ->
             reader.usePrepared(
-                """SELECT i.credential_id, s.revision_id, i.nonce, i.summary, i.deleted_at, i.purge_at, c.type, c.folder_id
+                """SELECT i.credential_id, s.revision_id, i.nonce, i.summary,
+                          i.deleted_at, i.purge_at, c.type, c.folder_id
                    FROM typed_item_summary_index i JOIN item_state s USING (credential_id)
                    JOIN credential_records c ON c.id = i.credential_id
                    WHERE $filter AND i.credential_id > ? AND length(i.summary) > 0 $expiration
