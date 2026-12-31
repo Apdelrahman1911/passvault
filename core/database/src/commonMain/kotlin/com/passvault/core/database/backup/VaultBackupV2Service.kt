@@ -15,6 +15,7 @@ import com.passvault.core.database.attachment.AttachmentLifecycleManager
 import com.passvault.core.database.attachment.AttachmentStorageFullException
 import com.passvault.core.database.dao.VaultBackupDao
 import com.passvault.core.database.item.SyncCheckpointTable
+import com.passvault.core.database.mcp.McpTokenSlotTable
 import com.passvault.core.database.entity.AttachmentRecordEntity
 import com.passvault.core.domain.model.BackupPasswordPolicy
 import com.passvault.core.domain.model.SensitiveText
@@ -230,6 +231,7 @@ internal class VaultBackupV2Service(
                     connection.immediateTransaction {
                         clearVaultTables()
                         SyncCheckpointTable.clear(connection)
+                        McpTokenSlotTable.clear(connection)
                         replayMetadataIntoRoom(
                             reader = replayReader,
                             manifest = replayManifest,

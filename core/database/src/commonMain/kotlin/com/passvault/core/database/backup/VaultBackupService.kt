@@ -1011,6 +1011,7 @@ class VaultBackupService(
                             writer.immediateTransaction {
                                 passkeyAdapter?.clearPortableRecords()
                                 com.passvault.core.database.item.SyncCheckpointTable.clear(writer)
+                                com.passvault.core.database.mcp.McpTokenSlotTable.clear(writer)
                                 backupDao.replaceVault(entities)
                             }
                         }
