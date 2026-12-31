@@ -14,6 +14,7 @@ import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
@@ -25,6 +26,29 @@ import java.security.MessageDigest
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+
+abstract class PrepareMcpLauncherConfig : DefaultTask() {
+    @get:Input
+    abstract val isWindowsHost: Property<Boolean>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun generate() {
+        val outFile = outputFile.get().asFile
+        outFile.parentFile.mkdirs()
+        val lines = buildList {
+            add("main-class=com.passvault.core.mcp.PassVaultMcpMain")
+            if (isWindowsHost.get()) {
+                add("win-console=true")
+                add("win-shortcut=false")
+                add("win-menu=false")
+            }
+        }
+        outFile.writeText(lines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+    }
+}
 
 abstract class ValidateDesktopPublisherMetadata : DefaultTask() {
     @get:Input
@@ -1383,35 +1407,23 @@ compose.desktop {
 }
 
 val mcpLauncherConfigFile = project.layout.buildDirectory.file("generated/mcp-launcher/passvault-mcp.properties")
-val prepareMcpLauncherConfig = tasks.register("prepareMcpLauncherConfig") {
+val prepareMcpLauncherConfig = tasks.register<PrepareMcpLauncherConfig>("prepareMcpLauncherConfig") {
     group = "build setup"
     description = "Generates jpackage secondary launcher properties for the bundled passvault-mcp executable."
-    val isWindowsHost = hostOperatingSystem.contains("win")
-    inputs.property("isWindowsHost", isWindowsHost)
-    outputs.file(mcpLauncherConfigFile)
-    doLast {
-        val outFile = mcpLauncherConfigFile.get().asFile
-        outFile.parentFile.mkdirs()
-        val lines = buildList {
-            add("main-class=com.passvault.core.mcp.PassVaultMcpMain")
-            if (isWindowsHost) {
-                add("win-console=true")
-                add("win-shortcut=false")
-                add("win-menu=false")
-            }
-        }
-        outFile.writeText(lines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
-    }
+    isWindowsHost.set(hostOperatingSystem.contains("win"))
+    outputFile.set(mcpLauncherConfigFile)
+}
+
+val mcpLauncherArg = prepareMcpLauncherConfig.flatMap { task ->
+    task.outputFile.map { file -> "passvault-mcp=${file.asFile.absolutePath}" }
 }
 
 afterEvaluate {
     tasks.withType<AbstractJPackageTask>().configureEach {
         if (targetFormat == TargetFormat.AppImage) {
             dependsOn(prepareMcpLauncherConfig)
-            freeArgs.addAll(
-                "--add-launcher",
-                "passvault-mcp=${mcpLauncherConfigFile.get().asFile.absolutePath}",
-            )
+            freeArgs.add("--add-launcher")
+            freeArgs.add(mcpLauncherArg)
         }
     }
 }
