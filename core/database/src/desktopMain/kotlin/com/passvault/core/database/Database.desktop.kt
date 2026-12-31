@@ -21,8 +21,7 @@ import java.nio.file.attribute.PosixFilePermission
  * Gets the desktop database file location shipped by the first release.
  * Changing this path requires an explicit, transactional migration.
  */
-private fun getDatabaseFile(slot: VaultStorageSlot): File {
-    val appDataPath = Path.of(System.getProperty("user.home"), ".passvault")
+private fun getDatabaseFile(slot: VaultStorageSlot, appDataPath: Path): File {
     val resolvedAppDataPath = createOrHardenPrivateDesktopDirectory(appDataPath)
 
     // SQLite's NOFOLLOW open mode rejects a path when any component is a symbolic link. Resolve
@@ -71,8 +70,11 @@ private class ConfiguringSQLiteDriver(
 /** Creates the process-wide health gate and its lazily-opened Room database. */
 fun createDatabaseBootstrap(): VaultDatabaseBootstrap = createDatabaseBootstrap(VaultStorageSlot.Legacy)
 
-fun createDatabaseBootstrap(slot: VaultStorageSlot): VaultDatabaseBootstrap {
-    val database = getDatabaseFile(slot).toPath()
+fun createDatabaseBootstrap(slot: VaultStorageSlot): VaultDatabaseBootstrap =
+    createDatabaseBootstrap(slot, Path.of(System.getProperty("user.home"), ".passvault"))
+
+fun createDatabaseBootstrap(slot: VaultStorageSlot, appDataDirectory: Path): VaultDatabaseBootstrap {
+    val database = getDatabaseFile(slot, appDataDirectory).toPath()
     val appDataPath = requireNotNull(database.parent)
     val recoveryRoot = appDataPath.resolve(RECOVERY_DIRECTORY)
     return VaultDatabaseBootstrap(
