@@ -18,13 +18,13 @@ for doc in docs/MIGRATION_AND_COMPATIBILITY.md RELEASE_CHECKLIST.md; do
 done
 
 launchers=$(sed -nE 's/^[[:space:]]*applicationName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app-cli/build.gradle.kts)
-launcher_pair_pattern=$'^[a-zA-Z0-9_-]+\n[a-zA-Z0-9_-]+$'
-[[ $launchers =~ $launcher_pair_pattern ]] || fail "expected two launcher names in app-cli/build.gradle.kts"
+launcher_list_pattern=$'^[a-zA-Z0-9_-]+\n[a-zA-Z0-9_-]+\n[a-zA-Z0-9_-]+$'
+[[ $launchers =~ $launcher_list_pattern ]] || fail "expected three launcher names in app-cli/build.gradle.kts"
 expected_launchers=$(printf '%s\n' "$launchers" | LC_ALL=C sort)
 
 for doc in app-cli/README.md docs/DEVELOPER_TOOLS.md; do
-    declared_launchers=$(awk -F '`' '/^The CLI launchers are `[^`]+` and `[^`]+`\./ { print $2; print $4 }' "$doc" | LC_ALL=C sort)
-    [[ $declared_launchers == "$expected_launchers" ]] || fail "$doc must declare both Gradle launcher names"
+    declared_launchers=$(awk -F '`' '/^The CLI launchers are `[^`]+`, `[^`]+` and `[^`]+`\./ { print $2; print $4; print $6 }' "$doc" | LC_ALL=C sort)
+    [[ $declared_launchers == "$expected_launchers" ]] || fail "$doc must declare all Gradle launcher names"
 done
 
 workflow=.github/workflows/ui-e2e-tests.yml

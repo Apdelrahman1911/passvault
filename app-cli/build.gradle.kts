@@ -32,9 +32,14 @@ application {
 dependencies {
     implementation(project(":core:devtools"))
     implementation(project(":core:crypto"))
+    implementation(project(":core:mcp"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(project(":core:database"))
+    testImplementation(project(":core:domain"))
+    testImplementation(libs.room.runtime)
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 val primaryScripts = tasks.named<CreateStartScripts>("startScripts")
@@ -45,11 +50,22 @@ val cliScripts = tasks.register<CreateStartScripts>("cliStartScripts") {
     classpath = files(primaryScripts.map { it.classpath })
     defaultJvmOpts = application.applicationDefaultJvmArgs
 }
+val mcpScripts = tasks.register<CreateStartScripts>("mcpStartScripts") {
+    applicationName = "passvault-mcp"
+    mainClass.set("com.passvault.core.mcp.PassVaultMcpMain")
+    outputDir = layout.buildDirectory.dir("scripts-mcp").get().asFile
+    classpath = files(primaryScripts.map { it.classpath })
+    defaultJvmOpts = application.applicationDefaultJvmArgs
+}
 
 distributions.main {
     distributionBaseName.set("passvault-cli")
     contents {
         from(cliScripts) {
+            into("bin")
+            filePermissions { unix("rwxr-xr-x") }
+        }
+        from(mcpScripts) {
             into("bin")
             filePermissions { unix("rwxr-xr-x") }
         }
@@ -111,6 +127,19 @@ abstract class PackageCliReleaseTask : DefaultTask() {
         val exitCode = process.waitFor()
         check(exitCode == 0 && output.contains("locked")) {
             "passvault-cli smoke test failed (exit=$exitCode, output=$output)"
+        }
+        val mcpLauncher = File(installDir.get().asFile, if (isWindows) "bin/passvault-mcp.bat" else "bin/passvault-mcp")
+        check(mcpLauncher.isFile) { "Missing installed passvault-mcp launcher at $mcpLauncher" }
+        val mcpCmd = if (isWindows) {
+            listOf("cmd.exe", "/c", mcpLauncher.absolutePath, "--version")
+        } else {
+            listOf(mcpLauncher.absolutePath, "--version")
+        }
+        val mcpProc = ProcessBuilder(mcpCmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val mcpOut = mcpProc.inputStream.bufferedReader().readText().trim()
+        val mcpExit = mcpProc.waitFor()
+        check(mcpExit == 0 && mcpOut.startsWith("passvault-mcp")) {
+            "passvault-mcp smoke test failed (exit=$mcpExit, output=$mcpOut)"
         }
     }
 }

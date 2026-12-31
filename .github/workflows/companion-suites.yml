@@ -133,3 +133,4 @@ jobs:
           ./gradlew --no-configuration-cache -I e2e/companion/companion-tests.init.gradle
           :core:sync:desktopTest --tests com.passvault.core.sync.SyncServerLoopbackTest
           :app-cli:test --tests com.passvault.cli.CompanionProcessTest
+          --tests com.passvault.cli.HeadlessMcpProcessE2eTest
