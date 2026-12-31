@@ -36,7 +36,7 @@ class DesktopMultiProcessConcurrencyTest {
             val bootstrapA = createDatabaseBootstrap(slot)
             val bootstrapB = createDatabaseBootstrap(slot)
             val crypto = DesktopCryptoEngine()
-            val password = SensitiveText.from("Concurrent-Master-Pass!2026")
+            val password = SensitiveText.from("C0ncurr3nt!V4ult#Key9876")
             try {
                 assertEquals(VaultDatabaseBootstrapResult.Ready, bootstrapA.openAndVerify())
                 val dbA = bootstrapA.database()
