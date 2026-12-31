@@ -130,21 +130,15 @@ fun McpAccessScreen(
     }
 
     CreateTokenCard(
-        tokenName = tokenName,
-        onTokenNameChange = { tokenName = it },
-        selectedTtl = selectedTtl,
-        onTtlSelected = { selectedTtl = it },
-        selectedPreset = selectedPreset,
-        onPresetSelected = { selectedPreset = it },
-        folders = state.folders,
-        selectedFolderId = selectedFolderId,
-        onFolderSelected = { selectedFolderId = it },
-        enabled = actions != null && !state.isBusy,
-        onCreateClick = {
-            confirmError = null
-            showConfirmDialog = true
-        },
-    )
+        tokenName, { tokenName = it },
+        selectedTtl, { selectedTtl = it },
+        selectedPreset, { selectedPreset = it },
+        state.folders, selectedFolderId, { selectedFolderId = it },
+        actions != null && !state.isBusy,
+    ) {
+        confirmError = null
+        showConfirmDialog = true
+    }
 
     ActiveTokensCard(
         state = state,
@@ -153,14 +147,48 @@ fun McpAccessScreen(
         onRevokeAll = { scope.launch { actions?.revokeAllTokens() } },
     )
 
-    ClientSetupCard(
-        state = state,
-        onCopySnippet = { snippet ->
-            actions?.copyPlainText(snippet)
-            feedbackMessage = "copied"
-        },
-    )
+    ClientSetupCard(state) { snippet ->
+        actions?.copyPlainText(snippet)
+        feedbackMessage = "copied"
+    }
 
+    McpFeedbackAndDialogs(
+        feedbackMessage, state.errorMessage, showConfirmDialog, confirmError,
+        tokenName.trim(), selectedTtl, selectedPreset, selectedFolderId, revealedToken, actions,
+        onDismissConfirm = { showConfirmDialog = false; confirmError = null },
+        onConfirmError = { confirmError = it },
+        onIssued = { issued ->
+            showConfirmDialog = false; confirmError = null; tokenName = ""; revealedToken = issued
+        },
+        onCopyToken = { issued ->
+            scope.launch {
+                actions?.copySensitiveToken(issued.bearerToken)
+                feedbackMessage = "copied"
+            }
+        },
+        onDismissReveal = { issued -> issued.close(); revealedToken = null },
+    )
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun McpFeedbackAndDialogs(
+    feedbackMessage: String?,
+    errorMessage: String?,
+    showConfirmDialog: Boolean,
+    confirmError: String?,
+    tokenName: String,
+    selectedTtl: McpTokenTtl,
+    selectedPreset: McpPermissionPreset,
+    selectedFolderId: String?,
+    revealedToken: IssuedMcpToken?,
+    actions: McpAccessActions?,
+    onDismissConfirm: () -> Unit,
+    onConfirmError: (String) -> Unit,
+    onIssued: (IssuedMcpToken) -> Unit,
+    onCopyToken: (IssuedMcpToken) -> Unit,
+    onDismissReveal: (IssuedMcpToken) -> Unit,
+) {
     feedbackMessage?.let {
         Text(
             stringResource(Res.string.mcp_copied),
@@ -169,43 +197,27 @@ fun McpAccessScreen(
             modifier = Modifier.testTag("mcp.feedback"),
         )
     }
-
-    state.errorMessage?.let { error ->
+    errorMessage?.let { error ->
         Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
-
     if (showConfirmDialog && actions != null) {
         McpConfirmAndIssue(
-            tokenName = tokenName.trim(),
+            tokenName = tokenName,
             selectedTtl = selectedTtl,
             selectedPreset = selectedPreset,
             selectedFolderId = selectedFolderId,
             actions = actions,
             errorMessage = confirmError,
-            onDismiss = { showConfirmDialog = false; confirmError = null },
-            onError = { confirmError = it },
-            onIssued = { issued ->
-                showConfirmDialog = false
-                confirmError = null
-                tokenName = ""
-                revealedToken = issued
-            },
+            onDismiss = onDismissConfirm,
+            onError = onConfirmError,
+            onIssued = onIssued,
         )
     }
-
     revealedToken?.let { issued ->
         OneTimeTokenRevealDialog(
             issued = issued,
-            onCopy = {
-                scope.launch {
-                    actions?.copySensitiveToken(issued.bearerToken)
-                    feedbackMessage = "copied"
-                }
-            },
-            onDismiss = {
-                issued.close()
-                revealedToken = null
-            },
+            onCopy = { onCopyToken(issued) },
+            onDismiss = { onDismissReveal(issued) },
         )
     }
 }
