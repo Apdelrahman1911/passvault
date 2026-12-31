@@ -7,6 +7,7 @@ import com.passvault.core.domain.item.VaultItemType
 import com.passvault.core.domain.mcp.McpPermissionPreset
 import com.passvault.core.domain.mcp.McpTokenTtl
 import com.passvault.core.domain.model.SensitiveText
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -165,7 +166,9 @@ class McpServerEndToEndTest {
         val summaryReq =
             """{"jsonrpc":"2.0","id":91,"method":"resources/read","params":{"uri":"passvault://vault/summary"}}"""
         val summaryRes = requireNotNull(server.handleLine(summaryReq))
-        assertTrue("\"activeItems\":18" in summaryRes.toString())
+        val summaryText = summaryRes["result"]!!.jsonObject["contents"]!!.jsonArray[0]
+            .jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue("\"activeItems\":18" in summaryText, "Unexpected summary: $summaryText")
         assertTrue(runtime.auditStore.verifyChain())
         val auditText = Files.readString(dir.resolve("mcp/mcp-audit.jsonl"))
         assertFalse("pvm1_" in auditText)
@@ -173,7 +176,7 @@ class McpServerEndToEndTest {
     }
 
     @Test
-    fun `secret usage helpers inject redact and enforce SSRF guards`() = runTest {
+    fun `secret usage helpers inject redact and enforce SSRF guards`() = runBlocking {
         val clock = MutableClock(1_750_000_000_000L)
         val (dir, runtime, vek) = setupVaultFixture(clock)
         try {

@@ -1,5 +1,7 @@
 package com.passvault.core.mcp
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -78,6 +80,10 @@ class McpJsonRpcServer(
             "resources/read" -> okResponse(replyId, handleResourcesRead(params))
             else -> errorResponse(replyId, ERR_METHOD_NOT_FOUND, "Unknown MCP method: $method")
         }
+    } catch (_: TimeoutCancellationException) {
+        errorResponse(replyId, ERR_SERVER_ERROR, "Operation timed out")
+    } catch (cancel: CancellationException) {
+        throw cancel
     } catch (auth: McpAuthException) {
         errorResponse(replyId, auth.code, auth.safeMessage)
     } catch (badArgs: IllegalArgumentException) {
