@@ -14,6 +14,7 @@ import com.passvault.core.domain.model.CustomFieldId
 import com.passvault.core.domain.model.FolderId
 import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.model.TagId
+import com.passvault.core.domain.model.TotpAlgorithm
 import com.passvault.core.domain.model.TotpConfiguration
 import com.passvault.core.otp.StandardTotpService
 import com.passvault.core.otp.TotpParseResult
@@ -546,9 +547,15 @@ internal object McpItemCodec {
             secret != null -> {
                 val base = (totpService.parse(secret) as? TotpParseResult.Success)?.configuration
                     ?: throw IllegalArgumentException("Invalid TOTP secret")
+                val algorithm = obj.optionalString("algorithm")?.let { raw ->
+                    runCatching { TotpAlgorithm.valueOf(raw.uppercase()) }.getOrElse {
+                        throw IllegalArgumentException("Unsupported TOTP algorithm: $raw")
+                    }
+                } ?: base.algorithm
                 base.copy(
                     issuer = obj.optionalString("issuer") ?: base.issuer,
                     accountName = obj.optionalString("accountName") ?: base.accountName,
+                    algorithm = algorithm,
                     digits = obj["digits"]?.jsonPrimitive?.intOrNull ?: base.digits,
                     periodSeconds = obj["periodSeconds"]?.jsonPrimitive?.intOrNull ?: base.periodSeconds,
                 )

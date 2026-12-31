@@ -4,12 +4,15 @@ import com.passvault.core.devtools.env.FieldRef
 import com.passvault.core.devtools.env.RuntimeEnvironment
 import com.passvault.core.domain.model.CredentialId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -18,6 +21,7 @@ import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -25,6 +29,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
 import java.util.Base64
 
@@ -67,7 +72,7 @@ internal object McpSecretUsageHelpers {
                 resolvedSecrets[envName] = chars
                 mappings += "$envName=pv://${ctx.handle}/$itemId/$field"
             }
-            val outputStream = ByteArrayOutputStream()
+            val boundedStream = BoundedByteArrayOutputStream(clampedMaxBytes)
             val runtime = RuntimeEnvironment(
                 resolve = { ref: FieldRef -> error("Unexpected unbatched resolve for ${ref.item}") },
                 approve = { _, _ -> true },
@@ -76,18 +81,15 @@ internal object McpSecretUsageHelpers {
                 },
             )
             val exitCode = withTimeout(clampedTimeout * 1_000L) {
-                withContext(Dispatchers.IO) {
-                    runtime.run(command, mappings, mask = true, output = outputStream)
+                runInterruptible(Dispatchers.IO) {
+                    runtime.run(command, mappings, mask = true, output = boundedStream)
                 }
             }
-            val rawBytes = outputStream.toByteArray()
-            val truncated = rawBytes.size > clampedMaxBytes
-            val bounded = if (truncated) rawBytes.copyOf(clampedMaxBytes) else rawBytes
-            val scrubbed = scrubVariants(bounded.decodeToString(), resolvedSecrets.values)
+            val scrubbed = scrubVariants(boundedStream.toByteArray().decodeToString(), resolvedSecrets.values)
             return buildJsonObject {
                 put("exitCode", exitCode)
                 put("output", scrubbed)
-                put("truncated", truncated)
+                put("truncated", boundedStream.truncated)
             }
         } finally {
             resolvedSecrets.values.forEach { it.fill('\u0000') }
@@ -101,11 +103,14 @@ internal object McpSecretUsageHelpers {
         overwrite: Boolean,
     ): JsonObject {
         require(template.length <= MAX_TEMPLATE_BYTES) { "Template exceeds size limit" }
-        val outputPath = Path.of(outputPathText).normalize()
+        val outputPath = Path.of(outputPathText).toAbsolutePath().normalize()
         require(outputPath.isAbsolute) { "outputPath must be absolute" }
+        val vaultRoot = ctx.vaultBaseDirectory.toAbsolutePath().normalize()
+        require(!outputPath.startsWith(vaultRoot)) {
+            "Cannot write rendered secrets inside PassVault storage directory"
+        }
         val parent = requireNotNull(outputPath.parent) { "outputPath must have a parent directory" }
-        check(!Files.isSymbolicLink(parent)) { "Target parent directory must not be a symbolic link" }
-        check(!Files.isSymbolicLink(outputPath)) { "Target file must not be a symbolic link" }
+        rejectSymlinkAncestors(outputPath)
         if (!overwrite && Files.exists(outputPath, LinkOption.NOFOLLOW_LINKS)) {
             throw IllegalArgumentException("Target file already exists and overwrite=false")
         }
@@ -118,10 +123,14 @@ internal object McpSecretUsageHelpers {
             renderedBytes = rendered.encodeToByteArray()
             withContext(Dispatchers.IO) {
                 Files.createDirectories(parent)
+                val realParent = parent.toRealPath()
+                check(!realParent.startsWith(vaultRoot)) {
+                    "Target directory resolves inside PassVault storage directory"
+                }
+                check(realParent == parent) { "Target parent directory resolves through a symbolic link" }
                 val tmp = parent.resolve(".${outputPath.fileName}.pvtmp-${System.nanoTime()}")
                 try {
-                    Files.write(tmp, renderedBytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-                    hardenFile0600(tmp)
+                    writeNewFile0600(tmp, renderedBytes)
                     val moveOpts = if (overwrite) {
                         arrayOf(StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
                     } else {
@@ -164,27 +173,38 @@ internal object McpSecretUsageHelpers {
         val resolvedSecrets = mutableListOf<CharArray>()
         return try {
             val renderedUrl = renderPlaceholders(url, ctx, resolvedSecrets) {}
+            val headerSecretsBefore = resolvedSecrets.size
             val renderedHeaders = headers.mapValues { (_, v) -> renderPlaceholders(v, ctx, resolvedSecrets) {} }
             val renderedBody = body?.let { renderPlaceholders(it, ctx, resolvedSecrets) {} }
+            val hasPayloadSecrets = resolvedSecrets.size > headerSecretsBefore
             val client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofSeconds(clampedTimeout))
                 .build()
-            val finalReply = sendWithValidatedRedirects(
+            val reply = sendWithValidatedRedirects(
                 client = client,
                 initialUrl = renderedUrl,
                 method = upperMethod,
                 headers = renderedHeaders,
                 body = renderedBody,
+                hasPayloadSecrets = hasPayloadSecrets,
                 timeoutSeconds = clampedTimeout,
+                maxBytes = clampedMaxBytes,
                 followRedirects = followRedirects,
                 resolver = resolver,
             )
-            formatHttpResponse(finalReply, clampedMaxBytes, resolvedSecrets)
+            formatHttpResponse(reply, resolvedSecrets)
         } finally {
             resolvedSecrets.forEach { it.fill('\u0000') }
         }
     }
+
+    private data class BoundedHttpReply(
+        val status: Int,
+        val headers: Map<String, List<String>>,
+        val body: ByteArray,
+        val truncated: Boolean,
+    )
 
     @Suppress("LongParameterList")
     private suspend fun sendWithValidatedRedirects(
@@ -193,56 +213,79 @@ internal object McpSecretUsageHelpers {
         method: String,
         headers: Map<String, String>,
         body: String?,
+        hasPayloadSecrets: Boolean,
         timeoutSeconds: Long,
+        maxBytes: Int,
         followRedirects: Boolean,
         resolver: (String) -> Array<InetAddress>,
-    ): HttpResponse<ByteArray> {
+    ): BoundedHttpReply {
         var currentUri = validateHttpsUriAndAddresses(initialUrl, resolver)
         var currentMethod = method
+        var currentHeaders = headers
         var currentBody = body
-        var response: HttpResponse<ByteArray>? = null
+        var result: BoundedHttpReply? = null
         val maxHops = if (followRedirects) MAX_REDIRECT_HOPS else 0
         for (hop in 0..maxHops) {
-            val request = buildHttpRequest(currentUri, currentMethod, headers, currentBody, timeoutSeconds)
-            val reply = withContext(Dispatchers.IO) {
-                client.send(request, HttpResponse.BodyHandlers.ofByteArray())
+            val request = buildHttpRequest(currentUri, currentMethod, currentHeaders, currentBody, timeoutSeconds)
+            val reply = runInterruptible(Dispatchers.IO) {
+                client.send(request, HttpResponse.BodyHandlers.ofInputStream())
             }
-            if (followRedirects && reply.statusCode() in setOf(301, 302, 303, 307, 308) && hop < maxHops) {
+            if (followRedirects && reply.statusCode() in REDIRECT_CODES && hop < maxHops) {
+                reply.body().close()
                 val location = reply.headers().firstValue("location").orElse(null)
                     ?: throw IllegalArgumentException("Redirect missing Location header")
-                currentUri = validateHttpsUriAndAddresses(currentUri.resolve(location).toString(), resolver)
+                val nextUri = validateHttpsUriAndAddresses(currentUri.resolve(location).toString(), resolver)
+                if (!sameOrigin(currentUri, nextUri)) {
+                    require(!hasPayloadSecrets) {
+                        "Cross-origin redirects are blocked when secrets are injected into headers or body"
+                    }
+                    currentHeaders = currentHeaders.filterKeys { it.lowercase() !in SENSITIVE_REDIRECT_HEADERS }
+                }
+                currentUri = nextUri
                 if (reply.statusCode() == 303) {
                     currentMethod = "GET"
                     currentBody = null
                 }
             } else {
-                response = reply
+                val (bytes, truncated) = readBoundedStream(reply.body(), maxBytes)
+                result = BoundedHttpReply(reply.statusCode(), reply.headers().map(), bytes, truncated)
                 break
             }
         }
-        return requireNotNull(response)
+        return requireNotNull(result)
     }
 
     private fun formatHttpResponse(
-        finalReply: HttpResponse<ByteArray>,
-        clampedMaxBytes: Int,
+        reply: BoundedHttpReply,
         resolvedSecrets: List<CharArray>,
     ): JsonObject {
-        val rawBody = finalReply.body()
-        val truncated = rawBody.size > clampedMaxBytes
-        val bounded = if (truncated) rawBody.copyOf(clampedMaxBytes) else rawBody
-        val scrubbedBody = scrubVariants(bounded.decodeToString(), resolvedSecrets)
+        val scrubbedBody = scrubVariants(reply.body.decodeToString(), resolvedSecrets)
         val scrubbedHeaders = buildJsonObject {
-            finalReply.headers().map().forEach { (k, vals) ->
+            reply.headers.forEach { (k, vals) ->
                 put(k, scrubVariants(vals.joinToString(", "), resolvedSecrets))
             }
         }
         return buildJsonObject {
-            put("status", finalReply.statusCode())
+            put("status", reply.status)
             put("headers", scrubbedHeaders)
             put("body", scrubbedBody)
-            put("truncated", truncated)
+            put("truncated", reply.truncated)
         }
+    }
+
+    private fun sameOrigin(left: URI, right: URI): Boolean {
+        val leftPort = if (left.port == -1) 443 else left.port
+        val rightPort = if (right.port == -1) 443 else right.port
+        return left.scheme.equals(right.scheme, ignoreCase = true) &&
+            left.host.equals(right.host, ignoreCase = true) &&
+            leftPort == rightPort
+    }
+
+    private fun readBoundedStream(stream: InputStream, maxBytes: Int): Pair<ByteArray, Boolean> = stream.use { input ->
+        val raw = input.readNBytes(maxBytes + 1)
+        val truncated = raw.size > maxBytes
+        val bounded = if (truncated) raw.copyOf(maxBytes) else raw
+        bounded to truncated
     }
 
     internal fun validateHttpsUriAndAddresses(
@@ -293,11 +336,26 @@ internal object McpSecretUsageHelpers {
     private fun isRestrictedIpv6(bytes: ByteArray): Boolean {
         val b0 = bytes[0].toInt() and 0xFF
         val b1 = bytes[1].toInt() and 0xFF
-        // Unique local (fc00::/7), link-local (fe80::/10), multicast (ff00::/8).
-        val reservedPrefix = (b0 and 0xFE) == 0xFC || (b0 == 0xFE && (b1 and 0xC0) == 0x80) || b0 == 0xFF
+        val b2 = bytes[2].toInt() and 0xFF
+        val b3 = bytes[3].toInt() and 0xFF
+        // ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), 6to4 (2002::/16),
+        // Teredo (2001::/32), documentation (2001:db8::/32), NAT64 (64:ff9b::/96 & 64:ff9b:1::/48).
+        val reservedPrefix = (b0 and 0xFE) == 0xFC ||
+            (b0 == 0xFE && (b1 and 0xC0) == 0x80) ||
+            b0 == 0xFF ||
+            (b0 == 0x20 && b1 == 0x02) ||
+            (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) ||
+            (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) ||
+            (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B)
+        val isIpv4Compatible = (0..11).all { bytes[it] == 0.toByte() }
         val isIpv4Mapped = (0..9).all { bytes[it] == 0.toByte() } &&
             bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
-        return reservedPrefix || (isIpv4Mapped && isRestrictedIpv4(bytes.copyOfRange(12, 16)))
+        val isIpv4Translated = (0..7).all { bytes[it] == 0.toByte() } &&
+            bytes[8] == 0xFF.toByte() && bytes[9] == 0xFF.toByte() &&
+            bytes[10] == 0.toByte() && bytes[11] == 0.toByte()
+        val embeddedIpv4Restricted = (isIpv4Compatible || isIpv4Mapped || isIpv4Translated) &&
+            isRestrictedIpv4(bytes.copyOfRange(12, 16))
+        return reservedPrefix || isIpv4Compatible || embeddedIpv4Restricted
     }
 
     private fun buildHttpRequest(
@@ -392,9 +450,63 @@ internal object McpSecretUsageHelpers {
         return result
     }
 
+    private fun rejectSymlinkAncestors(target: Path) {
+        val root = target.root
+        var current = root
+        for (part in target) {
+            current = if (current == null) part else current.resolve(part)
+            if (Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
+                check(!Files.isSymbolicLink(current)) { "Path must not traverse or target a symbolic link" }
+            }
+        }
+    }
+
+    private fun writeNewFile0600(path: Path, bytes: ByteArray) {
+        val opts = setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        val ch = if (Files.getFileStore(path.parent).supportsFileAttributeView("posix")) {
+            val attrs = PosixFilePermissions.asFileAttribute(
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            )
+            Files.newByteChannel(path, opts, attrs)
+        } else {
+            Files.newByteChannel(path, opts)
+        }
+        ch.use { channel ->
+            val buf = ByteBuffer.wrap(bytes)
+            while (buf.hasRemaining()) channel.write(buf)
+        }
+    }
+
     private fun hardenFile0600(path: Path) {
         Files.getFileAttributeView(path, PosixFileAttributeView::class.java)?.setPermissions(
             setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
         )
     }
+
+    private class BoundedByteArrayOutputStream(private val maxBytes: Int) : OutputStream() {
+        private val delegate = ByteArrayOutputStream()
+        var truncated: Boolean = false
+            private set
+
+        override fun write(b: Int) {
+            if (delegate.size() < maxBytes) delegate.write(b) else truncated = true
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            val remaining = maxBytes - delegate.size()
+            if (remaining <= 0) {
+                if (len > 0) truncated = true
+            } else if (len <= remaining) {
+                delegate.write(b, off, len)
+            } else {
+                delegate.write(b, off, remaining)
+                truncated = true
+            }
+        }
+
+        fun toByteArray(): ByteArray = delegate.toByteArray()
+    }
+
+    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+    private val SENSITIVE_REDIRECT_HEADERS = setOf("authorization", "proxy-authorization", "cookie")
 }

@@ -1,10 +1,11 @@
 package com.passvault.cli
 
-import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.DesktopCryptoEngine
-import com.passvault.core.database.entity.VaultMetadataEntity
+import com.passvault.core.crypto.VaultKeyHierarchy
+import com.passvault.core.database.repository.VaultRepositoryImpl
 import com.passvault.core.domain.mcp.McpPermissionPreset
 import com.passvault.core.domain.mcp.McpTokenTtl
+import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.mcp.HeadlessVaultRuntime
 import com.passvault.core.mcp.McpClientConfigGenerator
 import com.passvault.core.mcp.VaultTokenTarget
@@ -44,24 +45,30 @@ class HeadlessMcpProcessE2eTest {
         val dir = Files.createTempDirectory("pv-mcp-proc").toRealPath()
         val crypto = DesktopCryptoEngine()
         val runtime = HeadlessVaultRuntime(baseDirectory = dir, crypto = crypto)
-        val vek = crypto.generateRandom(32).getOrThrow()
+        var vek: ByteArray? = null
         try {
-            val db = seedVault(runtime, crypto, vek)
+            val (db, unlockedVek) = seedVault(runtime, crypto)
+            vek = unlockedVek
             val issued = runtime.tokenService.issueToken(
                 name = "External CLI Agent",
                 ttl = McpTokenTtl.NEVER,
                 preset = McpPermissionPreset.FULL_CONTROL,
-                targets = listOf(VaultTokenTarget(LEGACY_HANDLE, db, vek)),
+                targets = listOf(VaultTokenTarget(LEGACY_HANDLE, db, unlockedVek)),
             )
             val tokenStr = issued.bearerToken.toStringUnsafe()
             issued.close()
 
             verifyRejectsCliTokenArg(dir)
-            verifyLiveProcessSession(dir, tokenStr) {
-                runtime.tokenService.revokeToken(db, issued.summary.tokenId, LEGACY_HANDLE)
+            val renderDir = Files.createTempDirectory("pv-mcp-proc-out").toRealPath()
+            try {
+                verifyLiveProcessSession(dir, renderDir, tokenStr) {
+                    runtime.tokenService.revokeToken(db, issued.summary.tokenId, LEGACY_HANDLE)
+                }
+            } finally {
+                renderDir.toFile().deleteRecursively()
             }
         } finally {
-            vek.fill(0)
+            vek?.fill(0)
             runtime.closeAllBootstraps()
             dir.toFile().deleteRecursively()
         }
@@ -70,34 +77,18 @@ class HeadlessMcpProcessE2eTest {
     private suspend fun seedVault(
         runtime: HeadlessVaultRuntime,
         crypto: DesktopCryptoEngine,
-        vek: ByteArray,
-    ): com.passvault.core.database.VaultDatabase {
-        val db = runtime.openBootstrap(LEGACY_HANDLE).database()
-        val salt = crypto.generateRandom(16).getOrThrow()
-        val sentinelKey = crypto.deriveSubkey(vek, "vault:sentinel", 32).getOrThrow()
-        val sentinel = crypto.encrypt("PASSVAULT_SENTINEL_V1".encodeToByteArray(), sentinelKey).getOrThrow()
-        val now = System.currentTimeMillis()
-        db.vaultMetadataDao().insert(
-            VaultMetadataEntity(
-                vaultId = "vault-proc-e2e",
-                formatVersion = 1,
-                kdfAlgorithm = "argon2id",
-                kdfSalt = salt,
-                kdfIterations = 1,
-                kdfMemoryKb = 65536,
-                kdfParallelism = 1,
-                encryptedVek = ByteArray(48),
-                vekNonce = ByteArray(24),
-                sentinel = CryptoEnvelope.encode(sentinel),
-                sentinelNonce = sentinel.nonce,
-                createdAt = now,
-                lastAccessedAt = now,
-                lastPasswordChangeAt = now,
-            ),
-        )
-        sentinelKey.fill(0)
-        sentinel.clear()
-        return db
+    ): Pair<com.passvault.core.database.VaultDatabase, ByteArray> {
+        val db = runtime.openBootstrap(LEGACY_HANDLE, allowCreate = true).database()
+        val repo = VaultRepositoryImpl(db.vaultMetadataDao(), crypto, VaultKeyHierarchy(crypto))
+        val password = SensitiveText.from("Headless-Proc-Pass!2026")
+        val vek = try {
+            repo.create(password).getOrThrow()
+            repo.unlock(password).getOrThrow()
+            repo.withUnlockedSession { it.copyOf() }
+        } finally {
+            password.clear()
+        }
+        return db to vek
     }
 
     private fun verifyRejectsCliTokenArg(dir: Path) {
@@ -119,6 +110,7 @@ class HeadlessMcpProcessE2eTest {
 
     private suspend fun verifyLiveProcessSession(
         dir: Path,
+        renderDir: Path,
         tokenStr: String,
         revokeFromParent: suspend () -> Boolean,
     ) {
@@ -146,7 +138,7 @@ class HeadlessMcpProcessE2eTest {
                 .jsonObject["name"]!!.jsonPrimitive.content
             assertEquals("PassVault", serverName)
 
-            val itemId = createAndRenderItem(dir, ::rpc)
+            val itemId = createAndRenderItem(renderDir, ::rpc)
 
             // Revoke token from parent while child process stays alive -> immediate -32001 rejection!
             assertTrue(revokeFromParent())

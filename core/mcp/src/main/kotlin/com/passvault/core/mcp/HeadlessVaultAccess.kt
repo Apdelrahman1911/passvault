@@ -23,11 +23,20 @@ import com.passvault.core.domain.model.SensitiveText
 import com.passvault.core.domain.repository.LockReason
 import com.passvault.core.otp.StandardTotpService
 import com.passvault.desktop.security.createOrHardenPrivateDesktopDirectory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.time.Clock
 
 internal const val LEGACY_VAULT_HANDLE = "legacy"
@@ -54,6 +63,7 @@ internal class EphemeralVaultSession(private val vek: ByteArray) : VaultSessionM
 /** Per-call unlocked repository bundle bound to an ephemeral VEK lease. */
 internal class McpVaultCallContext(
     val handle: String,
+    val vaultBaseDirectory: Path,
     val database: VaultDatabase,
     val policy: McpTokenPolicy,
     val tokenId: String,
@@ -161,6 +171,7 @@ class HeadlessVaultRuntime(
             val tags = TagRepositoryImpl(database.tagDao(), crypto, session)
             val ctx = McpVaultCallContext(
                 handle = vaultHandle,
+                vaultBaseDirectory = baseDirectory.toAbsolutePath().normalize(),
                 database = database,
                 policy = policy,
                 tokenId = tokenId,
@@ -180,8 +191,19 @@ class HeadlessVaultRuntime(
         }
     }
 
-    suspend fun openBootstrap(handle: String): VaultDatabaseBootstrap = bootstrapMutex.withLock {
+    suspend fun openBootstrap(
+        handle: String,
+        allowCreate: Boolean = false,
+    ): VaultDatabaseBootstrap = bootstrapMutex.withLock {
         bootstraps[handle] ?: run {
+            if (!allowCreate && bootstrapProvider == null) {
+                val slotRoot = slotDirectory(handle)
+                val dbFile = slotRoot.resolve("vault.db")
+                val exists = Files.exists(dbFile, LinkOption.NOFOLLOW_LINKS) &&
+                    !Files.isSymbolicLink(dbFile) &&
+                    Files.isRegularFile(dbFile, LinkOption.NOFOLLOW_LINKS)
+                if (!exists) throw McpAuthException.UnknownToken()
+            }
             val created = bootstrapProvider?.invoke(handle)
                 ?: createDatabaseBootstrap(slotForHandle(handle), baseDirectory)
             val status = created.openAndVerify()
@@ -201,11 +223,14 @@ class HeadlessVaultRuntime(
         bootstraps.clear()
     }
 
+    private fun slotDirectory(handle: String): Path =
+        if (handle == LEGACY_VAULT_HANDLE) baseDirectory else baseDirectory.resolve("vault-$handle")
+
     private fun slotForHandle(handle: String): VaultStorageSlot =
         if (handle == LEGACY_VAULT_HANDLE) VaultStorageSlot.Legacy else VaultStorageSlot.restore(handle)
 
     private fun createAttachmentStore(handle: String): LocalAttachmentBlobStore {
-        val slotRoot = if (handle == LEGACY_VAULT_HANDLE) baseDirectory else baseDirectory.resolve("vault-$handle")
+        val slotRoot = slotDirectory(handle)
         val attachmentsRoot = createOrHardenPrivateDesktopDirectory(slotRoot.resolve("attachments"))
         createOrHardenPrivateDesktopDirectory(attachmentsRoot.resolve("objects"))
         createOrHardenPrivateDesktopDirectory(attachmentsRoot.resolve("staging"))
@@ -215,16 +240,57 @@ class HeadlessVaultRuntime(
         )
     }
 
-    private suspend fun loadCatalogKey(): ByteArray {
+    private suspend fun loadCatalogKey(): ByteArray = withContext(Dispatchers.IO) {
         val catalogDir = createOrHardenPrivateDesktopDirectory(baseDirectory.resolve("catalog"))
-        val keyFile = catalogDir.resolve("catalog.key")
-        if (Files.exists(keyFile, LinkOption.NOFOLLOW_LINKS)) {
-            check(!Files.isSymbolicLink(keyFile) && Files.isRegularFile(keyFile, LinkOption.NOFOLLOW_LINKS))
-            return Files.readAllBytes(keyFile).also { require(it.size == 32) { "Invalid catalog key length" } }
+        val lockPath = catalogDir.resolve(".catalog.lock")
+        check(!Files.isSymbolicLink(lockPath)) { "Catalog lock must not be a symlink" }
+        val channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        val lock = channel.lock()
+        try {
+            val keyFile = catalogDir.resolve("catalog.key")
+            if (Files.exists(keyFile, LinkOption.NOFOLLOW_LINKS)) {
+                check(!Files.isSymbolicLink(keyFile) && Files.isRegularFile(keyFile, LinkOption.NOFOLLOW_LINKS))
+                Files.readAllBytes(keyFile).also { require(it.size == 32) { "Invalid catalog key length" } }
+            } else {
+                check(!Files.exists(catalogDir.resolve("catalog.bin"), LinkOption.NOFOLLOW_LINKS)) {
+                    "Refusing to overwrite missing catalog.key when catalog.bin already exists"
+                }
+                check(!Files.exists(mcpDir.resolve("token-routes.bin"), LinkOption.NOFOLLOW_LINKS)) {
+                    "Refusing to overwrite missing catalog.key when token-routes.bin already exists"
+                }
+                val generated = crypto.generateRandom(32).getOrThrow()
+                val tmp = catalogDir.resolve("catalog.key.tmp")
+                try {
+                    Files.deleteIfExists(tmp)
+                    writeNewFile0600(tmp, generated)
+                    Files.move(tmp, keyFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } finally {
+                    runCatching { Files.deleteIfExists(tmp) }
+                }
+                generated
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { lock.release() }
+                runCatching { channel.close() }
+            }
         }
-        val generated = crypto.generateRandom(32).getOrThrow()
-        Files.write(keyFile, generated)
-        return generated
+    }
+
+    private fun writeNewFile0600(path: Path, bytes: ByteArray) {
+        val opts = setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        val ch = if (Files.getFileStore(path.parent).supportsFileAttributeView("posix")) {
+            val attrs = PosixFilePermissions.asFileAttribute(
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            )
+            Files.newByteChannel(path, opts, attrs)
+        } else {
+            Files.newByteChannel(path, opts)
+        }
+        ch.use { channel ->
+            val buf = ByteBuffer.wrap(bytes)
+            while (buf.hasRemaining()) channel.write(buf)
+        }
     }
 
     companion object {

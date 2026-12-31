@@ -272,6 +272,7 @@ internal class McpToolDispatcher(
 @Suppress("TooManyFunctions") // Item lifecycle handlers split out of dispatcher for clarity.
 internal object McpItemHandlers {
     private const val MAX_PAGE_LIMIT = 100
+    private const val SUMMARY_PAGE_LIMIT = 32
     private const val DEFAULT_PAGE_LIMIT = 50
     private const val DEFAULT_RETENTION_DAYS = 30
     private const val MAX_RETENTION_DAYS = 90
@@ -462,6 +463,7 @@ internal object McpItemHandlers {
     }
 
     suspend fun restoreRevision(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
+        if (ctx.policy.folderId != null) throw McpAuthException.FolderOutOfScope()
         val id = CredentialId(args.reqString("itemId"))
         val revision = args.reqString("revision")
         val existing = ctx.items.get(id) ?: throw IllegalArgumentException("Item not found: ${id.value}")
@@ -540,9 +542,9 @@ internal object McpItemHandlers {
         var cursor = ""
         do {
             val page = if (trash) {
-                ctx.items.listTrashSummariesPage(after = cursor, limit = 100)
+                ctx.items.listTrashSummariesPage(after = cursor, limit = SUMMARY_PAGE_LIMIT)
             } else {
-                ctx.items.listSummariesPage(after = cursor, limit = 100)
+                ctx.items.listSummariesPage(after = cursor, limit = SUMMARY_PAGE_LIMIT)
             }
             for (summary in page.items) {
                 if (ctx.policy.folderId == null || summary.folder?.value == ctx.policy.folderId) {

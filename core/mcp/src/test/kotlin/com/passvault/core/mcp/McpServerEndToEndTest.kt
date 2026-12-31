@@ -1,11 +1,12 @@
 package com.passvault.core.mcp
 
-import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.DesktopCryptoEngine
-import com.passvault.core.database.entity.VaultMetadataEntity
+import com.passvault.core.crypto.VaultKeyHierarchy
+import com.passvault.core.database.repository.VaultRepositoryImpl
 import com.passvault.core.domain.item.VaultItemType
 import com.passvault.core.domain.mcp.McpPermissionPreset
 import com.passvault.core.domain.mcp.McpTokenTtl
+import com.passvault.core.domain.model.SensitiveText
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -51,33 +52,17 @@ class McpServerEndToEndTest {
     ): Triple<Path, HeadlessVaultRuntime, ByteArray> {
         val dir = Files.createTempDirectory("pv-mcp-e2e").toRealPath()
         val runtime = HeadlessVaultRuntime(baseDirectory = dir, crypto = crypto, clock = clock)
-        val bootstrap = runtime.openBootstrap(handle)
+        val bootstrap = runtime.openBootstrap(handle, allowCreate = true)
         val db = bootstrap.database()
-        val vek = crypto.generateRandom(32).getOrThrow()
-        val salt = crypto.generateRandom(16).getOrThrow()
-        val sentinelKey = crypto.deriveSubkey(vek, "vault:sentinel", 32).getOrThrow()
-        val sentinel = crypto.encrypt("PASSVAULT_SENTINEL_V1".encodeToByteArray(), sentinelKey).getOrThrow()
-        val now = clock.currentMillis
-        db.vaultMetadataDao().insert(
-            VaultMetadataEntity(
-                vaultId = "vault-mcp-test-$handle",
-                formatVersion = 1,
-                kdfAlgorithm = "argon2id",
-                kdfSalt = salt,
-                kdfIterations = 1,
-                kdfMemoryKb = 65536,
-                kdfParallelism = 1,
-                encryptedVek = ByteArray(48),
-                vekNonce = ByteArray(24),
-                sentinel = CryptoEnvelope.encode(sentinel),
-                sentinelNonce = sentinel.nonce,
-                createdAt = now,
-                lastAccessedAt = now,
-                lastPasswordChangeAt = now,
-            ),
-        )
-        sentinelKey.fill(0)
-        sentinel.clear()
+        val repo = VaultRepositoryImpl(db.vaultMetadataDao(), crypto, VaultKeyHierarchy(crypto))
+        val password = SensitiveText.from("Mcp-E2e-Master-Pass!2026")
+        val vek = try {
+            repo.create(password).getOrThrow()
+            repo.unlock(password).getOrThrow()
+            repo.withUnlockedSession { it.copyOf() }
+        } finally {
+            password.clear()
+        }
         return Triple(dir, runtime, vek)
     }
 
@@ -233,18 +218,26 @@ class McpServerEndToEndTest {
         itemId: String,
         secretVal: String,
     ) {
-        val outFile = dir.resolve("rendered.env")
-        val rendered = callOk(
-            server,
-            2,
-            "secret_render_file",
-            buildJsonObject {
-                put("template", "API_KEY={{pv://$itemId/key}}\n")
-                put("outputPath", outFile.toString())
-            },
-        )
-        assertEquals(1, rendered["placeholdersResolved"]!!.jsonPrimitive.int)
-        assertEquals("API_KEY=$secretVal\n", Files.readString(outFile))
+        val outDir = Files.createTempDirectory("pv-mcp-render-out").toRealPath()
+        val outFile = outDir.resolve("rendered.env")
+        try {
+            val rendered = callOk(
+                server, 2, "secret_render_file",
+                buildJsonObject {
+                    put("template", "API_KEY={{pv://$itemId/key}}\n")
+                    put("outputPath", outFile.toString())
+                },
+            )
+            assertEquals(1, rendered["placeholdersResolved"]!!.jsonPrimitive.int)
+            assertEquals("API_KEY=$secretVal\n", Files.readString(outFile))
+        } finally {
+            outDir.toFile().deleteRecursively()
+        }
+        val badRender = buildJsonObject {
+            put("template", "BAD={{pv://$itemId/key}}")
+            put("outputPath", dir.resolve("x.env").toString())
+        }
+        assertEquals(-32602, callErr(server, 29, "secret_render_file", badRender))
 
         val exeExt = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) ".exe" else ""
         val javaBin = Path.of(System.getProperty("java.home"), "bin", "java$exeExt").toString()

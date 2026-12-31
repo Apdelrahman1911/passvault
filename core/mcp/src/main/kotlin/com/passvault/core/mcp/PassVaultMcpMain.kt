@@ -20,7 +20,9 @@ object PassVaultMcpMain {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        val exitCode = run(args.toList(), System.getenv(), System.`in`, System.out, System.err)
+        val protocolOut = System.out
+        System.setOut(System.err)
+        val exitCode = run(args.toList(), System.getenv(), System.`in`, protocolOut, System.err)
         exitProcess(exitCode)
     }
 
