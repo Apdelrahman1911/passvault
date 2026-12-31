@@ -27,7 +27,8 @@
       ":feature:settings": 10,
       ":feature:unlock": 3,
       ":feature:vault": 14,
-      ":shared": 79
+      ":shared": 79,
+      ":core:mcp": 5
     }
   },
   "securityAnalysis": {
@@ -42,7 +43,7 @@
       "app-cli/src/main/kotlin/com/passvault/cli/PassVaultCliMain.kt": "461db301f88fe03fcd1f46dd87b4574ed8c2a2710830259725ded123f71378c4",
       "app-desktop/src/desktopMain/kotlin/com/passvault/desktop/security/biometric/DesktopBiometricNativeLoader.kt": "d5874bcb858caed3da8a12018299a3a5f799ab3664110f497939e58802c7381d",
       "app-desktop/src/desktopMain/kotlin/com/passvault/desktop/tray/DesktopSystemTray.kt": "b52e465104f0f5aa45e32f7aaf3850a9a9114058bb1f5c816287672818e05ce3",
-      "core/database/src/commonMain/kotlin/com/passvault/core/database/backup/VaultBackupV2Service.kt": "b9131270ebc165595208819c8ba764ebbf8d459c1af4deb5ca00507a9d6a0550",
+      "core/database/src/commonMain/kotlin/com/passvault/core/database/backup/VaultBackupV2Service.kt": "b11c47317cedbd1e191e956a9494674a5af837d6b5780ab104627de59d512a8e",
       "core/database/src/commonMain/kotlin/com/passvault/core/database/entity/MigrationStateEntity.kt": "460a268b29b8fc660f3f9b72df3c80994be5685b8415a296d0a535d162d27b34",
       "core/sync/src/commonMain/kotlin/com/passvault/core/sync/sharing/ShareConsumptionStore.kt": "a03dd8a1d264531455979b1982c90ab080af6d09268c252ee60079b9df78180a",
       "feature/credential/src/commonMain/kotlin/com/passvault/feature/credential/ui/CredentialDetailScreen.kt": "5823906a53264eb89f499d0bc0325270f23d4ce73fc8d0973cb035f504bdd5e5",

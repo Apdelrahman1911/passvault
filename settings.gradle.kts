@@ -96,6 +96,7 @@ include(
     ":app-desktop",
     ":app-cli",
     ":core:devtools",
+    ":core:mcp",
     ":shared",
 
     ":core:domain",
