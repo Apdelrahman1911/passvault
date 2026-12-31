@@ -308,16 +308,17 @@ internal object McpSecretUsageHelpers {
     }
 
     internal fun isRestrictedAddress(address: InetAddress): Boolean {
-        if (address.isAnyLocalAddress || address.isLoopbackAddress ||
-            address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress
-        ) {
-            return true
-        }
+        if (isJavaRestrictedAddress(address)) return true
         return when (address) {
             is Inet4Address -> isRestrictedIpv4(address.address)
             is Inet6Address -> isRestrictedIpv6(address.address)
             else -> true
         }
+    }
+
+    private fun isJavaRestrictedAddress(address: InetAddress): Boolean {
+        val local = address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress
+        return local || address.isSiteLocalAddress || address.isMulticastAddress
     }
 
     private fun isRestrictedIpv4(bytes: ByteArray): Boolean {
@@ -334,28 +335,32 @@ internal object McpSecretUsageHelpers {
     }
 
     private fun isRestrictedIpv6(bytes: ByteArray): Boolean {
+        if (hasReservedIpv6Prefix(bytes) || isIpv4Compatible(bytes)) return true
+        return hasEmbeddedIpv4Prefix(bytes) && isRestrictedIpv4(bytes.copyOfRange(12, 16))
+    }
+
+    // ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), 6to4 (2002::/16),
+    // Teredo (2001::/32), documentation (2001:db8::/32), NAT64 (64:ff9b::/96 & 64:ff9b:1::/48).
+    private fun hasReservedIpv6Prefix(bytes: ByteArray): Boolean {
         val b0 = bytes[0].toInt() and 0xFF
         val b1 = bytes[1].toInt() and 0xFF
-        val b2 = bytes[2].toInt() and 0xFF
-        val b3 = bytes[3].toInt() and 0xFF
-        // ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), 6to4 (2002::/16),
-        // Teredo (2001::/32), documentation (2001:db8::/32), NAT64 (64:ff9b::/96 & 64:ff9b:1::/48).
-        val reservedPrefix = (b0 and 0xFE) == 0xFC ||
-            (b0 == 0xFE && (b1 and 0xC0) == 0x80) ||
-            b0 == 0xFF ||
-            (b0 == 0x20 && b1 == 0x02) ||
-            (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) ||
-            (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) ||
-            (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B)
-        val isIpv4Compatible = (0..11).all { bytes[it] == 0.toByte() }
-        val isIpv4Mapped = (0..9).all { bytes[it] == 0.toByte() } &&
+        val p16 = (b0 shl 8) or b1
+        val p32 = (p16 shl 16) or ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
+        val isLinkLocal = b0 == 0xFE && (b1 and 0xC0) == 0x80
+        val ulaOrLinkOrMulticast = (b0 and 0xFE) == 0xFC || isLinkLocal || b0 == 0xFF
+        val transition32 = p32 == 0x20010000 || p32 == 0x20010DB8 || p32 == 0x0064FF9B
+        return ulaOrLinkOrMulticast || p16 == 0x2002 || transition32
+    }
+
+    private fun isIpv4Compatible(bytes: ByteArray): Boolean = (0..11).all { bytes[it] == 0.toByte() }
+
+    private fun hasEmbeddedIpv4Prefix(bytes: ByteArray): Boolean {
+        val mapped = (0..9).all { bytes[it] == 0.toByte() } &&
             bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
-        val isIpv4Translated = (0..7).all { bytes[it] == 0.toByte() } &&
-            bytes[8] == 0xFF.toByte() && bytes[9] == 0xFF.toByte() &&
-            bytes[10] == 0.toByte() && bytes[11] == 0.toByte()
-        val embeddedIpv4Restricted = (isIpv4Compatible || isIpv4Mapped || isIpv4Translated) &&
-            isRestrictedIpv4(bytes.copyOfRange(12, 16))
-        return reservedPrefix || isIpv4Compatible || embeddedIpv4Restricted
+        val translatedTag = byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0, 0)
+        val translated = (0..7).all { bytes[it] == 0.toByte() } &&
+            bytes.copyOfRange(8, 12).contentEquals(translatedTag)
+        return mapped || translated
     }
 
     private fun buildHttpRequest(

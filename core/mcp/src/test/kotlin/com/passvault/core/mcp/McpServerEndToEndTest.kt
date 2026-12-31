@@ -55,7 +55,7 @@ class McpServerEndToEndTest {
         val bootstrap = runtime.openBootstrap(handle, allowCreate = true)
         val db = bootstrap.database()
         val repo = VaultRepositoryImpl(db.vaultMetadataDao(), crypto, VaultKeyHierarchy(crypto))
-        val password = SensitiveText.from("Mcp!E2e#V4ult$Key9876")
+        val password = SensitiveText.from("Mcp!E2e#V4ult%Key9876")
         val vek = try {
             repo.create(password).getOrThrow()
             repo.unlock(password).getOrThrow()

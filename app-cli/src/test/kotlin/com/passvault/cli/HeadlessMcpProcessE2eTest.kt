@@ -100,12 +100,12 @@ class HeadlessMcpProcessE2eTest {
         assertEquals(2, badProc.exitValue())
 
         val verProc = ProcessBuilder(javaBin, "-cp", classpath, MCP_MAIN, "--version")
-            .redirectErrorStream(true)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
         val verOut = verProc.inputStream.bufferedReader().readText().trim()
         assertTrue(verProc.waitFor(20, TimeUnit.SECONDS))
         assertEquals(0, verProc.exitValue())
-        assertTrue(verOut.startsWith("passvault-mcp"))
+        assertTrue(verOut.startsWith("passvault-mcp"), "Unexpected --version stdout: $verOut")
     }
 
     private suspend fun verifyLiveProcessSession(

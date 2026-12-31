@@ -34,11 +34,12 @@ class McpJsonRpcServer(
     suspend fun serve(input: InputStream, output: PrintStream) {
         while (true) {
             val line = readBoundedLine(input) ?: break
-            if (line.isBlank()) continue
-            val response = handleLine(line)
-            if (response != null) {
-                output.println(response.toString())
-                output.flush()
+            if (line.isNotBlank()) {
+                val response = handleLine(line)
+                if (response != null) {
+                    output.println(response.toString())
+                    output.flush()
+                }
             }
         }
     }

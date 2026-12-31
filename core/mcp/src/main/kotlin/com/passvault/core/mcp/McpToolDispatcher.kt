@@ -277,27 +277,39 @@ internal object McpItemHandlers {
     private const val SUMMARY_PAGE_LIMIT = 32
     private const val DEFAULT_PAGE_LIMIT = 50
 
+    private data class ListFilter(
+        val cursor: String,
+        val type: VaultItemType?,
+        val folderId: String?,
+        val tagId: String?,
+        val favoriteOnly: Boolean,
+    )
+
     suspend fun listItems(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
-        val typeFilter = args.optString("type")?.uppercase()?.let(VaultItemType::valueOf)
-        val folderFilter = ctx.policy.folderId ?: args.optString("folderId")
-        val tagFilter = args.optString("tagId")
-        val favoriteOnly = args["favoriteOnly"]?.jsonPrimitive?.booleanOrNull ?: false
+        val filter = ListFilter(
+            cursor = args.optString("cursor").orEmpty(),
+            type = args.optString("type")?.uppercase()?.let(VaultItemType::valueOf),
+            folderId = ctx.policy.folderId ?: args.optString("folderId"),
+            tagId = args.optString("tagId"),
+            favoriteOnly = args["favoriteOnly"]?.jsonPrimitive?.booleanOrNull ?: false,
+        )
         val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: DEFAULT_PAGE_LIMIT).coerceIn(1, MAX_PAGE_LIMIT)
-        val cursor = args.optString("cursor").orEmpty()
-        val matched = collectAllSummaries(ctx, trash = false)
-            .filter { summary ->
-                (cursor.isEmpty() || summary.id.value > cursor) &&
-                    (typeFilter == null || summary.type == typeFilter) &&
-                    (folderFilter == null || summary.folder?.value == folderFilter) &&
-                    (tagFilter == null || summary.tags.any { it.value == tagFilter }) &&
-                    (!favoriteOnly || summary.favorite)
-            }
+        val matched = collectAllSummaries(ctx, trash = false).filter { matchesListFilter(it, filter) }
         val page = matched.take(limit)
         val nextCursor = if (matched.size > limit) page.last().id.value else null
         return buildJsonObject {
             put("items", buildJsonArray { page.forEach { add(McpItemCodec.summaryToJson(it)) } })
             nextCursor?.let { put("nextCursor", it) }
         }
+    }
+
+    private fun matchesListFilter(summary: VaultItemSummary, filter: ListFilter): Boolean {
+        val cursorOk = filter.cursor.isEmpty() || summary.id.value > filter.cursor
+        val typeOk = filter.type == null || summary.type == filter.type
+        val folderOk = filter.folderId == null || summary.folder?.value == filter.folderId
+        val tagOk = filter.tagId == null || summary.tags.any { it.value == filter.tagId }
+        val favOk = !filter.favoriteOnly || summary.favorite
+        return listOf(cursorOk, typeOk, folderOk, tagOk, favOk).all { it }
     }
 
     suspend fun searchItems(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
