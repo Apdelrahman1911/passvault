@@ -42,11 +42,9 @@ internal class McpToolDispatcher(
     private val dnsResolver: (String) -> Array<InetAddress> = InetAddress::getAllByName,
 ) {
     suspend fun callTool(name: String, args: JsonObject): JsonObject {
-        val spec = McpToolRegistry.findTool(name)
-            ?: throw IllegalArgumentException("Unknown MCP tool: $name")
+        val spec = requireNotNull(McpToolRegistry.findTool(name)) { "Unknown MCP tool: $name" }
         val tokenChars = tokenCharsProvider()
-        val parsed = McpTokenCodec.parse(tokenChars) ?: throw McpAuthException.InvalidFormat()
-        val tokenId = parsed.use { it.tokenId }
+        val tokenId = parseTokenId(tokenChars)
         val vaultHandle = resolveTargetHandle(args.optString("vault"), tokenId)
         val requestedFolder = args.optString("folderId")
         val targetItemId = args.optString("itemId")
@@ -68,6 +66,11 @@ internal class McpToolDispatcher(
             audit(tokenId, name, vaultHandle, targetItemId, "invalid")
             throw err
         }
+    }
+
+    private fun parseTokenId(tokenChars: CharArray): String {
+        val parsed = McpTokenCodec.parse(tokenChars) ?: throw McpAuthException.InvalidFormat()
+        return parsed.use { it.tokenId }
     }
 
     suspend fun readResource(uri: String): JsonObject {
@@ -109,11 +112,11 @@ internal class McpToolDispatcher(
             "item_get" -> McpItemHandlers.getItem(ctx, args)
             "item_create" -> McpItemHandlers.createItem(ctx, args)
             "item_update" -> McpItemHandlers.updateItem(ctx, args)
-            "item_trash" -> McpItemHandlers.trashItem(ctx, args)
-            "item_restore" -> McpItemHandlers.restoreItem(ctx, args)
-            "item_delete_permanent" -> McpItemHandlers.deletePermanent(ctx, args)
-            "item_revisions" -> McpItemHandlers.listRevisions(ctx, args)
-            "item_restore_revision" -> McpItemHandlers.restoreRevision(ctx, args)
+            "item_trash" -> McpLifecycleHandlers.trashItem(ctx, args)
+            "item_restore" -> McpLifecycleHandlers.restoreItem(ctx, args)
+            "item_delete_permanent" -> McpLifecycleHandlers.deletePermanent(ctx, args)
+            "item_revisions" -> McpLifecycleHandlers.listRevisions(ctx, args)
+            "item_restore_revision" -> McpLifecycleHandlers.restoreRevision(ctx, args)
             "item_duplicate" -> McpItemHandlers.duplicateItem(ctx, args)
             "totp_generate" -> McpItemHandlers.generateTotp(ctx, args)
             "secret_run_command" -> runSecretCommand(ctx, args)
@@ -125,8 +128,8 @@ internal class McpToolDispatcher(
             "tag_list" -> McpOrgHandlers.listTags(ctx)
             "tag_save" -> McpOrgHandlers.saveTag(ctx, args)
             "tag_delete" -> McpOrgHandlers.deleteTag(ctx, args)
-            "trash_list" -> McpItemHandlers.listTrash(ctx, args)
-            "trash_empty" -> McpItemHandlers.emptyTrash(ctx)
+            "trash_list" -> McpLifecycleHandlers.listTrash(ctx, args)
+            "trash_empty" -> McpLifecycleHandlers.emptyTrash(ctx)
             "generate_secret" -> McpOrgHandlers.generateSecret(ctx, args)
             "health_audit" -> runHealthAudit(
                 ctx,
@@ -269,13 +272,10 @@ internal class McpToolDispatcher(
     }
 }
 
-@Suppress("TooManyFunctions") // Item lifecycle handlers split out of dispatcher for clarity.
 internal object McpItemHandlers {
     private const val MAX_PAGE_LIMIT = 100
     private const val SUMMARY_PAGE_LIMIT = 32
     private const val DEFAULT_PAGE_LIMIT = 50
-    private const val DEFAULT_RETENTION_DAYS = 30
-    private const val MAX_RETENTION_DAYS = 90
 
     suspend fun listItems(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
         val typeFilter = args.optString("type")?.uppercase()?.let(VaultItemType::valueOf)
@@ -403,11 +403,80 @@ internal object McpItemHandlers {
         }
     }
 
-    suspend fun trashItem(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
+    suspend fun duplicateItem(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
         val id = CredentialId(args.reqString("itemId"))
         val existing = ctx.items.get(id) ?: throw IllegalArgumentException("Item not found: ${id.value}")
         try {
             enforceFolderScope(ctx, existing)
+        } finally {
+            existing.clearSensitiveValues()
+        }
+        val copy = ctx.items.duplicateItem(id)
+        return try {
+            buildJsonObject { put("id", copy.id.value); put("revision", copy.revision) }
+        } finally {
+            copy.clearSensitiveValues()
+        }
+    }
+
+    suspend fun generateTotp(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
+        val id = CredentialId(args.reqString("itemId"))
+        val item = requireNotNull(ctx.items.get(id)) { "Item not found: ${id.value}" }
+        return try {
+            enforceFolderScope(ctx, item)
+            val login = requireNotNull(item.body as? ItemPayload.Login) { "Item is not a LOGIN item" }
+            val otp = requireNotNull(login.otp) { "Item has no TOTP configured" }
+            val now = ctx.clock.now()
+            val code = ctx.totp.generate(otp, now).getOrThrow()
+            val remaining = (code.expiresAt.epochSeconds - now.epochSeconds).coerceAtLeast(0L)
+            buildJsonObject {
+                put("itemId", id.value)
+                put("code", code.value)
+                put("remainingSeconds", remaining)
+                put("periodSeconds", otp.periodSeconds)
+            }
+        } finally {
+            item.clearSensitiveValues()
+        }
+    }
+
+    suspend fun collectAllSummaries(ctx: McpVaultCallContext, trash: Boolean): List<VaultItemSummary> {
+        val results = mutableListOf<VaultItemSummary>()
+        var cursor = ""
+        do {
+            val page = if (trash) {
+                ctx.items.listTrashSummariesPage(after = cursor, limit = SUMMARY_PAGE_LIMIT)
+            } else {
+                ctx.items.listSummariesPage(after = cursor, limit = SUMMARY_PAGE_LIMIT)
+            }
+            for (summary in page.items) {
+                if (ctx.policy.folderId == null || summary.folder?.value == ctx.policy.folderId) {
+                    results.add(summary)
+                }
+            }
+            cursor = page.nextCursor ?: break
+        } while (true)
+        return results
+    }
+
+    internal fun enforceFolderScope(ctx: McpVaultCallContext, item: VaultItem) {
+        if (ctx.policy.folderId != null && item.folder?.value != ctx.policy.folderId) {
+            throw McpAuthException.FolderOutOfScope()
+        }
+    }
+}
+
+private object McpLifecycleHandlers {
+    private const val DEFAULT_PAGE_LIMIT = 50
+    private const val MAX_PAGE_LIMIT = 200
+    private const val DEFAULT_RETENTION_DAYS = 30
+    private const val MAX_RETENTION_DAYS = 90
+
+    suspend fun trashItem(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
+        val id = CredentialId(args.reqString("itemId"))
+        val existing = ctx.items.get(id) ?: throw IllegalArgumentException("Item not found: ${id.value}")
+        try {
+            McpItemHandlers.enforceFolderScope(ctx, existing)
         } finally {
             existing.clearSensitiveValues()
         }
@@ -451,7 +520,7 @@ internal object McpItemHandlers {
         val id = CredentialId(args.reqString("itemId"))
         val existing = ctx.items.get(id) ?: throw IllegalArgumentException("Item not found: ${id.value}")
         try {
-            enforceFolderScope(ctx, existing)
+            McpItemHandlers.enforceFolderScope(ctx, existing)
         } finally {
             existing.clearSensitiveValues()
         }
@@ -468,7 +537,7 @@ internal object McpItemHandlers {
         val revision = args.reqString("revision")
         val existing = ctx.items.get(id) ?: throw IllegalArgumentException("Item not found: ${id.value}")
         try {
-            enforceFolderScope(ctx, existing)
+            McpItemHandlers.enforceFolderScope(ctx, existing)
         } finally {
             existing.clearSensitiveValues()
         }
@@ -480,48 +549,10 @@ internal object McpItemHandlers {
         }
     }
 
-    suspend fun duplicateItem(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
-        val id = CredentialId(args.reqString("itemId"))
-        val existing = ctx.items.get(id) ?: throw IllegalArgumentException("Item not found: ${id.value}")
-        try {
-            enforceFolderScope(ctx, existing)
-        } finally {
-            existing.clearSensitiveValues()
-        }
-        val copy = ctx.items.duplicateItem(id)
-        return try {
-            buildJsonObject { put("id", copy.id.value); put("revision", copy.revision) }
-        } finally {
-            copy.clearSensitiveValues()
-        }
-    }
-
-    suspend fun generateTotp(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
-        val id = CredentialId(args.reqString("itemId"))
-        val item = ctx.items.get(id) ?: throw IllegalArgumentException("Item not found: ${id.value}")
-        return try {
-            enforceFolderScope(ctx, item)
-            val login = item.body as? ItemPayload.Login
-                ?: throw IllegalArgumentException("Item is not a LOGIN item")
-            val otp = login.otp ?: throw IllegalArgumentException("Item has no TOTP configured")
-            val now = ctx.clock.now()
-            val code = ctx.totp.generate(otp, now).getOrThrow()
-            val remaining = (code.expiresAt.epochSeconds - now.epochSeconds).coerceAtLeast(0L)
-            buildJsonObject {
-                put("itemId", id.value)
-                put("code", code.value)
-                put("remainingSeconds", remaining)
-                put("periodSeconds", otp.periodSeconds)
-            }
-        } finally {
-            item.clearSensitiveValues()
-        }
-    }
-
     suspend fun listTrash(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
         val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: DEFAULT_PAGE_LIMIT).coerceIn(1, MAX_PAGE_LIMIT)
         val cursor = args.optString("cursor").orEmpty()
-        val matched = collectAllSummaries(ctx, trash = true)
+        val matched = McpItemHandlers.collectAllSummaries(ctx, trash = true)
             .filter { cursor.isEmpty() || it.id.value > cursor }
         val page = matched.take(limit)
         val nextCursor = if (matched.size > limit) page.last().id.value else null
@@ -537,34 +568,9 @@ internal object McpItemHandlers {
         return buildJsonObject { put("removedCount", removed) }
     }
 
-    suspend fun collectAllSummaries(ctx: McpVaultCallContext, trash: Boolean): List<VaultItemSummary> {
-        val results = mutableListOf<VaultItemSummary>()
-        var cursor = ""
-        do {
-            val page = if (trash) {
-                ctx.items.listTrashSummariesPage(after = cursor, limit = SUMMARY_PAGE_LIMIT)
-            } else {
-                ctx.items.listSummariesPage(after = cursor, limit = SUMMARY_PAGE_LIMIT)
-            }
-            for (summary in page.items) {
-                if (ctx.policy.folderId == null || summary.folder?.value == ctx.policy.folderId) {
-                    results.add(summary)
-                }
-            }
-            cursor = page.nextCursor ?: break
-        } while (true)
-        return results
-    }
-
-    private fun enforceFolderScope(ctx: McpVaultCallContext, item: VaultItem) {
-        if (ctx.policy.folderId != null && item.folder?.value != ctx.policy.folderId) {
-            throw McpAuthException.FolderOutOfScope()
-        }
-    }
-
     private suspend fun enforceTrashedFolderScope(ctx: McpVaultCallContext, id: CredentialId) {
         val requiredFolder = ctx.policy.folderId ?: return
-        val match = collectAllSummaries(ctx, trash = true).firstOrNull { it.id == id }
+        val match = McpItemHandlers.collectAllSummaries(ctx, trash = true).firstOrNull { it.id == id }
         if (match == null || match.folder?.value != requiredFolder) {
             throw McpAuthException.FolderOutOfScope()
         }

@@ -409,14 +409,16 @@ internal object McpSecretUsageHelpers {
         itemId: String,
         field: String,
     ): CharArray {
-        val item = ctx.items.get(CredentialId(itemId))
-            ?: throw IllegalArgumentException("Referenced item not found: $itemId")
+        val item = requireNotNull(ctx.items.get(CredentialId(itemId))) {
+            "Referenced item not found: $itemId"
+        }
         return try {
             if (ctx.policy.folderId != null && item.folder?.value != ctx.policy.folderId) {
                 throw McpAuthException.FolderOutOfScope()
             }
-            McpItemCodec.extractSecretField(item, field)
-                ?: throw IllegalArgumentException("Referenced field not found: $field")
+            requireNotNull(McpItemCodec.extractSecretField(item, field)) {
+                "Referenced field not found: $field"
+            }
         } finally {
             item.clearSensitiveValues()
         }

@@ -265,8 +265,9 @@ internal object McpItemCodec {
             is ItemPayload.RecoveryCodes -> body.codes.firstOrNull { it.usedAt == null }?.value
             is ItemPayload.EncryptedFile, is ItemPayload.CustomTemplate -> null
         }
+        val notesMatch = if (key == "notes") item.notes else null
         val match = builtIn
-            ?: if (key == "notes") item.notes else null
+            ?: notesMatch
             ?: item.fields.firstOrNull { it.name.equals(fieldName, ignoreCase = true) }?.value
         return match?.expose()
     }
@@ -542,14 +543,16 @@ internal object McpItemCodec {
         val obj = data["totp"]?.jsonObject
         val secret = obj?.optionalString("secret")
         return when {
-            uri != null -> (totpService.parse(uri) as? TotpParseResult.Success)?.configuration
-                ?: throw IllegalArgumentException("Invalid TOTP URI")
+            uri != null -> requireNotNull((totpService.parse(uri) as? TotpParseResult.Success)?.configuration) {
+                "Invalid TOTP URI"
+            }
             secret != null -> {
-                val base = (totpService.parse(secret) as? TotpParseResult.Success)?.configuration
-                    ?: throw IllegalArgumentException("Invalid TOTP secret")
+                val base = requireNotNull((totpService.parse(secret) as? TotpParseResult.Success)?.configuration) {
+                    "Invalid TOTP secret"
+                }
                 val algorithm = obj.optionalString("algorithm")?.let { raw ->
-                    runCatching { TotpAlgorithm.valueOf(raw.uppercase()) }.getOrElse {
-                        throw IllegalArgumentException("Unsupported TOTP algorithm: $raw")
+                    requireNotNull(TotpAlgorithm.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }) {
+                        "Unsupported TOTP algorithm: $raw"
                     }
                 } ?: base.algorithm
                 base.copy(

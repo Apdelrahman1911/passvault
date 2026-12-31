@@ -140,55 +140,64 @@ class HeadlessVaultRuntime(
             requiredScope = requiredScope,
             requestedFolderId = requestedFolderId,
         ) { vek, policy, tokenId ->
-            val session = EphemeralVaultSession(vek)
-            val attachmentStore = createAttachmentStore(vaultHandle)
-            val attachments = AttachmentRepositoryImpl(
-                attachmentDao = database.attachmentDao(),
-                credentialDao = database.credentialDao(),
-                cryptoEngine = crypto,
-                sessionManager = session,
-                blobStore = attachmentStore,
-            )
-            val credentials = CredentialRepositoryImpl(
-                credentialDao = database.credentialDao(),
-                folderDao = database.folderDao(),
-                tagDao = database.tagDao(),
-                attachmentDao = database.attachmentDao(),
-                passwordHistoryDao = database.passwordHistoryDao(),
-                cryptoEngine = crypto,
-                sessionManager = session,
-                attachmentLifecycleManager = attachments,
-            )
-            val items = VaultItemRepository(
-                database = database,
-                session = session,
-                crypto = crypto,
-                legacy = credentials,
-                attachmentLifecycle = attachments,
-                clock = clock,
-            )
-            val folders = FolderRepositoryImpl(database.folderDao(), crypto, session)
-            val tags = TagRepositoryImpl(database.tagDao(), crypto, session)
-            val ctx = McpVaultCallContext(
-                handle = vaultHandle,
-                vaultBaseDirectory = baseDirectory.toAbsolutePath().normalize(),
-                database = database,
-                policy = policy,
-                tokenId = tokenId,
-                crypto = crypto,
-                items = items,
-                credentials = credentials,
-                folders = folders,
-                tags = tags,
-                attachments = attachments,
-                totp = totpService,
-                passwordGenerator = passwordGenerator,
-                passphraseGenerator = passphraseGenerator,
-                usernameGenerator = usernameGenerator,
-                clock = clock,
-            )
-            block(ctx)
+            block(buildVaultCallContext(vaultHandle, database, vek, policy, tokenId))
         }
+    }
+
+    private fun buildVaultCallContext(
+        vaultHandle: String,
+        database: VaultDatabase,
+        vek: ByteArray,
+        policy: McpTokenPolicy,
+        tokenId: String,
+    ): McpVaultCallContext {
+        val session = EphemeralVaultSession(vek)
+        val attachmentStore = createAttachmentStore(vaultHandle)
+        val attachments = AttachmentRepositoryImpl(
+            attachmentDao = database.attachmentDao(),
+            credentialDao = database.credentialDao(),
+            cryptoEngine = crypto,
+            sessionManager = session,
+            blobStore = attachmentStore,
+        )
+        val credentials = CredentialRepositoryImpl(
+            credentialDao = database.credentialDao(),
+            folderDao = database.folderDao(),
+            tagDao = database.tagDao(),
+            attachmentDao = database.attachmentDao(),
+            passwordHistoryDao = database.passwordHistoryDao(),
+            cryptoEngine = crypto,
+            sessionManager = session,
+            attachmentLifecycleManager = attachments,
+        )
+        val items = VaultItemRepository(
+            database = database,
+            session = session,
+            crypto = crypto,
+            legacy = credentials,
+            attachmentLifecycle = attachments,
+            clock = clock,
+        )
+        val folders = FolderRepositoryImpl(database.folderDao(), crypto, session)
+        val tags = TagRepositoryImpl(database.tagDao(), crypto, session)
+        return McpVaultCallContext(
+            handle = vaultHandle,
+            vaultBaseDirectory = baseDirectory.toAbsolutePath().normalize(),
+            database = database,
+            policy = policy,
+            tokenId = tokenId,
+            crypto = crypto,
+            items = items,
+            credentials = credentials,
+            folders = folders,
+            tags = tags,
+            attachments = attachments,
+            totp = totpService,
+            passwordGenerator = passwordGenerator,
+            passphraseGenerator = passphraseGenerator,
+            usernameGenerator = usernameGenerator,
+            clock = clock,
+        )
     }
 
     suspend fun openBootstrap(
