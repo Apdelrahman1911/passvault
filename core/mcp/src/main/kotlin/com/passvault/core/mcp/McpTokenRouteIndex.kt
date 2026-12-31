@@ -5,11 +5,13 @@ import com.passvault.core.crypto.CryptoEnvelope
 import com.passvault.core.crypto.PaddedPayload
 import com.passvault.desktop.security.createOrHardenPrivateDesktopDirectory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -18,6 +20,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
 
 @Serializable
 private data class McpRouteDocument(
@@ -86,7 +89,7 @@ class McpTokenRouteIndex(
         try {
             block()
         } finally {
-            withContext(Dispatchers.IO) {
+            withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { lock.release() }
                 runCatching { channel.close() }
             }
@@ -139,14 +142,29 @@ class McpTokenRouteIndex(
                 Files.deleteIfExists(tmp)
                 check(!Files.isSymbolicLink(tmp))
                 val out = encrypted.nonce + CryptoEnvelope.encode(encrypted)
-                Files.write(tmp, out, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-                hardenFile0600(tmp)
+                writeNewFile0600(tmp, out)
                 Files.move(tmp, indexFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
                 hardenFile0600(indexFile)
             } finally {
                 encrypted.clear()
                 runCatching { Files.deleteIfExists(tmp) }
             }
+        }
+    }
+
+    private fun writeNewFile0600(path: Path, bytes: ByteArray) {
+        val opts = setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        val channel = if (Files.getFileStore(path.parent).supportsFileAttributeView("posix")) {
+            val attrs = PosixFilePermissions.asFileAttribute(
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            )
+            Files.newByteChannel(path, opts, attrs)
+        } else {
+            Files.newByteChannel(path, opts)
+        }
+        channel.use { ch ->
+            val buf = ByteBuffer.wrap(bytes)
+            while (buf.hasRemaining()) ch.write(buf)
         }
     }
 
