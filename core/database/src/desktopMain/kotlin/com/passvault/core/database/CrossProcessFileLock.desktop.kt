@@ -1,6 +1,7 @@
 package com.passvault.core.database
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -26,7 +27,7 @@ internal actual suspend fun <T> withCrossProcessFileLock(
         try {
             block()
         } finally {
-            withContext(Dispatchers.IO) {
+            withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { channel.second.release() }
                 runCatching { channel.first.close() }
             }

@@ -14,7 +14,7 @@ class PassphraseGenerator(private val cryptoEngine: CryptoEngine) {
         require(wordCount in MIN_WORD_COUNT..MAX_WORD_COUNT) {
             "Word count must be in $MIN_WORD_COUNT..$MAX_WORD_COUNT"
         }
-        require(separator.length <= MAX_SEPARATOR_LENGTH) {
+        require(countCodePoints(separator) <= MAX_SEPARATOR_LENGTH) {
             "Separator length must be <= $MAX_SEPARATOR_LENGTH"
         }
         val words = List(wordCount) {
@@ -65,6 +65,24 @@ class PassphraseGenerator(private val cryptoEngine: CryptoEngine) {
         const val MAX_SEPARATOR_LENGTH = 4
         const val BITS_PER_COMPOUND_WORD = 10
         private const val MAX_INDEX_BOUND = 65_535
+
+        private fun countCodePoints(text: String): Int {
+            var count = 0
+            var index = 0
+            while (index < text.length) {
+                val step = if (text[index].isHighSurrogate() &&
+                    index + 1 < text.length &&
+                    text[index + 1].isLowSurrogate()
+                ) {
+                    2
+                } else {
+                    1
+                }
+                count++
+                index += step
+            }
+            return count
+        }
 
         fun entropyBits(wordCount: Int): Int =
             wordCount.coerceIn(MIN_WORD_COUNT, MAX_WORD_COUNT) * BITS_PER_COMPOUND_WORD

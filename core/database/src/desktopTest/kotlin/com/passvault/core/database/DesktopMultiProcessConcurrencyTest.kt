@@ -92,7 +92,7 @@ class DesktopMultiProcessConcurrencyTest {
             repeat(15) { idx -> createNote(itemsB, "MCP Note $idx", "body-b-$idx") }
         }
         val readsA = async(Dispatchers.IO) {
-            repeat(20) { itemsA.listSummariesPage(limit = 50) }
+            repeat(20) { itemsA.listSummariesPage(limit = 32) }
         }
         val readsB = async(Dispatchers.IO) {
             repeat(20) { itemsB.countActive() }
