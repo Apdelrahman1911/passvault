@@ -45,6 +45,7 @@ naming:
       - Composable
     excludes:
       - '**/src/*Test/**'
+      - '**/src/test/**'
 
 performance:
   active: true
