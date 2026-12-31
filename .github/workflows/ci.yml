@@ -54,6 +54,9 @@ jobs:
     timeout-minutes: 45
     needs: validate
     env:
+      PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
+      COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
+      SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
     defaults:
@@ -101,6 +104,9 @@ jobs:
     needs: [validate, dependency-verification]
     if: needs.validate.outputs.android == 'true'
     env:
+      PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
+      COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
+      SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
       PASSVAULT_CI_GRADLE_HEAP_MIB: '4096'
@@ -204,6 +210,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     env:
+      PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
+      COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
+      SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
     defaults:
@@ -258,9 +267,29 @@ jobs:
           PASSVAULT_GRADLE_BUILD_CACHE_DIR: ${{ runner.temp }}/passvault-build-cache
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
-            ./gradlew.bat :core:security:desktopTest :core:devtools:desktopTest :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest --stacktrace
+            ./gradlew.bat :core:security:desktopTest :core:devtools:desktopTest :core:mcp:test :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest :app-desktop:createReleaseDistributable :app-desktop:verifyDesktopInstalledRuntime --stacktrace
+            mcp_bin="$(find app-desktop/build/compose/binaries/main-release/app -type f -name passvault-mcp.exe | head -n 1)"
+            test -n "$mcp_bin" && test -f "$mcp_bin"
+            ver="$("$mcp_bin" --version | tr -d '\r')"
+            echo "Packaged Windows MCP launcher ($mcp_bin): $ver"
+            [[ "$ver" == passvault-mcp* ]]
+            set +e
+            "$mcp_bin" --token forbidden >/dev/null 2>&1
+            bad_rc=$?
+            set -e
+            [[ "$bad_rc" -eq 2 ]]
           else
-            ./gradlew :core:security:desktopTest :core:devtools:desktopTest :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest --stacktrace
+            ./gradlew :core:security:desktopTest :core:devtools:desktopTest :core:mcp:test :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest :app-desktop:createReleaseDistributable :app-desktop:verifyDesktopInstalledRuntime --stacktrace
+            mcp_bin="$(find app-desktop/build/compose/binaries/main-release/app -type f -name passvault-mcp | head -n 1)"
+            test -n "$mcp_bin" && test -x "$mcp_bin"
+            ver="$("$mcp_bin" --version)"
+            echo "Packaged Linux MCP launcher ($mcp_bin): $ver"
+            [[ "$ver" == passvault-mcp* ]]
+            set +e
+            "$mcp_bin" --token forbidden >/dev/null 2>&1
+            bad_rc=$?
+            set -e
+            [[ "$bad_rc" -eq 2 ]]
           fi
 
       - name: Upload compact verification evidence
@@ -411,6 +440,9 @@ jobs:
     permissions:
       contents: read
     env:
+      PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
+      COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
+      SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
       PASSVAULT_CI_GRADLE_HEAP_MIB: '4096'
@@ -486,6 +518,9 @@ jobs:
     needs: [validate, dependency-verification]
     if: needs.validate.outputs.shared == 'true'
     env:
+      PUBLISHER_NAME: ${{ vars.PUBLISHER_NAME }}
+      COPYRIGHT_HOLDER: ${{ vars.COPYRIGHT_HOLDER }}
+      SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
       PASSVAULT_CI_GRADLE_WORKERS: '2'
       PASSVAULT_CI_GRADLE_PARALLEL: 'true'
     defaults:

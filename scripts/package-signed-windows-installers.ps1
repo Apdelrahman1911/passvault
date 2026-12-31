@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$RuntimePath,
@@ -49,6 +49,10 @@ $appImage = $launchers[0].Directory
 if (-not $appImage -or ($appImage.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw "The Windows app image is unsafe."
 }
+$mcpLauncher = Join-Path $appImage.FullName "passvault-mcp.exe"
+if (-not (Test-Path -LiteralPath $mcpLauncher -PathType Leaf)) {
+    throw "The signed Windows app image is missing passvault-mcp.exe."
+}
 $reparsePoints = @(Get-ChildItem -LiteralPath $appImage.FullName -Recurse -Force |
     Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
 if ($reparsePoints.Count -ne 0) {
@@ -69,6 +73,7 @@ foreach ($nativeFile in $nativeFiles) {
         throw "The app image is not fully signed and timestamped: $($nativeFile.FullName)"
     }
     if ($nativeFile.Name -eq "PassVault.exe" -or
+        $nativeFile.Name -ceq "passvault-mcp.exe" -or
         $nativeFile.Name -ceq "passvault_biometric.dll") {
         $publisherName = $signature.SignerCertificate.GetNameInfo(
             [Security.Cryptography.X509Certificates.X509NameType]::SimpleName,

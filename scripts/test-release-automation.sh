@@ -895,6 +895,34 @@ if [[ "$(find "$output_directory" -maxdepth 1 -type f | wc -l | tr -d ' ')" != "
     exit 1
 fi
 
+cli_input_directory="$temporary_root/input-with-cli"
+cli_output_directory="$temporary_root/output-with-cli"
+cp -R "$input_directory" "$cli_input_directory"
+printf 'PassVault CLI tar.gz test artifact\n' >"$cli_input_directory/passvault-cli-$version.tar.gz"
+printf 'PassVault CLI zip test artifact\n' >"$cli_input_directory/passvault-cli-$version.zip"
+(
+    cd "$cli_input_directory"
+    sha256sum "passvault-cli-$version.tar.gz" "passvault-cli-$version.zip" >"passvault-cli-$version.sha256"
+)
+GITHUB_SHA=0123456789abcdef0123456789abcdef01234567 \
+    ./scripts/prepare-release-assets.sh \
+    "$cli_input_directory" \
+    "$cli_output_directory" \
+    "$version" test >/dev/null
+if [[ "$(find "$cli_output_directory" -maxdepth 1 -type f | wc -l | tr -d ' ')" != "15" ]]; then
+    echo "Expected 15 release files when standalone CLI/MCP bundle is included." >&2
+    exit 1
+fi
+rm -f "$cli_input_directory/passvault-cli-$version.zip"
+if GITHUB_SHA=0123456789abcdef0123456789abcdef01234567 \
+    ./scripts/prepare-release-assets.sh \
+    "$cli_input_directory" \
+    "$temporary_root/output-partial-cli" \
+    "$version" test >/dev/null 2>&1; then
+    echo "Incomplete standalone CLI/MCP release bundle was accepted." >&2
+    exit 1
+fi
+
 for legal_document in LICENSE.txt NOTICE.txt THIRD_PARTY_NOTICES.md; do
     if ! cmp -s "$legal_document" "$output_directory/$legal_document"; then
         echo "Release legal document was not copied exactly: $legal_document" >&2

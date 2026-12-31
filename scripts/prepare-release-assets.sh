@@ -110,6 +110,42 @@ for architecture in arm64 x64; do
     install -m 0644 "${matches[0]}" "$destination_path"
 done
 
+cli_found=()
+while IFS= read -r -d '' matched_path; do
+    cli_found+=("$matched_path")
+done < <(find "$download_directory" -type f -name "passvault-cli-*" -print0)
+included_cli_bundle=false
+if (( ${#cli_found[@]} > 0 )); then
+    included_cli_bundle=true
+    for cli_suffix in "tar.gz" "zip" "sha256"; do
+        cli_name="passvault-cli-${version}.${cli_suffix}"
+        cli_matches=()
+        while IFS= read -r -d '' matched_path; do
+            cli_matches+=("$matched_path")
+        done < <(find "$download_directory" -type f -name "$cli_name" -print0)
+        if (( ${#cli_matches[@]} == 0 )); then
+            echo "Incomplete standalone CLI release bundle: missing $cli_name." >&2
+            exit 1
+        fi
+        canonical_cli="${cli_matches[0]}"
+        for candidate_cli in "${cli_matches[@]:1}"; do
+            if ! cmp -s "$canonical_cli" "$candidate_cli"; then
+                echo "Conflicting duplicate standalone CLI release asset: $cli_name." >&2
+                exit 1
+            fi
+        done
+        install -m 0644 "$canonical_cli" "$output_directory/$cli_name"
+    done
+    (
+        cd "$output_directory"
+        if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum --check "passvault-cli-${version}.sha256" >/dev/null
+        else
+            shasum -a 256 --check "passvault-cli-${version}.sha256" >/dev/null
+        fi
+    )
+fi
+
 legal_documents=(LICENSE.txt NOTICE.txt THIRD_PARTY_NOTICES.md)
 for legal_document in "${legal_documents[@]}"; do
     source_path="$repository_root/$legal_document"
@@ -166,6 +202,7 @@ Signature policy:
 - Windows EXE and MSI: $(if [[ "$release_kind" == production ]]; then echo 'Authenticode signing is mandatory and verified.'; else echo 'intentionally unsigned testing artifacts.'; fi)
 - macOS DMGs (arm64 and x64): $(if [[ "$release_kind" == production ]]; then echo 'Developer ID signing and notarization are mandatory and verified.'; else echo 'intentionally unsigned testing artifacts.'; fi)
 - Linux DEB and RPM: integrity-protected by this SHA-256 manifest; no platform signature.
+$(if [[ "$included_cli_bundle" == true ]]; then echo "- Standalone CLI/MCP archives (passvault-cli-${version}.tar.gz, .zip, .sha256): integrity-protected by SHA256SUMS.txt."; fi)
 - Always verify downloaded files against SHA256SUMS.txt before installation.
 
 Legal notice policy:
