@@ -236,7 +236,7 @@ class McpTokenServiceTest {
                 preset = McpPermissionPreset.FULL_CONTROL,
                 targets = listOf(VaultTokenTarget("legacy", ctx.database, ctx.vek)),
             )
-            val replacementPass = SensitiveText.from("Rotated-Master-Pass!2026")
+            val replacementPass = SensitiveText.from("R0tat3d!V4ult#Key9876")
             try {
                 assertEquals(2, service.listTokens(ctx.database, ctx.vek).size)
                 assertEquals(listOf("legacy"), ctx.routeIndex.lookup(tokenA.summary.tokenId))
