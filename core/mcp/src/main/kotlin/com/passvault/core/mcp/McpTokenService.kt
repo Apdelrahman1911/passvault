@@ -193,13 +193,13 @@ class McpTokenService(
         requestedFolderId: String? = null,
         block: suspend (vek: ByteArray, policy: McpTokenPolicy, tokenId: String) -> T,
     ): T {
-        val parsed = McpTokenCodec.parse(tokenChars) ?: throw McpAuthException.InvalidFormat()
+        val parsed = McpTokenCodec.parse(tokenChars) ?: failAuth(McpAuthException.InvalidFormat())
         return parsed.use { token ->
-            val metadata = database.vaultMetadataDao().get() ?: throw McpAuthException.UnknownToken()
+            val metadata = database.vaultMetadataDao().get() ?: failAuth(McpAuthException.UnknownToken())
             val now = clock.now().toEpochMilliseconds()
             val record = database.useReaderConnection { conn ->
                 McpTokenSlotTable.findById(conn, token.tokenId)
-            } ?: throw McpAuthException.UnknownToken()
+            } ?: failAuth(McpAuthException.UnknownToken())
             try {
                 validateSlotBeforeUnwrap(record, token, metadata.vaultId, database, now)
                 val policy = parseAndValidatePolicy(record, vaultHandle, requiredScope, requestedFolderId)
@@ -210,7 +210,7 @@ class McpTokenService(
                             McpTokenSlotTable.recordUsage(this, token.tokenId, now)
                         }
                     }
-                    if (!recorded) throw McpAuthException.TokenLocked()
+                    if (!recorded) failAuth(McpAuthException.TokenLocked())
                     block(vek, policy, token.tokenId)
                 } finally {
                     vek.fill(0)
@@ -288,8 +288,8 @@ class McpTokenService(
         database: VaultDatabase,
         now: Long,
     ) {
-        if (record.lockedAt != null) throw McpAuthException.TokenLocked()
-        if (now < record.nextAllowedAt) throw McpAuthException.RateLimited()
+        if (record.lockedAt != null) failAuth(McpAuthException.TokenLocked())
+        if (now < record.nextAllowedAt) failAuth(McpAuthException.RateLimited())
         val expectedVerifier = McpTokenCrypto.verifierHash(crypto, token.secret, vaultId, token.tokenId)
         val matched = try {
             crypto.constantTimeEquals(expectedVerifier, record.verifierHash)
@@ -302,12 +302,12 @@ class McpTokenService(
                     McpTokenSlotTable.recordFailedAttempt(this, token.tokenId, now)
                 }
             }
-            if (state?.lockedAt != null) throw McpAuthException.TokenLocked()
-            throw McpAuthException.InvalidToken()
+            if (state?.lockedAt != null) failAuth(McpAuthException.TokenLocked())
+            failAuth(McpAuthException.InvalidToken())
         }
         val expiresAt = record.expiresAt
         if (expiresAt != null && now >= expiresAt) {
-            throw McpAuthException.TokenExpired()
+            failAuth(McpAuthException.TokenExpired())
         }
     }
 
@@ -320,17 +320,17 @@ class McpTokenService(
         val policy = try {
             json.decodeFromString(McpTokenPolicy.serializer(), record.scopeJson)
         } catch (_: SerializationException) {
-            throw McpAuthException.TokenRevoked()
+            failAuth(McpAuthException.TokenRevoked())
         } catch (_: IllegalArgumentException) {
-            throw McpAuthException.TokenRevoked()
+            failAuth(McpAuthException.TokenRevoked())
         }
-        if (policy.canonicalJson() != record.scopeJson) throw McpAuthException.TokenRevoked()
-        if (vaultHandle !in policy.vaultHandles) throw McpAuthException.VaultOutOfScope()
+        if (policy.canonicalJson() != record.scopeJson) failAuth(McpAuthException.TokenRevoked())
+        if (vaultHandle !in policy.vaultHandles) failAuth(McpAuthException.VaultOutOfScope())
         if (requiredScope != null && requiredScope !in policy.scopes) {
-            throw McpAuthException.InsufficientScope(requiredScope)
+            failAuth(McpAuthException.InsufficientScope(requiredScope))
         }
         if (policy.folderId != null && requestedFolderId != null && requestedFolderId != policy.folderId) {
-            throw McpAuthException.FolderOutOfScope()
+            failAuth(McpAuthException.FolderOutOfScope())
         }
         return policy
     }
@@ -355,20 +355,22 @@ class McpTokenService(
                 canonicalScopeJson = record.scopeJson,
             )
         } catch (_: Exception) {
-            throw McpAuthException.TokenRevoked()
+            failAuth(McpAuthException.TokenRevoked())
         }
         val currentGeneration = try {
             McpTokenSlotTable.verifyVaultGeneration(metadata, crypto, vek)
         } catch (_: Exception) {
             vek.fill(0)
-            throw McpAuthException.TokenRevoked()
+            failAuth(McpAuthException.TokenRevoked())
         }
         if (currentGeneration != record.vekGeneration) {
             vek.fill(0)
-            throw McpAuthException.TokenRevoked()
+            failAuth(McpAuthException.TokenRevoked())
         }
         return vek
     }
+
+    private fun failAuth(error: McpAuthException): Nothing = throw error
 
     private companion object {
         const val MAX_TOKEN_NAME_LENGTH = 80

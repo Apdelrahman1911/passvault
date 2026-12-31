@@ -195,14 +195,15 @@ object McpTokenSlotTable {
     }
 
     suspend fun revoke(connection: PooledConnection, tokenId: String): Boolean {
-        if (!tableExists(connection)) return false
-        val existed = findById(connection, tokenId)?.also { it.clearCryptoMaterial() } != null
-        if (!existed) return false
-        connection.usePrepared("DELETE FROM mcp_token_slots WHERE token_id = ?") { stmt ->
-            stmt.bindText(1, tokenId)
-            stmt.step()
+        val existed = tableExists(connection) &&
+            findById(connection, tokenId)?.also { it.clearCryptoMaterial() } != null
+        if (existed) {
+            connection.usePrepared("DELETE FROM mcp_token_slots WHERE token_id = ?") { stmt ->
+                stmt.bindText(1, tokenId)
+                stmt.step()
+            }
         }
-        return true
+        return existed
     }
 
     suspend fun clear(connection: PooledConnection) {
