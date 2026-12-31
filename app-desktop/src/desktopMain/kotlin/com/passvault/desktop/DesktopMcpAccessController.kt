@@ -93,7 +93,7 @@ internal class DesktopMcpAccessController(
     override suspend fun revokeToken(tokenId: String): Result<Unit> = runCatching {
         val graph = requireNotNull(activeGraphProvider()) { "Vault is locked" }
         val database = graph.get<VaultDatabase>()
-        val handle = graph.getOrNull<ActiveVaultSlot>()?.handle ?: LEGACY_VAULT_HANDLE
+        val handle = rootKoinProvider().activeVaultHandle()
         _state.update { it.copy(isBusy = true, errorMessage = null) }
         try {
             runtime.tokenService.revokeToken(database, tokenId, handle)
@@ -106,7 +106,7 @@ internal class DesktopMcpAccessController(
     override suspend fun revokeAllTokens(): Result<Unit> = runCatching {
         val graph = requireNotNull(activeGraphProvider()) { "Vault is locked" }
         val database = graph.get<VaultDatabase>()
-        val handle = graph.getOrNull<ActiveVaultSlot>()?.handle ?: LEGACY_VAULT_HANDLE
+        val handle = rootKoinProvider().activeVaultHandle()
         _state.update { it.copy(isBusy = true, errorMessage = null) }
         try {
             runtime.tokenService.revokeAllTokens(database, handle)
@@ -137,7 +137,7 @@ internal class DesktopMcpAccessController(
             val database = graph.get<VaultDatabase>()
             val session = graph.get<VaultSessionManager>()
             val folderRepo = graph.get<FolderRepository>()
-            val handle = graph.getOrNull<ActiveVaultSlot>()?.handle ?: LEGACY_VAULT_HANDLE
+            val handle = rootKoinProvider().activeVaultHandle()
             val folders = folderRepo.getAll().getOrDefault(emptyList())
             val folderNames = folders.associate { it.id.value to it.name }
             val summaries = session.withUnlockedSession { vek ->

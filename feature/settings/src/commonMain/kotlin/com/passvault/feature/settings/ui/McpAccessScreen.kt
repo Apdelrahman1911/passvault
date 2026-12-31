@@ -439,12 +439,12 @@ private fun ActiveTokenRow(
             )
         }
         EditorialBadge(
-            label = if (token.expiresAt == null) {
+            text = if (token.expiresAt == null) {
                 stringResource(Res.string.mcp_ttl_never)
             } else {
                 stringResource(Res.string.mcp_uses_count, token.useCount)
             },
-            positive = !token.isExpired && !token.isLocked,
+            active = !token.isExpired && !token.isLocked,
         )
         TextButton(
             onClick = onRevoke,
@@ -487,7 +487,7 @@ private fun <T> McpDropdownRow(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
                 iosItems = options.map { (value, text) ->
-                    AdaptiveDropDownItem(text = text, onClick = { expanded = false; onSelected(value) })
+                    AdaptiveDropDownItem(title = text, onClick = { expanded = false; onSelected(value) })
                 },
             ) {
                 options.forEach { (value, text) ->
