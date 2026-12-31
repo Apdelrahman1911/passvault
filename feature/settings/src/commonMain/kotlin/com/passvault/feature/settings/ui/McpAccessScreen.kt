@@ -444,7 +444,7 @@ private fun ActiveTokenRow(
             } else {
                 stringResource(Res.string.mcp_uses_count, token.useCount)
             },
-            active = !token.isExpired && !token.isLocked,
+            highlighted = !token.isExpired && !token.isLocked,
         )
         TextButton(
             onClick = onRevoke,
