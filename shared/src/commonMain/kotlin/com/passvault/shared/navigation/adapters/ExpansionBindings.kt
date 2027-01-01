@@ -65,6 +65,9 @@ import com.passvault.feature.settings.ui.AdvancedSecurityScreen
 import com.passvault.feature.settings.ui.AdvancedSecurityState
 import com.passvault.feature.settings.ui.DeveloperToolsScreen
 import com.passvault.feature.settings.ui.DeveloperState
+import com.passvault.feature.settings.ui.McpAccessActions
+import com.passvault.feature.settings.ui.McpAccessScreen
+import com.passvault.feature.settings.ui.McpAccessState
 
 /** Provide the current unlocked session's capabilities at the authenticated navigation host. */
 data class ExpansionBindings(
@@ -81,6 +84,8 @@ data class ExpansionBindings(
     val securityAction: ((SecurityCommand) -> Unit)? = null,
     val developer: DeveloperState = DeveloperState(),
     val developerActions: DeveloperActions? = null,
+    val mcp: McpAccessState = McpAccessState(),
+    val mcpActions: McpAccessActions? = null,
     val rotateVaultKey: (suspend (SensitiveText, SensitiveText) -> Unit)? = null,
     val compareVaultHealth: (suspend () -> List<VaultHealthSummary>)? = null,
     val syncControls: (@Composable () -> Unit)? = null,
@@ -118,6 +123,7 @@ private val ExpansionPage.title get() = when (this) {
     ExpansionPage.Sync -> Res.string.exp_sync
     ExpansionPage.AdvancedSecurity -> Res.string.exp_security
     ExpansionPage.DeveloperTools -> Res.string.exp_dev
+    ExpansionPage.McpAccess -> Res.string.exp_mcp_access
 }
 
 private val ExpansionPage.summary get() = when (this) {
@@ -125,6 +131,7 @@ private val ExpansionPage.summary get() = when (this) {
     ExpansionPage.Sync -> Res.string.exp_sync_summary
     ExpansionPage.AdvancedSecurity -> Res.string.exp_security_summary
     ExpansionPage.DeveloperTools -> Res.string.exp_dev_summary
+    ExpansionPage.McpAccess -> Res.string.exp_mcp_access_summary
 }
 
 private val ExpansionPage.icon get() = when (this) {
@@ -132,6 +139,7 @@ private val ExpansionPage.icon get() = when (this) {
     ExpansionPage.Sync -> Icons.Default.Devices
     ExpansionPage.AdvancedSecurity -> Icons.Default.Shield
     ExpansionPage.DeveloperTools -> Icons.Default.Terminal
+    ExpansionPage.McpAccess -> Icons.Default.Terminal
 }
 
 /** Settings-style row (icon badge, title, summary, chevron) leading to an expansion page. */
@@ -216,9 +224,14 @@ private fun ExpansionPageContent(
             SharedAdvancedSecurity(bindings, opener)
         }
         ExpansionPage.DeveloperTools -> DeveloperToolsScreen(
-            bindings.developer, bindings.developerActions,
+            bindings.developer,
+            bindings.developerActions,
             onOpenDevVaultProfiles = opener(ExpansionPanel.DeveloperVaultProfiles),
+            onOpenMcpAccess = bindings.mcpActions?.let {
+                { context.push(SettingsRoute.Expansion(ExpansionPage.McpAccess), token) }
+            },
         )
+        ExpansionPage.McpAccess -> McpAccessScreen(bindings.mcp, bindings.mcpActions)
     }
 }
 
@@ -314,6 +327,8 @@ internal fun ExpansionBindings.withSharedFallback(shared: ExpansionBindings) = c
     securityAction = securityAction ?: shared.securityAction,
     developer = chooseExpansionState(developer, DeveloperState(), developerActions, shared.developer),
     developerActions = developerActions ?: shared.developerActions,
+    mcp = chooseExpansionState(mcp, McpAccessState(), mcpActions, shared.mcp),
+    mcpActions = mcpActions ?: shared.mcpActions,
     compareVaultHealth = compareVaultHealth ?: shared.compareVaultHealth,
     panels = shared.panels + panels,
 )

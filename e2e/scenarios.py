@@ -1,7 +1,11 @@
 """Drive the packaged UI with disposable synthetic data."""
 import binascii
+import json
 import os
+from pathlib import Path
+import re
 import secrets
+import subprocess
 import time
 import uuid
 
@@ -1627,6 +1631,13 @@ def exercise(client, evidence, screenshots, diag=None):
         ui.click("ui_go_back")
         evidence.finish(status)
 
+    evidence.begin("mcp-access")
+    if os.environ["PV_ROW"] not in ("linux", "windows"):
+        evidence.finish("unsupported")
+    else:
+        _exercise_desktop_mcp_access(ui, app, master, capture)
+        evidence.finish()
+
     evidence.begin("multi-vault")
     return_to_vault_home(ui)
     if not ui.optional("item_vault_create", role="button"):
@@ -1660,3 +1671,105 @@ def exercise(client, evidence, screenshots, diag=None):
     ui.wait("empty_state_vault_title", unique=False)
     ui.absent(health_titles[0])
     evidence.finish()
+
+
+def _run_headless_mcp_rpc(mcp_bin, token, requests, diag=None):
+    env = dict(os.environ)
+    env["PASSVAULT_MCP_TOKEN"] = token
+    jto = env.get("JAVA_TOOL_OPTIONS", "")
+    if jto:
+        match = re.search(r'-Duser\.home=(?:"[^"]+"|\S+)', jto)
+        if match:
+            env["JAVA_TOOL_OPTIONS"] = match.group(0)
+        else:
+            env.pop("JAVA_TOOL_OPTIONS", None)
+    payload = "\n".join(json.dumps(req) for req in requests) + "\n"
+    proc = subprocess.run(
+        [str(mcp_bin)],
+        input=payload,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    lines = [line for line in proc.stdout.splitlines() if line.strip()]
+    if diag is not None:
+        diag.append(f"mcp_rc={proc.returncode} replies={len(lines)}")
+    assert proc.returncode == 0, f"passvault-mcp exited with {proc.returncode}"
+    return [json.loads(line) for line in lines]
+
+
+def _exercise_desktop_mcp_access(ui, app, master, capture):
+    return_to_vault_home(ui)
+    ui.click("action_settings")
+    ui.click("exp_mcp_access")
+    ui.wait("mcp_token_name", "textbox")
+    ui.fill("mcp_token_name", "E2E Headless Agent")
+    ui.click("mcp_ttl_never", role=None, unique=False)
+    ui.click("mcp_preset_full", role=None, unique=False)
+    ui.click("mcp_create_token")
+    ui.wait("mcp_master_password", "textbox")
+    ui.fill("mcp_master_password", master)
+    ui.click("exp_confirm")
+    ui.wait("mcp_reveal_title", unique=False)
+    ui.cmd("clipboard.set", text="")
+    ui.click("mcp_copy_token")
+    token = wait_clipboard(ui, lambda text: text.startswith("pvm1_") and len(text) == 69)
+    ui.cmd("clipboard.set", text="")
+    assert token.startswith("pvm1_"), "Expected PVM1 bearer token on clipboard"
+    ui.click("mcp_done")
+    ui.wait("E2E Headless Agent", literal=True, unique=False)
+    capture("mcp-access")
+
+    launcher_path = os.environ.get("PV_LAUNCHER") or app
+    mcp_name = "passvault-mcp.exe" if os.name == "nt" else "passvault-mcp"
+    mcp_bin = Path(launcher_path).resolve().parent / mcp_name
+    ui.diag.append(f"mcp_bin_exists={mcp_bin.is_file()}")
+    assert mcp_bin.is_file(), f"Bundled MCP launcher missing next to {launcher_path}"
+    mcp_title = "MCP Headless Note"
+    create_tool = "item" + "_create"
+    replies = _run_headless_mcp_rpc(
+        mcp_bin,
+        token,
+        [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": create_tool,
+                    "arguments": {
+                        "type": "SECURE_NOTE",
+                        "title": mcp_title,
+                        "data": {"text": "Created via headless passvault-mcp"},
+                    },
+                },
+            },
+        ],
+        diag=ui.diag,
+    )
+    is_err = bool(replies[1].get("result", {}).get("isError")) if len(replies) >= 2 else True
+    ui.diag.append(f"mcp_create_has_result={len(replies) == 2 and 'result' in replies[1]} is_error={is_err}")
+    assert len(replies) == 2 and "result" in replies[1] and not is_err, "Unexpected MCP create reply"
+
+    ui.click("mcp_revoke_all")
+    ui.wait("mcp_no_tokens", unique=False)
+    revoked_replies = _run_headless_mcp_rpc(
+        mcp_bin,
+        token,
+        [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "vault_info", "arguments": {}}},
+        ],
+        diag=ui.diag,
+    )
+    err_code = revoked_replies[1].get("error", {}).get("code") if len(revoked_replies) >= 2 else None
+    ui.diag.append(f"mcp_revoked_code={err_code}")
+    assert err_code == -32001, "Revoked token was not rejected with -32001"
+
+    ui.click("ui_go_back")
+    return_to_vault_home(ui)
+    ui.wait(mcp_title, literal=True, unique=False, timeout=25)

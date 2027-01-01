@@ -40,6 +40,15 @@ else:
         "ui_light": ("settings.theme.light",), "ui_dark": ("settings.theme.dark",),
         "ui_system_default": ("settings.theme.system",),
         "ui_language_arabic": ("settings.lang.ar",), "ui_language_english": ("settings.lang.en",),
+        "mcp_token_name": ("mcp.tokenName",),
+        "mcp_ttl_never": ("mcp.ttl.NEVER",),
+        "mcp_preset_full": ("mcp.preset.FULL_CONTROL",),
+        "mcp_create_token": ("mcp.create",),
+        "mcp_master_password": ("mcp.confirmPassword",),
+        "mcp_copy_token": ("mcp.copyToken",),
+        "mcp_done": ("mcp.revealDone",),
+        "mcp_copy_config": ("mcp.copyConfig",),
+        "mcp_revoke_all": ("mcp.revokeAll",),
     }
 
     PASSWORD_KEYS = frozenset({
@@ -48,6 +57,7 @@ else:
         "ui_password_optional",
         "ui_password",
         "ui_totp_setup_key_or_uri",
+        "mcp_master_password",
     })
 
     ROLE_ALIASES = {

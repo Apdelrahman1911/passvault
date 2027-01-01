@@ -9,19 +9,23 @@ import com.passvault.feature.settings.ui.DeveloperState
 import com.passvault.feature.settings.ui.Endpoint
 import com.passvault.feature.settings.ui.EndpointGrant
 import com.passvault.feature.settings.ui.KeyPolicy
+import com.passvault.feature.settings.ui.McpAccessState
 import com.passvault.shared.navigation.adapters.ExpansionBindings
 import com.passvault.shared.navigation.adapters.PlatformExpansionProvider
 import java.awt.Window
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class DesktopExpansionProvider(
     private val host: DesktopDeveloperToolsHost,
     private val selected: () -> Pair<VaultRepository, DesktopVaultOperations>?,
+    private val mcpController: DesktopMcpAccessController? = null,
     private val audit: () -> FileAuditTrail,
 ) : PlatformExpansionProvider {
     var owner: Window? = null
@@ -30,6 +34,7 @@ internal class DesktopExpansionProvider(
         coroutineScope {
             val expected = VaultSessionState.Unlocked(session)
             val trail = withContext(Dispatchers.IO) { runCatching(audit).getOrNull() }
+            mcpController?.refresh()
             var configuration: Job? = null
             val actions = object : DeveloperActions {
                 override fun setEndpoint(endpoint: Endpoint, enabled: Boolean) {
@@ -47,13 +52,16 @@ internal class DesktopExpansionProvider(
 
                 override fun setKeyPolicy(fingerprint: String, policy: KeyPolicy) = Unit
             }
-            host.status.collect { status ->
+            val mcpFlow = mcpController?.state ?: flowOf(McpAccessState())
+            combine(host.status, mcpFlow) { status, mcpState ->
                 val running = status?.takeIf { it.session == expected && host.isCurrent(expected) }
-                emit(ExpansionBindings(
+                ExpansionBindings(
                     developer = developerState(running, trail != null),
                     developerActions = actions,
-                ))
-            }
+                    mcp = mcpState,
+                    mcpActions = mcpController,
+                )
+            }.collect { emit(it) }
         }
     }
 }
