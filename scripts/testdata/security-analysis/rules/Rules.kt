@@ -31,3 +31,21 @@ fun trustAll(): HostnameVerifier =
 interface FakeDatabase {
     fun execSQL(statement: String)
 }
+
+fun badMcpCliArg(): List<String> =
+    // ruleid: passvault.kotlin.mcp-token-cli-arg
+    listOf("passvault-mcp", "--token", "secret")
+
+fun safeMcpEnv(): String =
+    // ok: passvault.kotlin.mcp-token-cli-arg
+    "PASSVAULT_MCP_TOKEN"
+
+fun badMcpError(err: Throwable): String =
+    // ruleid: passvault.kotlin.mcp-unredacted-error
+    errorResponse(err.stackTraceToString())
+
+fun safeMcpError(): String =
+    // ok: passvault.kotlin.mcp-unredacted-error
+    errorResponse("Internal PassVault MCP error")
+
+private fun errorResponse(message: String): String = message
