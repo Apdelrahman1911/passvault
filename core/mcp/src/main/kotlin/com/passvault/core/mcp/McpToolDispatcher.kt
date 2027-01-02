@@ -53,6 +53,7 @@ internal class McpToolDispatcher(
                 tokenChars = tokenChars,
                 vaultHandle = vaultHandle,
                 requiredScope = spec.requiredScope,
+                requiredAnyScopes = spec.requiredAnyScopes,
                 requestedFolderId = requestedFolder,
             ) { ctx ->
                 executeTool(name, args, ctx)
@@ -119,6 +120,10 @@ internal class McpToolDispatcher(
             "item_restore_revision" -> McpLifecycleHandlers.restoreRevision(ctx, args)
             "item_duplicate" -> McpItemHandlers.duplicateItem(ctx, args)
             "totp_generate" -> McpItemHandlers.generateTotp(ctx, args)
+            "attachment_list" -> McpAttachmentHandlers.listAttachments(ctx, args)
+            "attachment_upload" -> McpAttachmentHandlers.uploadAttachment(ctx, args)
+            "attachment_download" -> McpAttachmentHandlers.downloadAttachment(ctx, args)
+            "attachment_delete" -> McpAttachmentHandlers.deleteAttachment(ctx, args)
             "secret_run_command" -> runSecretCommand(ctx, args)
             "secret_render_file" -> renderSecretFile(ctx, args)
             "secret_http_request" -> executeSecretHttp(ctx, args)

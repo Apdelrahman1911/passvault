@@ -72,6 +72,12 @@ distributions.main {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    providers.systemProperty("passvault.mcp.bin").orNull?.let { configuredBin ->
+        systemProperty("passvault.mcp.bin", configuredBin)
+    }
+}
+
 tasks.named<Tar>("distTar") {
     compression = Compression.GZIP
     archiveExtension.set("tar.gz")
