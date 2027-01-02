@@ -279,7 +279,8 @@ jobs:
             set -e
             [[ "$bad_rc" -eq 2 ]]
             mcp_bin_win="$(cygpath -wa "$mcp_bin")"
-            ./gradlew.bat :app-cli:test --tests com.passvault.cli.HeadlessMcpProcessE2eTest "-Dpassvault.mcp.bin=$mcp_bin_win" --rerun-tasks --stacktrace
+            cli_bin_win="$(cygpath -wa app-cli/build/install/passvault-cli/bin/passvault-cli.bat)"
+            ./gradlew.bat :app-cli:test --tests com.passvault.cli.HeadlessMcpProcessE2eTest --tests com.passvault.cli.HeadlessCliTokenProcessE2eTest "-Dpassvault.mcp.bin=$mcp_bin_win" "-Dpassvault.cli.bin=$cli_bin_win" --rerun-tasks --stacktrace
           else
             ./gradlew :core:security:desktopTest :core:devtools:desktopTest :core:mcp:test :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest :app-desktop:createReleaseDistributable :app-desktop:verifyDesktopInstalledRuntime :app-desktop:packageReleaseDeb --stacktrace
             mcp_bin="$(find app-desktop/build/compose/binaries/main-release/app -type f -name passvault-mcp | head -n 1)"
@@ -300,7 +301,7 @@ jobs:
             mkdir -p "$RUNNER_TEMP/linux-desktop"
             cp "$deb_file" "$RUNNER_TEMP/linux-desktop/"
             cp app-cli/build/cli-release/passvault-cli-* "$RUNNER_TEMP/linux-desktop/"
-            ./gradlew :app-cli:test --tests com.passvault.cli.HeadlessMcpProcessE2eTest "-Dpassvault.mcp.bin=$(realpath "$mcp_bin")" --rerun-tasks --stacktrace
+            ./gradlew :app-cli:test --tests com.passvault.cli.HeadlessMcpProcessE2eTest --tests com.passvault.cli.HeadlessCliTokenProcessE2eTest "-Dpassvault.mcp.bin=$(realpath "$mcp_bin")" "-Dpassvault.cli.bin=$(realpath app-cli/build/install/passvault-cli/bin/passvault-cli)" --rerun-tasks --stacktrace
           fi
 
       - name: Upload the Linux Desktop .deb and standalone CLI packages

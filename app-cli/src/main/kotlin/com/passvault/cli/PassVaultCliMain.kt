@@ -8,6 +8,8 @@ import com.passvault.core.devtools.env.RuntimeEnvironment
 import com.passvault.core.devtools.git.GitCredentialHelper
 import com.passvault.core.devtools.mcp.McpService
 import com.passvault.core.devtools.ssh.AgentTransport
+import com.passvault.core.mcp.HeadlessCliIo
+import com.passvault.core.mcp.HeadlessMcpCliAdmin
 import com.passvault.core.mcp.PassVaultMcpMain
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -105,9 +107,18 @@ class PassVaultCli(
                     report(JsonPrimitive(if (session == null) "locked" else "unlocked"), json)
                 }
                 "generate" -> generate(options, json)
+                "vault" -> {
+                    val io = HeadlessCliIo(System.getenv(), input, output, errors)
+                    HeadlessMcpCliAdmin.runVault(options, json, io)
+                }
                 "mcp" -> {
-                    require(!json)
-                    PassVaultMcpMain.run(options, System.getenv(), input, output, errors)
+                    if (options.firstOrNull() == "token") {
+                        val io = HeadlessCliIo(System.getenv(), input, output, errors)
+                        HeadlessMcpCliAdmin.runMcpToken(options.drop(1), json, io)
+                    } else {
+                        require(!json)
+                        PassVaultMcpMain.run(options, System.getenv(), input, output, errors)
+                    }
                 }
                 "list", "get", "search", "totp", "expiration-check", "ssh-agent", "git-credential", "run",
                 "mcp-serve",
