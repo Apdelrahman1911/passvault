@@ -140,7 +140,9 @@ class McpAttachmentHandlersTest {
         val payload = ByteArray(2048) { idx -> ((idx * 31 + 7) and 0xFF).toByte() }
         val expectedSha = sha256Hex(payload)
         val payloadB64 = Base64.getEncoder().encodeToString(payload)
-        val attachmentId = verifyUploadAndList(fullServer, blindServer, workDir, itemId, payload, expectedSha, payloadB64)
+        val attachmentId = verifyUploadAndList(
+            fullServer, blindServer, workDir, itemId, payload, expectedSha, payloadB64,
+        )
         verifyBlindDownloadAndOverwrite(blindServer, workDir, itemId, attachmentId, payload, expectedSha, payloadB64)
         verifyDeleteConfirmation(fullServer, blindServer, itemId, attachmentId)
     }
@@ -420,65 +422,47 @@ class McpAttachmentHandlersTest {
         attachmentId: String,
         realFile: Path,
     ) {
-        assertEquals(
-            -32602,
-            callErr(
-                server,
-                6,
-                "attachment_download",
-                buildJsonObject {
-                    put("itemId", itemId)
-                    put("attachmentId", attachmentId)
-                    put("outputPath", workDir.resolve("bad.bin").toString())
-                    put("returnBase64", true)
-                },
-            ),
-        )
-        assertEquals(
-            -32602,
-            callErr(
-                server,
-                7,
-                "attachment_download",
-                buildJsonObject {
-                    put("itemId", itemId)
-                    put("attachmentId", attachmentId)
-                    put("outputPath", vaultDir.resolve("escape.bin").toString())
-                },
-            ),
-        )
-        val symlinkSource = workDir.resolve("link-src.bin")
-        if (runCatching { Files.createSymbolicLink(symlinkSource, realFile) }.isSuccess) {
-            assertEquals(
-                -32602,
-                callErr(
-                    server,
-                    8,
-                    "attachment_upload",
-                    buildJsonObject { put("itemId", itemId); put("sourcePath", symlinkSource.toString()) },
-                ),
-            )
-            assertEquals(
-                -32602,
-                callErr(
-                    server,
-                    9,
-                    "attachment_download",
-                    buildJsonObject {
-                        put("itemId", itemId)
-                        put("attachmentId", attachmentId)
-                        put("outputPath", symlinkSource.toString())
-                        put("overwrite", true)
-                    },
-                ),
-            )
+        val badB64 = buildJsonObject {
+            put("itemId", itemId)
+            put("attachmentId", attachmentId)
+            put("outputPath", workDir.resolve("bad.bin").toString())
+            put("returnBase64", true)
         }
+        assertEquals(-32602, callErr(server, 6, "attachment_download", badB64))
+        val vaultEscape = buildJsonObject {
+            put("itemId", itemId)
+            put("attachmentId", attachmentId)
+            put("outputPath", vaultDir.resolve("escape.bin").toString())
+        }
+        assertEquals(-32602, callErr(server, 7, "attachment_download", vaultEscape))
+        verifySymlinkGuards(server, workDir, itemId, attachmentId, realFile)
         callOk(
             server,
             10,
             "attachment_delete",
             buildJsonObject { put("itemId", itemId); put("attachmentId", attachmentId); put("confirm", true) },
         )
+    }
+
+    private suspend fun verifySymlinkGuards(
+        server: McpJsonRpcServer,
+        workDir: Path,
+        itemId: String,
+        attachmentId: String,
+        realFile: Path,
+    ) {
+        val symlinkSource = workDir.resolve("link-src.bin")
+        if (runCatching { Files.createSymbolicLink(symlinkSource, realFile) }.isSuccess) {
+            val badUpload = buildJsonObject { put("itemId", itemId); put("sourcePath", symlinkSource.toString()) }
+            assertEquals(-32602, callErr(server, 8, "attachment_upload", badUpload))
+            val badDownload = buildJsonObject {
+                put("itemId", itemId)
+                put("attachmentId", attachmentId)
+                put("outputPath", symlinkSource.toString())
+                put("overwrite", true)
+            }
+            assertEquals(-32602, callErr(server, 9, "attachment_download", badDownload))
+        }
     }
 
     private suspend fun verifySizeAndCountLimits(server: McpJsonRpcServer, workDir: Path, itemId: String) {
