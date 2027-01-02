@@ -126,7 +126,7 @@ class McpServerEndToEndTest {
         assertEquals(null, server.handleLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
         val toolsResp = requireNotNull(server.handleLine("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}"""))
         val tools = toolsResp["result"]!!.jsonObject["tools"]!!.jsonArray
-        assertEquals(28, tools.size)
+        assertEquals(32, tools.size)
         val resResp = requireNotNull(server.handleLine("""{"jsonrpc":"2.0","id":3,"method":"resources/list"}"""))
         assertEquals(3, resResp["result"]!!.jsonObject["resources"]!!.jsonArray.size)
     }

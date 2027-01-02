@@ -11,10 +11,13 @@ import com.passvault.core.mcp.McpClientConfigGenerator
 import com.passvault.core.mcp.VaultTokenTarget
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -22,9 +25,14 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermission
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private const val MCP_MAIN = "com.passvault.core.mcp.PassVaultMcpMain"
@@ -39,6 +47,15 @@ class HeadlessMcpProcessE2eTest {
     private val javaBin = Path.of(System.getProperty("java.home"), "bin", "java$exeExt").toString()
     private val classpath: String
         get() = System.getProperty("passvault.test.classpath") ?: System.getProperty("java.class.path")
+
+    private fun mcpCommand(vararg extraArgs: String): List<String> {
+        val packaged = System.getProperty("passvault.mcp.bin")?.takeIf { it.isNotBlank() }
+        return if (packaged != null) {
+            listOf(packaged) + extraArgs
+        } else {
+            listOf(javaBin, "-cp", classpath, MCP_MAIN) + extraArgs
+        }
+    }
 
     @Test
     fun externalHeadlessMcpProcessServesVaultAndObeysLiveRevocation() = runBlocking {
@@ -92,14 +109,14 @@ class HeadlessMcpProcessE2eTest {
     }
 
     private fun verifyRejectsCliTokenArg(dir: Path) {
-        val badProc = ProcessBuilder(javaBin, "-cp", classpath, MCP_MAIN, "--token", "dummy")
+        val badProc = ProcessBuilder(mcpCommand("--token", "dummy"))
             .redirectErrorStream(true)
             .apply { environment()["PASSVAULT_HOME"] = dir.toString() }
             .start()
         assertTrue(badProc.waitFor(20, TimeUnit.SECONDS))
         assertEquals(2, badProc.exitValue())
 
-        val verProc = ProcessBuilder(javaBin, "-cp", classpath, MCP_MAIN, "--version")
+        val verProc = ProcessBuilder(mcpCommand("--version"))
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
         val verOut = verProc.inputStream.bufferedReader().readText().trim()
@@ -114,7 +131,7 @@ class HeadlessMcpProcessE2eTest {
         tokenStr: String,
         revokeFromParent: suspend () -> Boolean,
     ) {
-        val process = ProcessBuilder(javaBin, "-cp", classpath, MCP_MAIN)
+        val process = ProcessBuilder(mcpCommand())
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .apply {
                 environment()["PASSVAULT_HOME"] = dir.toString()
@@ -124,12 +141,14 @@ class HeadlessMcpProcessE2eTest {
         try {
             val writer = BufferedWriter(OutputStreamWriter(process.outputStream, Charsets.UTF_8))
             val reader = BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8))
-            fun rpc(line: String): kotlinx.serialization.json.JsonObject {
+            fun rpcRaw(line: String): Pair<kotlinx.serialization.json.JsonObject, String> {
                 writer.write(line)
                 writer.newLine()
                 writer.flush()
-                return Json.parseToJsonElement(requireNotNull(reader.readLine())).jsonObject
+                val rawReply = requireNotNull(reader.readLine())
+                return Json.parseToJsonElement(rawReply).jsonObject to rawReply
             }
+            fun rpc(line: String): kotlinx.serialization.json.JsonObject = rpcRaw(line).first
 
             val initReq =
                 """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"""
@@ -139,11 +158,12 @@ class HeadlessMcpProcessE2eTest {
             assertEquals("PassVault", serverName)
 
             val itemId = createAndRenderItem(renderDir, ::rpc)
+            verifyBinaryAttachmentRoundtrip(renderDir, itemId, ::rpcRaw)
 
             // Revoke token from parent while child process stays alive -> immediate -32001 rejection!
             assertTrue(revokeFromParent())
             val revokedReply = rpc(
-                """{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vault_info","arguments":{}}}""",
+                """{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"vault_info","arguments":{}}}""",
             )
             assertEquals(-32001, revokedReply["error"]!!.jsonObject["code"]!!.jsonPrimitive.int)
             assertTrue(itemId.isNotEmpty())
@@ -154,6 +174,112 @@ class HeadlessMcpProcessE2eTest {
             if (process.isAlive) process.destroyForcibly()
         }
     }
+
+    private fun verifyBinaryAttachmentRoundtrip(
+        dir: Path,
+        itemId: String,
+        rpcRaw: (String) -> Pair<kotlinx.serialization.json.JsonObject, String>,
+    ) {
+        val binaryBytes = ByteArray(1536) { idx -> ((idx * 17 + 0x5A) and 0xFF).toByte() }
+        val expectedSha = MessageDigest.getInstance("SHA-256").digest(binaryBytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        val encodedB64 = Base64.getEncoder().encodeToString(binaryBytes)
+        val attachmentId = uploadAndListAttachment(dir, itemId, binaryBytes, expectedSha, encodedB64, rpcRaw)
+        downloadAndDeleteAttachment(dir, itemId, attachmentId, binaryBytes, expectedSha, encodedB64, rpcRaw)
+    }
+
+    @Suppress("LongParameterList")
+    private fun uploadAndListAttachment(
+        dir: Path,
+        itemId: String,
+        binaryBytes: ByteArray,
+        expectedSha: String,
+        encodedB64: String,
+        rpcRaw: (String) -> Pair<kotlinx.serialization.json.JsonObject, String>,
+    ): String {
+        val sourceFile = dir.resolve("device-cert.p12")
+        Files.write(sourceFile, binaryBytes)
+        val (uploadResp, uploadLine) = rpcRaw(
+            toolCallJson(
+                id = 5,
+                name = "attachment_upload",
+                args = buildJsonObject {
+                    put("itemId", itemId)
+                    put("sourcePath", sourceFile.toString())
+                    put("mimeType", "application/x-pkcs12")
+                },
+            ),
+        )
+        assertFalse(encodedB64 in uploadLine)
+        val uploaded = uploadResp["result"]!!.jsonObject["structuredContent"]!!.jsonObject
+        val attachmentId = uploaded["attachmentId"]!!.jsonPrimitive.content
+        assertEquals(expectedSha, uploaded["sha256"]!!.jsonPrimitive.content)
+
+        val (listResp, listLine) = rpcRaw(
+            toolCallJson(id = 6, name = "attachment_list", args = buildJsonObject { put("itemId", itemId) }),
+        )
+        assertFalse(encodedB64 in listLine)
+        val listItems = listResp["result"]!!.jsonObject["structuredContent"]!!
+            .jsonObject["attachments"]!!.jsonArray
+        assertEquals(1, listItems.size)
+        assertEquals(attachmentId, listItems[0].jsonObject["attachmentId"]!!.jsonPrimitive.content)
+        return attachmentId
+    }
+
+    @Suppress("LongParameterList")
+    private fun downloadAndDeleteAttachment(
+        dir: Path,
+        itemId: String,
+        attachmentId: String,
+        binaryBytes: ByteArray,
+        expectedSha: String,
+        encodedB64: String,
+        rpcRaw: (String) -> Pair<kotlinx.serialization.json.JsonObject, String>,
+    ) {
+        val downloadFile = dir.resolve("device-cert-out.p12")
+        val (dlResp, dlLine) = rpcRaw(
+            toolCallJson(
+                id = 7,
+                name = "attachment_download",
+                args = buildJsonObject {
+                    put("itemId", itemId)
+                    put("attachmentId", attachmentId)
+                    put("outputPath", downloadFile.toString())
+                },
+            ),
+        )
+        assertFalse(encodedB64 in dlLine)
+        val dl = dlResp["result"]!!.jsonObject["structuredContent"]!!.jsonObject
+        assertEquals(binaryBytes.size.toLong(), dl["bytesWritten"]!!.jsonPrimitive.long)
+        assertEquals(expectedSha, dl["sha256"]!!.jsonPrimitive.content)
+        assertContentEquals(binaryBytes, Files.readAllBytes(downloadFile))
+        if (Files.getFileStore(downloadFile).supportsFileAttributeView("posix")) {
+            assertEquals(
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+                Files.getPosixFilePermissions(downloadFile),
+            )
+        }
+        val (delResp, _) = rpcRaw(
+            toolCallJson(
+                id = 8,
+                name = "attachment_delete",
+                args = buildJsonObject {
+                    put("itemId", itemId)
+                    put("attachmentId", attachmentId)
+                    put("confirm", true)
+                },
+            ),
+        )
+        assertTrue(delResp["result"]!!.jsonObject["structuredContent"]!!.jsonObject["deleted"]!!.jsonPrimitive.boolean)
+    }
+
+    private fun toolCallJson(id: Int, name: String, args: kotlinx.serialization.json.JsonObject): String =
+        buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            put("method", "tools/call")
+            put("params", buildJsonObject { put("name", name); put("arguments", args) })
+        }.toString()
 
     private fun createAndRenderItem(
         dir: Path,

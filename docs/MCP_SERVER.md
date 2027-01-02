@@ -17,7 +17,7 @@ PassVault Desktop ships a production-grade, **headless** Model Context Protocol 
    - Enter a descriptive **Token name** (e.g. `Claude Code`).
    - Choose **Expiration** (`15m`, `1h`, `24h`, `7d`, `30d`, or `Never expires`).
    - Choose **Permissions**:
-     - **Blind Use Only (recommended):** metadata, TOTP, `secret_run_command`, `secret_render_file`, `secret_http_request`, generator, health audit (cannot read plaintext secrets).
+     - **Blind Use Only (recommended):** metadata, TOTP, `attachment_list`, blind-safe `attachment_download`, `secret_run_command`, `secret_render_file`, `secret_http_request`, generator, health audit (cannot read plaintext secrets or receive file bytes in JSON-RPC).
      - **Read & Use:** adds `item_get`.
      - **Read, Create & Edit:** adds create, update, trash/restore, folders, and tags.
      - **Full Control:** adds permanent delete and empty trash.
@@ -66,10 +66,15 @@ PASSVAULT_MCP_TOKEN = "<paste-your-passvault-mcp-token>"
 
 - **Transport & Protocol:** Line-delimited JSON-RPC 2.0 over stdio (`2025-11-25` and `2024-11-05`), bounded to 2 MiB frames and JSON depth 64.
 - **Read-Only Resources (3):** `passvault://vault/status`, `passvault://vault/summary`, `passvault://vault/health`.
-- **Typed Tools (28):**
+- **Typed Tools (32):**
   - **Vault:** `vault_info`, `vault_list`
   - **Items (all 18 `VaultItemType`s):** `item_list`, `item_search`, `item_get_metadata`, `item_get`, `item_create`, `item_update`, `item_trash`, `item_restore`, `item_delete_permanent`, `item_revisions`, `item_restore_revision`, `item_duplicate`
   - **TOTP:** `totp_generate`
+  - **Path-Only Encrypted Binary Attachments (zero Base64 in JSON-RPC):**
+    - `attachment_list` (`READ_METADATA`): lists attachment metadata (`attachmentId`, `fileName`, `mimeType`, `sizeBytes`, `createdAt`, `availability`) with zero file bytes.
+    - `attachment_upload` (`CREATE` or `UPDATE`): streams a local regular file from `sourcePath` directly into PassVault's encrypted `AttachmentBlobStore` under `.attachments.lock` (rejects `base64Content`, symlinks, directories, FIFOs/devices, traversal segments, vault-directory paths, and `AttachmentPolicy` size/count overflows); returns metadata + SHA-256 only.
+    - `attachment_download` (`USE_SECRETS` or `READ_SECRETS`, blind-safe): streams an encrypted attachment directly to `outputPath` via a same-directory temp file created atomically with `0600` POSIX permissions (or current-user-only Windows ACL) before atomic move, rejecting `returnBase64`, symlinks, traversal segments, vault-directory destinations, and existing targets unless `overwrite: true`; returns `{outputPath, fileName, bytesWritten, sha256}` only. *(On macOS, pass real non-symlinked paths such as `/Users/...` or `/private/tmp/...`.)*
+    - `attachment_delete` (`UPDATE` or `PERMANENT_DELETE`, requires `confirm: true`): deletes the attachment record and removes its encrypted blob under `.attachments.lock`.
   - **Safe Secret Usage:**
     - `secret_run_command`: injects `pv://<itemId>/<field>` into child env vars via `RuntimeEnvironment`, enforces absolute executable path, scrubs raw/Base64/Base64URL/URL-encoded secrets from output.
     - `secret_render_file`: renders `{{pv://<itemId>/<field>}}` atomically into an owner-only `0600` file (rejects symlinks).

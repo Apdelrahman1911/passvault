@@ -12,6 +12,7 @@ internal data class McpToolSpec(
     val name: String,
     val description: String,
     val requiredScope: McpScope?,
+    val requiredAnyScopes: Set<McpScope> = setOfNotNull(requiredScope),
     val readOnly: Boolean,
     val destructive: Boolean,
     val idempotent: Boolean,
@@ -70,7 +71,8 @@ internal object McpToolRegistry {
 
     val tools: List<McpToolSpec> =
         vaultReadTools() + itemReadTools() + itemWriteTools() + itemTrashTools() + itemRevisionTools() +
-            secretUsageTools() + folderTools() + tagTools() + trashTools() + generatorAndHealthTools()
+            attachmentTools() + secretUsageTools() + folderTools() + tagTools() + trashTools() +
+            generatorAndHealthTools()
 
     private val byName: Map<String, McpToolSpec> = tools.associateBy { it.name }
 
@@ -270,6 +272,78 @@ internal object McpToolRegistry {
                 "vault" to strProp("Vault handle"),
                 required = listOf("itemId"),
             ),
+        ),
+    )
+
+    private fun attachmentTools(): List<McpToolSpec> = listOf(
+        readTool(
+            name = "attachment_list",
+            desc = "List encrypted binary attachment metadata for an item without returning file bytes.",
+            scope = McpScope.READ_METADATA,
+            schema = objSchema(
+                "itemId" to strProp("Vault item ID"),
+                "vault" to strProp("Vault handle"),
+                required = listOf("itemId"),
+            ),
+        ),
+        attachmentUploadSpec(),
+        attachmentDownloadSpec(),
+        attachmentDeleteSpec(),
+    )
+
+    private fun attachmentUploadSpec() = McpToolSpec(
+        name = "attachment_upload",
+        description = "Stream-encrypt a local regular file into an item attachment (path-only, no Base64).",
+        requiredScope = null,
+        requiredAnyScopes = setOf(McpScope.CREATE, McpScope.UPDATE),
+        readOnly = false,
+        destructive = false,
+        idempotent = false,
+        openWorld = false,
+        inputSchema = objSchema(
+            "itemId" to strProp("Target vault item ID"),
+            "sourcePath" to strProp("Absolute path to a local regular file (no symlinks)"),
+            "fileName" to strProp("Optional stored filename override"),
+            "mimeType" to strProp("Optional MIME type hint"),
+            "vault" to strProp("Vault handle"),
+            required = listOf("itemId", "sourcePath"),
+        ),
+    )
+
+    private fun attachmentDownloadSpec() = McpToolSpec(
+        name = "attachment_download",
+        description = "Stream-decrypt an item attachment to an owner-only local file (path-only, blind-safe).",
+        requiredScope = null,
+        requiredAnyScopes = setOf(McpScope.USE_SECRETS, McpScope.READ_SECRETS),
+        readOnly = false,
+        destructive = false,
+        idempotent = true,
+        openWorld = false,
+        inputSchema = objSchema(
+            "itemId" to strProp("Vault item ID"),
+            "attachmentId" to strProp("Attachment ID to download"),
+            "outputPath" to strProp("Absolute local destination file path"),
+            "overwrite" to boolProp("Allow replacing an existing regular file (default false)"),
+            "vault" to strProp("Vault handle"),
+            required = listOf("itemId", "attachmentId", "outputPath"),
+        ),
+    )
+
+    private fun attachmentDeleteSpec() = McpToolSpec(
+        name = "attachment_delete",
+        description = "Delete an encrypted attachment and clean up its blob (requires confirm=true).",
+        requiredScope = null,
+        requiredAnyScopes = setOf(McpScope.UPDATE, McpScope.PERMANENT_DELETE),
+        readOnly = false,
+        destructive = true,
+        idempotent = true,
+        openWorld = false,
+        inputSchema = objSchema(
+            "itemId" to strProp("Vault item ID"),
+            "attachmentId" to strProp("Attachment ID to delete"),
+            "confirm" to boolProp("Must be true to confirm deletion"),
+            "vault" to strProp("Vault handle"),
+            required = listOf("itemId", "attachmentId", "confirm"),
         ),
     )
 

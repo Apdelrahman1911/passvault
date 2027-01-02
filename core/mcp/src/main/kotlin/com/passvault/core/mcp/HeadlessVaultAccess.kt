@@ -124,10 +124,12 @@ class HeadlessVaultRuntime(
         return candidates.distinct().sorted()
     }
 
+    @Suppress("LongParameterList")
     internal suspend fun <T> withVaultCall(
         tokenChars: CharArray,
         vaultHandle: String,
         requiredScope: McpScope?,
+        requiredAnyScopes: Set<McpScope> = emptySet(),
         requestedFolderId: String? = null,
         block: suspend (McpVaultCallContext) -> T,
     ): T {
@@ -138,6 +140,7 @@ class HeadlessVaultRuntime(
             database = database,
             vaultHandle = vaultHandle,
             requiredScope = requiredScope,
+            requiredAnyScopes = requiredAnyScopes,
             requestedFolderId = requestedFolderId,
         ) { vek, policy, tokenId ->
             block(buildVaultCallContext(vaultHandle, database, vek, policy, tokenId))

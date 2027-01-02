@@ -190,6 +190,7 @@ class McpTokenService(
         database: VaultDatabase,
         vaultHandle: String,
         requiredScope: McpScope? = null,
+        requiredAnyScopes: Set<McpScope> = emptySet(),
         requestedFolderId: String? = null,
         block: suspend (vek: ByteArray, policy: McpTokenPolicy, tokenId: String) -> T,
     ): T {
@@ -202,7 +203,9 @@ class McpTokenService(
             } ?: failAuth(McpAuthException.UnknownToken())
             try {
                 validateSlotBeforeUnwrap(record, token, metadata.vaultId, database, now)
-                val policy = parseAndValidatePolicy(record, vaultHandle, requiredScope, requestedFolderId)
+                val policy = parseAndValidatePolicy(
+                    record, vaultHandle, requiredScope, requiredAnyScopes, requestedFolderId,
+                )
                 val vek = unwrapVerifiedVek(record, token.secret, metadata)
                 try {
                     val recorded = database.useWriterConnection { conn ->
@@ -315,6 +318,7 @@ class McpTokenService(
         record: McpTokenSlotRecord,
         vaultHandle: String,
         requiredScope: McpScope?,
+        requiredAnyScopes: Set<McpScope>,
         requestedFolderId: String?,
     ): McpTokenPolicy {
         val policy = try {
@@ -326,13 +330,24 @@ class McpTokenService(
         }
         if (policy.canonicalJson() != record.scopeJson) failAuth(McpAuthException.TokenRevoked())
         if (vaultHandle !in policy.vaultHandles) failAuth(McpAuthException.VaultOutOfScope())
-        if (requiredScope != null && requiredScope !in policy.scopes) {
-            failAuth(McpAuthException.InsufficientScope(requiredScope))
-        }
+        enforceRequiredScopes(policy, requiredScope, requiredAnyScopes)
         if (policy.folderId != null && requestedFolderId != null && requestedFolderId != policy.folderId) {
             failAuth(McpAuthException.FolderOutOfScope())
         }
         return policy
+    }
+
+    private fun enforceRequiredScopes(
+        policy: McpTokenPolicy,
+        requiredScope: McpScope?,
+        requiredAnyScopes: Set<McpScope>,
+    ) {
+        if (requiredScope != null && requiredScope !in policy.scopes) {
+            failAuth(McpAuthException.InsufficientScope(requiredScope))
+        }
+        if (requiredAnyScopes.isNotEmpty() && policy.scopes.none { it in requiredAnyScopes }) {
+            failAuth(McpAuthException.InsufficientScope(requiredAnyScopes.first()))
+        }
     }
 
     @Suppress("TooGenericExceptionCaught") // Any AEAD or verification mismatch fails closed as revoked/tampered.
