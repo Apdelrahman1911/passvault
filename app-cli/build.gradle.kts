@@ -77,6 +77,9 @@ tasks.withType<Test>().configureEach {
     providers.systemProperty("passvault.mcp.bin").orNull?.let { configuredBin ->
         systemProperty("passvault.mcp.bin", configuredBin)
     }
+    providers.systemProperty("passvault.cli.bin").orNull?.let { configuredBin ->
+        systemProperty("passvault.cli.bin", configuredBin)
+    }
 }
 
 tasks.named<Tar>("distTar") {

@@ -25,6 +25,65 @@ PassVault Desktop ships a production-grade, **headless** Model Context Protocol 
    - Confirm with your **Master password**.
 3. Copy the one-time `pvm1_...` token from the reveal dialog (shown once) and copy the ready-to-paste snippet from **Client setup**.
 
+## Headless Terminal Setup (`passvault-cli`, No GUI Required)
+
+On headless Linux servers and VPS hosts where no X11/Wayland display is attached, you can initialize a vault and manage MCP capability tokens directly over SSH via `passvault-cli`:
+
+```bash
+# 1. Initialize a new vault (prompts with echo disabled on a TTY; never accepts --password)
+passvault-cli vault init
+
+# 2. Issue an MCP token and write it atomically into a 0600 env file (never printed on screen)
+passvault-cli mcp token create \
+  --name "Mac SSH Bridge" \
+  --ttl never \
+  --preset blind-use \
+  --output-env-file /root/.config/passvault/mac-mcp.env
+
+# 3. Inspect active tokens (metadata only; never reveals bearer secrets)
+passvault-cli mcp token list --json
+
+# 4. Revoke one token or all tokens immediately
+passvault-cli mcp token revoke --id <token-id>
+passvault-cli mcp token revoke --all
+```
+
+- **Supported flags on `mcp token create`:** `--name <label>`, `--ttl 15m|1h|24h|7d|30d|never` (default `24h`), `--preset blind-use|read-use|read-write|full-control` (default `blind-use`), optional `--vault <handle>` and `--folder <folderId>`, `--output-env-file <path>` (`0600` atomic write, rejects symlinks and vault-dir paths), `--overwrite`, `--password-stdin` (for non-interactive automation), and `--json`.
+- **Forbidden CLI flags:** `--password`, `-p`, `--token`, and `-t` are strictly rejected (`exit 2`).
+
+### Remote Mac-to-VPS SSH Stdio Bridge
+
+To let a local MCP client (e.g. on macOS) talk directly to a vault hosted on a Linux VPS without exposing any network port or placing the raw token in CLI arguments:
+
+```bash
+# On the VPS: /usr/local/bin/passvault-mcp-ssh (chmod 755)
+#!/usr/bin/env bash
+set -euo pipefail
+set -a
+source /root/.config/passvault/mac-mcp.env   # chmod 600
+set +a
+exec /opt/passvault/bin/passvault-mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "passvault-vps": {
+      "command": "ssh",
+      "args": [
+        "-T",
+        "-o", "BatchMode=yes",
+        "-o", "ServerAliveInterval=30",
+        "root@<your-vps-host>",
+        "/usr/local/bin/passvault-mcp-ssh"
+      ]
+    }
+  }
+}
+```
+
+*(Note: filesystem-path tools such as `attachment_upload`, `attachment_download`, `secret_render_file`, and `secret_run_command` execute on the remote VPS host.)*
+
 ## Installed `passvault-mcp` Binary Paths
 
 The native `passvault-mcp` launcher is bundled inside every PassVault Desktop installation and also shipped in the standalone `passvault-cli-<version>.{tar.gz,zip}` archives:
