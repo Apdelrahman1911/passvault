@@ -72,19 +72,22 @@ app="$out/image/PassVault.app"
 
 bridge_sha=$(sha256sum "$bridge" | cut -d' ' -f1)
 macos_resources="$root/app-desktop/resources/macos"
-# rcodesign applies unscoped settings to the main executable only and carries nested
-# entitlements forward, so every nested Mach-O receives the JIT-only runtime entitlements
-# by path (stripping Temurin's forbidden allow-unsigned-executable-memory on jspawnhelper,
-# while excluding the checksum-bound bridge). Plain ad-hoc signing omits Hardened Runtime
-# because macOS AMFI Library Validation rejects ad-hoc dylib loading when TeamIdentifier is
-# unset; Developer ID promotion re-signs with Hardened Runtime and a real Team ID.
+# rcodesign preserves existing CodeDirectory flags (such as Temurin's CS_RUNTIME) unless
+# --code-signature-flags is explicitly set; passing linker-signed overrides preserved flags
+# and rcodesign strips linker-signed during CodeDirectory emission, leaving pure CS_ADHOC.
+# Plain ad-hoc signing omits Hardened Runtime because macOS AMFI Library Validation rejects
+# ad-hoc dylib loading when TeamIdentifier is unset; Developer ID promotion re-signs with
+# Hardened Runtime and a real Team ID. Every nested Mach-O still receives the JIT-only
+# runtime entitlements by path (replacing Temurin's forbidden allow-unsigned-executable-memory
+# on jspawnhelper, while excluding the checksum-bound bridge).
 runtime_entitlements="$macos_resources/PassVault.runtime.entitlements"
+adhoc_flags=(--code-signature-flags linker-signed --code-signature-flags "Contents/runtime:linker-signed")
 nested_output=$(python3 -I "$root/scripts/apple-linux/macos-nested-signing-flags.py" \
   "$app" "$runtime_entitlements" --no-runtime --skip libpassvault_biometric.dylib)
 mapfile -t nested_flags <<<"$nested_output"
 [[ -n "$nested_output" ]] || { echo "No nested Mach-O files found in $app" >&2; exit 1; }
 rcodesign sign \
-  "${nested_flags[@]}" \
+  "${adhoc_flags[@]}" "${nested_flags[@]}" \
   --entitlements-xml-file "Contents/MacOS/PassVault:$runtime_entitlements" \
   --entitlements-xml-file "Contents/runtime:$runtime_entitlements" \
   --exclude '**/libpassvault_biometric.dylib' \

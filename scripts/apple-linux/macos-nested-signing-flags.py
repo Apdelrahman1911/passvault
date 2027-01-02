@@ -41,7 +41,13 @@ def main() -> int:
             with open(path, "rb") as handle:
                 if handle.read(4) not in MAGICS:
                     continue
-            if not args.no_runtime:
+            if args.no_runtime:
+                # rcodesign preserves existing CodeDirectory flags (such as Temurin's CS_RUNTIME)
+                # unless --code-signature-flags is explicitly set; linker-signed overrides
+                # preserved flags and is then stripped by rcodesign itself, leaving pure CS_ADHOC.
+                print("--code-signature-flags")
+                print(f"{relative}:linker-signed")
+            else:
                 print("--code-signature-flags")
                 print(f"{relative}:runtime")
             print("--entitlements-xml-file")
