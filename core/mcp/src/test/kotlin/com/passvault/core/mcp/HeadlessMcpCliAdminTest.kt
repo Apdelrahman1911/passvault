@@ -234,36 +234,8 @@ class HeadlessMcpCliAdminTest {
                 stdin = "$strongPassword\n",
             )
             assertEquals(1, missing.exitCode)
-
-            val crypto = DesktopCryptoEngine()
-            val runtime = HeadlessVaultRuntime(baseDirectory = dir, crypto = crypto)
             val folderId = FolderId("folder-cli-1")
-            try {
-                val db = runtime.openBootstrap("legacy", allowCreate = false).database()
-                val repo = com.passvault.core.database.repository.VaultRepositoryImpl(
-                    db.vaultMetadataDao(),
-                    crypto,
-                    com.passvault.core.crypto.VaultKeyHierarchy(crypto),
-                )
-                val pw = com.passvault.core.domain.model.SensitiveText.from(strongPassword)
-                val vek = try {
-                    repo.unlock(pw).getOrThrow()
-                    repo.withUnlockedSession { it.copyOf() }
-                } finally {
-                    pw.clear()
-                }
-                try {
-                    FolderRepositoryImpl(db.folderDao(), crypto, EphemeralVaultSession(vek))
-                        .save(Folder(id = folderId, name = "Ops"))
-                        .getOrThrow()
-                } finally {
-                    vek.fill(0)
-                }
-            } finally {
-                runtime.closeAllBootstraps()
-                runtime.close()
-            }
-
+            seedFolder(dir, folderId)
             val ok = runToken(
                 dir,
                 listOf("create", "--name", "Scoped", "--folder", folderId.value, "--password-stdin"),
@@ -275,6 +247,45 @@ class HeadlessMcpCliAdminTest {
             assertEquals(folderId.value, data["folderId"]!!.jsonPrimitive.content)
         } finally {
             dir.toFile().deleteRecursively()
+        }
+    }
+
+    private suspend fun seedFolder(dir: Path, folderId: FolderId) {
+        val crypto = DesktopCryptoEngine()
+        val runtime = HeadlessVaultRuntime(baseDirectory = dir, crypto = crypto)
+        try {
+            val db = runtime.openBootstrap("legacy", allowCreate = false).database()
+            val repo = com.passvault.core.database.repository.VaultRepositoryImpl(
+                db.vaultMetadataDao(),
+                crypto,
+                com.passvault.core.crypto.VaultKeyHierarchy(crypto),
+            )
+            val pw = com.passvault.core.domain.model.SensitiveText.from(strongPassword)
+            val vek = try {
+                repo.unlock(pw).getOrThrow()
+                repo.withUnlockedSession { it.copyOf() }
+            } finally {
+                pw.clear()
+            }
+            try {
+                FolderRepositoryImpl(db.folderDao(), crypto, EphemeralVaultSession(vek))
+                    .save(
+                        Folder(
+                            id = folderId,
+                            parentId = null,
+                            name = "Ops",
+                            icon = null,
+                            sortOrder = 0,
+                            createdAt = kotlin.time.Instant.fromEpochMilliseconds(1_750_000_000_000L),
+                        ),
+                    )
+                    .getOrThrow()
+            } finally {
+                vek.fill(0)
+            }
+        } finally {
+            runtime.closeAllBootstraps()
+            runtime.close()
         }
     }
 }
