@@ -278,7 +278,7 @@ jobs:
             bad_rc=$?
             set -e
             [[ "$bad_rc" -eq 2 ]]
-            mcp_bin_win="$(cygpath -w "$mcp_bin")"
+            mcp_bin_win="$(cygpath -wa "$mcp_bin")"
             ./gradlew.bat :app-cli:test --tests com.passvault.cli.HeadlessMcpProcessE2eTest "-Dpassvault.mcp.bin=$mcp_bin_win" --rerun-tasks --stacktrace
           else
             ./gradlew :core:security:desktopTest :core:devtools:desktopTest :core:mcp:test :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest :app-desktop:createReleaseDistributable :app-desktop:verifyDesktopInstalledRuntime --stacktrace
