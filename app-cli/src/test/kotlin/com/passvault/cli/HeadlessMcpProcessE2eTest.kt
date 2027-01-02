@@ -184,10 +184,21 @@ class HeadlessMcpProcessE2eTest {
         val expectedSha = MessageDigest.getInstance("SHA-256").digest(binaryBytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
         val encodedB64 = Base64.getEncoder().encodeToString(binaryBytes)
-        val sourceFile = dir.resolve("device-cert.p12")
-        val downloadFile = dir.resolve("device-cert-out.p12")
-        Files.write(sourceFile, binaryBytes)
+        val attachmentId = uploadAndListAttachment(dir, itemId, binaryBytes, expectedSha, encodedB64, rpcRaw)
+        downloadAndDeleteAttachment(dir, itemId, attachmentId, binaryBytes, expectedSha, encodedB64, rpcRaw)
+    }
 
+    @Suppress("LongParameterList")
+    private fun uploadAndListAttachment(
+        dir: Path,
+        itemId: String,
+        binaryBytes: ByteArray,
+        expectedSha: String,
+        encodedB64: String,
+        rpcRaw: (String) -> Pair<kotlinx.serialization.json.JsonObject, String>,
+    ): String {
+        val sourceFile = dir.resolve("device-cert.p12")
+        Files.write(sourceFile, binaryBytes)
         val (uploadResp, uploadLine) = rpcRaw(
             toolCallJson(
                 id = 5,
@@ -212,7 +223,20 @@ class HeadlessMcpProcessE2eTest {
             .jsonObject["attachments"]!!.jsonArray
         assertEquals(1, listItems.size)
         assertEquals(attachmentId, listItems[0].jsonObject["attachmentId"]!!.jsonPrimitive.content)
+        return attachmentId
+    }
 
+    @Suppress("LongParameterList")
+    private fun downloadAndDeleteAttachment(
+        dir: Path,
+        itemId: String,
+        attachmentId: String,
+        binaryBytes: ByteArray,
+        expectedSha: String,
+        encodedB64: String,
+        rpcRaw: (String) -> Pair<kotlinx.serialization.json.JsonObject, String>,
+    ) {
+        val downloadFile = dir.resolve("device-cert-out.p12")
         val (dlResp, dlLine) = rpcRaw(
             toolCallJson(
                 id = 7,
@@ -235,7 +259,6 @@ class HeadlessMcpProcessE2eTest {
                 Files.getPosixFilePermissions(downloadFile),
             )
         }
-
         val (delResp, _) = rpcRaw(
             toolCallJson(
                 id = 8,

@@ -137,14 +137,26 @@ class McpAttachmentHandlersTest {
             },
         )
         val itemId = created["id"]!!.jsonPrimitive.content
-
         val payload = ByteArray(2048) { idx -> ((idx * 31 + 7) and 0xFF).toByte() }
         val expectedSha = sha256Hex(payload)
         val payloadB64 = Base64.getEncoder().encodeToString(payload)
+        val attachmentId = verifyUploadAndList(fullServer, blindServer, workDir, itemId, payload, expectedSha, payloadB64)
+        verifyBlindDownloadAndOverwrite(blindServer, workDir, itemId, attachmentId, payload, expectedSha, payloadB64)
+        verifyDeleteConfirmation(fullServer, blindServer, itemId, attachmentId)
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun verifyUploadAndList(
+        fullServer: McpJsonRpcServer,
+        blindServer: McpJsonRpcServer,
+        workDir: Path,
+        itemId: String,
+        payload: ByteArray,
+        expectedSha: String,
+        payloadB64: String,
+    ): String {
         val srcFile = workDir.resolve("signing.p12")
         Files.write(srcFile, payload)
-
-        // Blind Use Only cannot upload or delete.
         assertEquals(
             -32003,
             callErr(
@@ -154,7 +166,6 @@ class McpAttachmentHandlersTest {
                 buildJsonObject { put("itemId", itemId); put("sourcePath", srcFile.toString()) },
             ),
         )
-
         val (uploaded, uploadWire) = callOk(
             fullServer,
             3,
@@ -172,29 +183,31 @@ class McpAttachmentHandlersTest {
         assertEquals(expectedSha, uploaded["sha256"]!!.jsonPrimitive.content)
         assertFalse(payloadB64 in uploadWire)
 
-        // Blind Use Only CAN list metadata and perform blind-safe download without seeing bytes.
-        val (listed, listWire) = callOk(
-            blindServer,
-            4,
-            "attachment_list",
-            buildJsonObject { put("itemId", itemId) },
-        )
+        val (listed, listWire) = callOk(blindServer, 4, "attachment_list", buildJsonObject { put("itemId", itemId) })
         val entries = listed["attachments"]!!.jsonArray
         assertEquals(1, entries.size)
         assertEquals(attachmentId, entries[0].jsonObject["attachmentId"]!!.jsonPrimitive.content)
         assertFalse(payloadB64 in listWire)
+        return attachmentId
+    }
 
+    @Suppress("LongParameterList")
+    private suspend fun verifyBlindDownloadAndOverwrite(
+        blindServer: McpJsonRpcServer,
+        workDir: Path,
+        itemId: String,
+        attachmentId: String,
+        payload: ByteArray,
+        expectedSha: String,
+        payloadB64: String,
+    ) {
         val outFile = workDir.resolve("materialized.p12")
-        val (downloaded, downloadWire) = callOk(
-            blindServer,
-            5,
-            "attachment_download",
-            buildJsonObject {
-                put("itemId", itemId)
-                put("attachmentId", attachmentId)
-                put("outputPath", outFile.toString())
-            },
-        )
+        val dlArgs = buildJsonObject {
+            put("itemId", itemId)
+            put("attachmentId", attachmentId)
+            put("outputPath", outFile.toString())
+        }
+        val (downloaded, downloadWire) = callOk(blindServer, 5, "attachment_download", dlArgs)
         assertEquals(payload.size.toLong(), downloaded["bytesWritten"]!!.jsonPrimitive.long)
         assertEquals(expectedSha, downloaded["sha256"]!!.jsonPrimitive.content)
         assertFalse(payloadB64 in downloadWire)
@@ -205,21 +218,7 @@ class McpAttachmentHandlersTest {
                 Files.getPosixFilePermissions(outFile),
             )
         }
-
-        // overwrite=false (default) refuses to clobber existing file; overwrite=true succeeds.
-        assertEquals(
-            -32602,
-            callErr(
-                blindServer,
-                6,
-                "attachment_download",
-                buildJsonObject {
-                    put("itemId", itemId)
-                    put("attachmentId", attachmentId)
-                    put("outputPath", outFile.toString())
-                },
-            ),
-        )
+        assertEquals(-32602, callErr(blindServer, 6, "attachment_download", dlArgs))
         val (overwritten, _) = callOk(
             blindServer,
             7,
@@ -232,17 +231,20 @@ class McpAttachmentHandlersTest {
             },
         )
         assertEquals(expectedSha, overwritten["sha256"]!!.jsonPrimitive.content)
+    }
 
-        // Blind Use Only cannot delete; Full Control requires confirm=true.
-        assertEquals(
-            -32003,
-            callErr(
-                blindServer,
-                8,
-                "attachment_delete",
-                buildJsonObject { put("itemId", itemId); put("attachmentId", attachmentId); put("confirm", true) },
-            ),
-        )
+    private suspend fun verifyDeleteConfirmation(
+        fullServer: McpJsonRpcServer,
+        blindServer: McpJsonRpcServer,
+        itemId: String,
+        attachmentId: String,
+    ) {
+        val confirmArgs = buildJsonObject {
+            put("itemId", itemId)
+            put("attachmentId", attachmentId)
+            put("confirm", true)
+        }
+        assertEquals(-32003, callErr(blindServer, 8, "attachment_delete", confirmArgs))
         assertEquals(
             -32602,
             callErr(
@@ -252,12 +254,7 @@ class McpAttachmentHandlersTest {
                 buildJsonObject { put("itemId", itemId); put("attachmentId", attachmentId); put("confirm", false) },
             ),
         )
-        val (deleted, _) = callOk(
-            fullServer,
-            10,
-            "attachment_delete",
-            buildJsonObject { put("itemId", itemId); put("attachmentId", attachmentId); put("confirm", true) },
-        )
+        val (deleted, _) = callOk(fullServer, 10, "attachment_delete", confirmArgs)
         assertTrue(deleted["deleted"]!!.jsonPrimitive.boolean)
         val (afterDelete, _) = callOk(fullServer, 11, "attachment_list", buildJsonObject { put("itemId", itemId) })
         assertEquals(0, afterDelete["attachments"]!!.jsonArray.size)
@@ -363,7 +360,17 @@ class McpAttachmentHandlersTest {
         itemId: String,
     ) {
         val realFile = workDir.resolve("real.bin").also { Files.write(it, byteArrayOf(9, 8, 7, 6)) }
-        // Base64 forbidden on upload.
+        val attachmentId = verifyUploadSourceGuards(server, vaultDir, workDir, itemId, realFile)
+        verifyDownloadAndSymlinkGuards(server, vaultDir, workDir, itemId, attachmentId, realFile)
+    }
+
+    private suspend fun verifyUploadSourceGuards(
+        server: McpJsonRpcServer,
+        vaultDir: Path,
+        workDir: Path,
+        itemId: String,
+        realFile: Path,
+    ): String {
         assertEquals(
             -32602,
             callErr(
@@ -377,7 +384,6 @@ class McpAttachmentHandlersTest {
                 },
             ),
         )
-        // Directory and vault-dir sourcePath forbidden.
         assertEquals(
             -32602,
             callErr(
@@ -396,15 +402,24 @@ class McpAttachmentHandlersTest {
                 buildJsonObject { put("itemId", itemId); put("sourcePath", vaultDir.resolve("vault.db").toString()) },
             ),
         )
-        // Upload once to test download guards.
         val (uploaded, _) = callOk(
             server,
             5,
             "attachment_upload",
             buildJsonObject { put("itemId", itemId); put("sourcePath", realFile.toString()) },
         )
-        val attachmentId = uploaded["attachmentId"]!!.jsonPrimitive.content
-        // returnBase64 forbidden on download.
+        return uploaded["attachmentId"]!!.jsonPrimitive.content
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun verifyDownloadAndSymlinkGuards(
+        server: McpJsonRpcServer,
+        vaultDir: Path,
+        workDir: Path,
+        itemId: String,
+        attachmentId: String,
+        realFile: Path,
+    ) {
         assertEquals(
             -32602,
             callErr(
@@ -419,7 +434,6 @@ class McpAttachmentHandlersTest {
                 },
             ),
         )
-        // Vault-directory outputPath forbidden.
         assertEquals(
             -32602,
             callErr(
@@ -433,10 +447,8 @@ class McpAttachmentHandlersTest {
                 },
             ),
         )
-        // Symlink source & symlink destination rejected (when filesystem supports symlinks).
         val symlinkSource = workDir.resolve("link-src.bin")
-        val canCreateSymlink = runCatching { Files.createSymbolicLink(symlinkSource, realFile) }.isSuccess
-        if (canCreateSymlink) {
+        if (runCatching { Files.createSymbolicLink(symlinkSource, realFile) }.isSuccess) {
             assertEquals(
                 -32602,
                 callErr(
@@ -461,7 +473,6 @@ class McpAttachmentHandlersTest {
                 ),
             )
         }
-        // Clean up the 1 uploaded attachment before count limit test.
         callOk(
             server,
             10,
