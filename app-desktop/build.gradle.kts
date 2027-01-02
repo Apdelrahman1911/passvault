@@ -31,6 +31,9 @@ abstract class PrepareMcpLauncherConfig : DefaultTask() {
     @get:Input
     abstract val windowsHost: Property<Boolean>
 
+    @get:Input
+    abstract val appVersion: Property<String>
+
     @get:OutputFile
     abstract val outputFile: RegularFileProperty
 
@@ -40,6 +43,7 @@ abstract class PrepareMcpLauncherConfig : DefaultTask() {
         outFile.parentFile.mkdirs()
         val lines = buildList {
             add("main-class=com.passvault.core.mcp.PassVaultMcpMain")
+            add("java-options=-Djava.awt.headless=true -Dpassvault.app.version=${appVersion.get()}")
             if (windowsHost.get()) {
                 add("win-console=true")
                 add("win-shortcut=false")
@@ -1411,6 +1415,7 @@ val prepareMcpLauncherConfig = tasks.register<PrepareMcpLauncherConfig>("prepare
     group = "build setup"
     description = "Generates jpackage secondary launcher properties for the bundled passvault-mcp executable."
     windowsHost.set(hostOperatingSystem.contains("win"))
+    appVersion.set(versionName)
     outputFile.set(mcpLauncherConfigFile)
 }
 
@@ -1420,7 +1425,7 @@ val mcpLauncherArg = prepareMcpLauncherConfig.flatMap { task ->
 
 afterEvaluate {
     tasks.withType<AbstractJPackageTask>().configureEach {
-        if (targetFormat == TargetFormat.AppImage) {
+        if (targetFormat != TargetFormat.Dmg && !appImage.isPresent) {
             dependsOn(prepareMcpLauncherConfig)
             freeArgs.add("--add-launcher")
             freeArgs.add(mcpLauncherArg)

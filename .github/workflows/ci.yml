@@ -281,7 +281,7 @@ jobs:
             mcp_bin_win="$(cygpath -wa "$mcp_bin")"
             ./gradlew.bat :app-cli:test --tests com.passvault.cli.HeadlessMcpProcessE2eTest "-Dpassvault.mcp.bin=$mcp_bin_win" --rerun-tasks --stacktrace
           else
-            ./gradlew :core:security:desktopTest :core:devtools:desktopTest :core:mcp:test :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest :app-desktop:createReleaseDistributable :app-desktop:verifyDesktopInstalledRuntime --stacktrace
+            ./gradlew :core:security:desktopTest :core:devtools:desktopTest :core:mcp:test :app-cli:test :app-cli:packageCliRelease :app-desktop:desktopTest :app-desktop:createReleaseDistributable :app-desktop:verifyDesktopInstalledRuntime :app-desktop:packageReleaseDeb --stacktrace
             mcp_bin="$(find app-desktop/build/compose/binaries/main-release/app -type f -name passvault-mcp | head -n 1)"
             test -n "$mcp_bin" && test -x "$mcp_bin"
             ver="$("$mcp_bin" --version)"
@@ -292,8 +292,27 @@ jobs:
             bad_rc=$?
             set -e
             [[ "$bad_rc" -eq 2 ]]
+            deb_file="$(find app-desktop/build/compose/binaries/main-release/deb -maxdepth 1 -type f -name '*.deb' | head -n 1)"
+            test -n "$deb_file" && test -f "$deb_file"
+            echo "Inspecting Linux .deb package: $deb_file"
+            dpkg-deb -c "$deb_file" | grep -F '/opt/passvault/bin/passvault-mcp'
+            dpkg-deb -c "$deb_file" | grep -E '/opt/passvault/bin/(PassVault|passvault)$'
+            mkdir -p "$RUNNER_TEMP/linux-desktop"
+            cp "$deb_file" "$RUNNER_TEMP/linux-desktop/"
+            cp app-cli/build/cli-release/passvault-cli-* "$RUNNER_TEMP/linux-desktop/"
             ./gradlew :app-cli:test --tests com.passvault.cli.HeadlessMcpProcessE2eTest "-Dpassvault.mcp.bin=$(realpath "$mcp_bin")" --rerun-tasks --stacktrace
           fi
+
+      - name: Upload the Linux Desktop .deb and standalone CLI packages
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-desktop-linux-x64
+          path: |
+            ${{ runner.temp }}/linux-desktop/*.deb
+            ${{ runner.temp }}/linux-desktop/passvault-cli-*
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Upload compact verification evidence
         if: always()
