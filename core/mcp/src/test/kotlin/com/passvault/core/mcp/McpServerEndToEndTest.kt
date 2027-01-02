@@ -396,6 +396,7 @@ class McpServerEndToEndTest {
             },
         )
         val itemId = created["id"]!!.jsonPrimitive.content
+        verifyUnknownFolderAndTagRejected(server, itemId)
         val health = callOk(server, 9, "health_audit", JsonObject(emptyMap()))
         assertEquals(1, health["weakCount"]!!.jsonPrimitive.int)
         callOk(server, 10, "item_trash", buildJsonObject { put("itemId", itemId) })
@@ -404,6 +405,58 @@ class McpServerEndToEndTest {
         assertEquals(1, emptied["removedCount"]!!.jsonPrimitive.int)
         callOk(server, 13, "folder_delete", buildJsonObject { put("folderId", folderId) })
         callOk(server, 14, "tag_delete", buildJsonObject { put("tagId", tagId) })
+    }
+
+    private suspend fun verifyUnknownFolderAndTagRejected(server: McpJsonRpcServer, itemId: String) {
+        assertEquals(
+            -32602,
+            callErr(
+                server,
+                81,
+                "item_create",
+                buildJsonObject {
+                    put("type", "SECURE_NOTE")
+                    put("title", "Bad Tag")
+                    put("tags", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("nonexistent-tag")) })
+                },
+            ),
+        )
+        assertEquals(
+            -32602,
+            callErr(
+                server,
+                82,
+                "item_create",
+                buildJsonObject {
+                    put("type", "SECURE_NOTE")
+                    put("title", "Bad Folder")
+                    put("folderId", "nonexistent-folder")
+                },
+            ),
+        )
+        assertEquals(
+            -32602,
+            callErr(
+                server,
+                83,
+                "item_update",
+                buildJsonObject {
+                    put("itemId", itemId)
+                    put("tags", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("nonexistent-tag")) })
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun `server version prefers passvault app version then jpackage app version`() {
+        assertEquals("1.0.11", PassVaultMcpMain.resolveServerVersion { key ->
+            mapOf("passvault.app.version" to "1.0.11", "jpackage.app-version" to "1.0.9")[key]
+        })
+        assertEquals("1.0.11", PassVaultMcpMain.resolveServerVersion { key ->
+            mapOf("jpackage.app-version" to "1.0.11")[key]
+        })
+        assertEquals("1.0.0", PassVaultMcpMain.resolveServerVersion { null })
     }
 
     @Suppress("CyclomaticComplexMethod")

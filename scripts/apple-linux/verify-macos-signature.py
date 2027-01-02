@@ -1,6 +1,6 @@
 """Inspect Apple code signatures on Linux (the codesign --display checks PassVault relies on).
 
-    python3 -I verify-macos-signature.py --adhoc [--require-runtime] --tree PassVault.app
+    python3 -I verify-macos-signature.py --adhoc [--require-runtime|--forbid-runtime] --tree PassVault.app
     python3 -I verify-macos-signature.py --identity "Developer ID Application: N (TEAMID)" \
         --team TEAMID --require-runtime --require-timestamp \
         [--tree PassVault.app] [--file F ...] [--dmg PassVault.dmg [--require-ticket]] [--report JSON]
@@ -251,6 +251,10 @@ def check(info, where, args, code=True):
             raise Failure(f"Secure timestamp is missing from nested code: {where}")
     if code and args.require_runtime and not info["runtime"]:
         raise Failure(f"Hardened Runtime is missing from nested code: {where}")
+    if code and args.forbid_runtime and info["runtime"]:
+        raise Failure(
+            f"Hardened Runtime must not be set on an ad-hoc build (breaks macOS AMFI dylib loading): {where}"
+        )
     for key in FORBIDDEN_TRUE:
         if info["entitlements"].get(key) is True:
             raise Failure(f"Forbidden macOS hardened-runtime exception on: {where} ({key})")
@@ -262,6 +266,7 @@ def main():
     parser.add_argument("--identity")
     parser.add_argument("--team")
     parser.add_argument("--require-runtime", action="store_true")
+    parser.add_argument("--forbid-runtime", action="store_true")
     parser.add_argument("--require-timestamp", action="store_true")
     parser.add_argument("--tree", type=Path, action="append", default=[])
     parser.add_argument("--file", type=Path, action="append", default=[])
@@ -274,6 +279,8 @@ def main():
     signed = bool(args.identity or args.certificate_sha1)
     if args.adhoc == signed:
         parser.error("give exactly one of --adhoc or --identity/--certificate-sha1")
+    if args.require_runtime and args.forbid_runtime:
+        parser.error("--require-runtime and --forbid-runtime are mutually exclusive")
     if signed and not args.team:
         parser.error("--team is required for a signed identity")
     if args.identity and (not args.identity.startswith("Developer ID Application:") or

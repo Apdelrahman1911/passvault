@@ -28,6 +28,7 @@ kotlin.compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 application {
     mainClass.set("com.passvault.cli.PassVaultCliMain")
     applicationName = "passvault"
+    applicationDefaultJvmArgs = listOf("-Dpassvault.app.version=$cliReleaseVersion")
 }
 dependencies {
     implementation(project(":core:devtools"))
