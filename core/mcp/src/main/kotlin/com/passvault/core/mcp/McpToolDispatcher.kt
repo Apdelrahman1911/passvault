@@ -375,6 +375,7 @@ internal object McpItemHandlers {
     suspend fun createItem(ctx: McpVaultCallContext, args: JsonObject): JsonObject {
         val draft = McpItemCodec.buildNewItem(args, ctx.totp, ctx.policy.folderId)
         val created = try {
+            validateFolderAndTagsExist(ctx, draft.folder?.value, draft.tags.map { it.value })
             ctx.items.create(draft)
         } finally {
             draft.clearSensitiveValues()
@@ -402,6 +403,7 @@ internal object McpItemHandlers {
             }
             val next = McpItemCodec.buildUpdatedItem(existing, args, ctx.totp, ctx.policy.folderId)
             try {
+                validateFolderAndTagsExist(ctx, next.folder?.value, next.tags.map { it.value })
                 ctx.items.update(next)
             } finally {
                 next.clearSensitiveValues()
@@ -417,6 +419,22 @@ internal object McpItemHandlers {
             }
         } finally {
             updated.clearSensitiveValues()
+        }
+    }
+
+    private suspend fun validateFolderAndTagsExist(
+        ctx: McpVaultCallContext,
+        folderId: String?,
+        tagIds: List<String>,
+    ) {
+        if (folderId != null) {
+            val folders = ctx.folders.getAll().getOrThrow().mapTo(HashSet()) { it.id.value }
+            require(folderId in folders) { "Unknown folderId: $folderId" }
+        }
+        if (tagIds.isNotEmpty()) {
+            val tags = ctx.tags.getAll().getOrThrow().mapTo(HashSet()) { it.id.value }
+            val missing = tagIds.filterNot { it in tags }
+            require(missing.isEmpty()) { "Unknown tagId(s): ${missing.joinToString(", ")}" }
         }
     }
 

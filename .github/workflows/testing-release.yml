@@ -505,7 +505,7 @@ jobs:
           app_path="$PASSVAULT_RELEASE_OUTPUT/app/PassVault.app"
           python3 -I scripts/apple-linux/verify-macho.py --arch ${{ matrix.architecture }} \
             --platform macos --max-minos 11.0 --require-signature --tree "$app_path"
-          python3 -I scripts/apple-linux/verify-macos-signature.py --adhoc --require-runtime \
+          python3 -I scripts/apple-linux/verify-macos-signature.py --adhoc --forbid-runtime \
             --tree "$app_path"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

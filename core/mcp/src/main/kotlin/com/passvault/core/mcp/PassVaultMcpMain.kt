@@ -16,7 +16,15 @@ import kotlin.system.exitProcess
 object PassVaultMcpMain {
     private const val TOKEN_ENV = McpClientConfigGenerator.TOKEN_ENV_NAME
     private const val HOME_OVERRIDE_ENV = "PASSVAULT_HOME"
-    private const val SERVER_VERSION = "1.0.0"
+    private const val APP_VERSION_PROP = "passvault.app.version"
+    private const val JPACKAGE_VERSION_PROP = "jpackage.app-version"
+    private const val DEFAULT_SERVER_VERSION = "1.0.0"
+
+    internal fun resolveServerVersion(
+        propertiesProvider: (String) -> String? = System::getProperty,
+    ): String = propertiesProvider(APP_VERSION_PROP)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: propertiesProvider(JPACKAGE_VERSION_PROP)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: DEFAULT_SERVER_VERSION
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -34,7 +42,7 @@ object PassVaultMcpMain {
         errors: PrintStream,
     ): Int = when {
         args.any { it == "--version" || it == "-V" } -> {
-            output.println("passvault-mcp $SERVER_VERSION")
+            output.println("passvault-mcp ${resolveServerVersion()}")
             0
         }
         args.any { it == "--help" || it == "-h" } -> {
@@ -75,7 +83,7 @@ object PassVaultMcpMain {
             val server = McpJsonRpcServer(
                 runtime = runtime,
                 tokenCharsProvider = { tokenChars },
-                serverVersion = SERVER_VERSION,
+                serverVersion = resolveServerVersion(),
             )
             runBlocking {
                 try {
